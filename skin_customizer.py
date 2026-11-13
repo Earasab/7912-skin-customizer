@@ -1,0 +1,3257 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+7912 Skin Customizer
+====================
+A small, fool-proof GUI to swap customizable parts of the "7912 v1.4" osu!mania
+skin without manually copying folders into the skin root.
+
+All UI text is in English. The program normally lives inside the skin folder
+(e.g. <skin root>/Skin Customizer/skin_customizer.py) and uses its parent
+directory as the OUTPUT skin root, while reading the four material categories
+(Notes/, columnwidth/, score-percent/, selection-mod/) from a separate SOURCE
+folder (the skin root itself, or its "Assets" subfolder). Both folders can be
+changed independently in Settings; they are remembered between launches.
+
+Key ideas
+---------
+* "Apply" never directly overwrites. Before copying a scheme's files we first
+  delete the matching files in the skin root. This is required to clean up
+  leftovers such as o2jam's animated LN frames (mania-note1L-0.png ... L-11.png)
+  whose names are NOT part of a plain LN scheme, so a plain scheme could never
+  overwrite them and the animation would be stuck forever.
+* For Notes we expose a Tap-note style and a Long-note style with two separate
+  Apply buttons. Some long-note schemes ("sticky" ones, e.g. classic/gradient on
+  Monochrome, classic on Pastel, o2jam on Vivid) ship their OWN head images, which
+  survive a later tap-note style that does not set a head. Two conflicts are
+  detected:
+    - Case 1 (Apply Tap): a sticky ln- head is still active and the user applies a
+      tap-type style -> warn, offering "Apply tap only" (keep the sticky head) or
+      "Tap + LN head" (full overwrite).
+    - Case 2 (Apply Long): a sticky ln- head is still active (no tap-type applied
+      since) and the user switches to a NON-sticky ln- -> warn that the head lingers
+      with a new body, suggesting to apply a tap style first. (sticky->sticky,
+      non-sticky->non-sticky and non-sticky->sticky switches do NOT warn.)
+* Every apply auto-backs up the files it is about to replace, with a one-click
+  "Restore last" button.
+* The first tab, "Preset", bundles the current choices of all four other tabs
+  (Notes / Column Width / Score Percent / Selection Mod) into one named combo
+  with an optional cover image and a free-text description/note. Presets can be
+  created, applied, edited and deleted, and live in a user-changeable folder
+  (default: <Skin Customizer>/presets/). Any category can be skipped in a preset;
+  applying a preset only touches the categories it actually stores. The Column
+  Width part of a preset is a whole copy of the skin root's effective skin.ini at
+  creation time, so it faithfully reproduces whatever was in effect (a preset
+  variant OR custom-edited values). Editing a preset keeps its stored category
+  contents unless a category is unticked (dropped) or newly ticked (then it
+  captures the current tab selection).
+
+Author: built for skin "7912 v1.4" by 7912.
+"""
+
+import argparse
+import glob
+import json
+import os
+import re
+import shutil
+import sys
+import uuid
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+from datetime import datetime
+
+from PIL import Image, ImageDraw, ImageTk
+
+
+# --------------------------------------------------------------------------- #
+# Paths / skin root detection
+# --------------------------------------------------------------------------- #
+def _has_categories(folder):
+    """True if `folder` looks like a skin-material (SOURCE) folder: it contains
+    the Notes/ and columnwidth/ category folders we read from."""
+    return (folder and os.path.isdir(folder)
+            and os.path.isdir(os.path.join(folder, "Notes"))
+            and os.path.isdir(os.path.join(folder, "columnwidth")))
+
+
+def _looks_like_skin_root(folder):
+    """True if `folder` plausibly IS an osu! skin root (the OUTPUT target).
+
+    Used to validate a REMEMBERED skin_root: a bare os.path.isdir() check is
+    vacuous here, because a relative entry like ".." always resolves to an
+    existing directory (every folder has a parent) — so a stale path would be
+    accepted silently and edited files would be written to the wrong place.
+    A folder qualifies when it holds a skin.ini, the material categories
+    (directly or under Assets/), or any mania-*.png at its top level.
+    """
+    if not folder or not os.path.isdir(folder):
+        return False
+    if os.path.isfile(os.path.join(folder, "skin.ini")):
+        return True
+    if _has_categories(folder) or _has_categories(os.path.join(folder, "Assets")):
+        return True
+    try:
+        for name in os.listdir(folder):
+            if name.lower().startswith("mania-") and name.lower().endswith(".png"):
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def _pick_folder(title):
+    try:
+        root = tk.Tk()
+        root.withdraw()
+        d = filedialog.askdirectory(title=title)
+        root.destroy()
+    except Exception:
+        d = ""
+    if not d:
+        raise SystemExit("Could not locate the required folder.")
+    return d
+
+
+def _program_dir():
+    """Directory the program lives in, robust to how it is launched.
+
+    * Running as a normal script: the folder containing this .py file.
+    * Running as a PyInstaller one-file .exe (sys.frozen is set): the folder
+      containing the .exe — which is where settings.json / presets / backup /
+      state.json must live, and (for the in-skin deployment) the "Skin
+      Customizer" subfolder whose parent is the skin root.  Using __file__ here
+      would resolve to PyInstaller's temp extraction dir and break everything.
+    """
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _abspath_from_base(stored, base):
+    """Resolve a stored settings path to an absolute path.
+
+    Relative values are resolved against `base` (the program folder), which is
+    what makes settings.json portable: the "Skin Customizer" folder lives
+    inside the skin folder, so a relative entry stays valid after the skin is
+    copied to another machine (osu! installed elsewhere). Absolute values are
+    returned unchanged (legacy settings, or folders on a different drive).
+    """
+    if not stored:
+        return stored
+    if os.path.isabs(stored):
+        return stored
+    return os.path.abspath(os.path.join(base, stored))
+
+
+def _relpath_to_base(path, base):
+    """Express `path` relative to `base` for storage, when possible.
+
+    Returns the path unchanged when it lives on a different drive (relpath
+    raises ValueError) so nothing is ever silently mangled.
+    """
+    try:
+        return os.path.relpath(path, base)
+    except ValueError:
+        return path
+
+
+def resolve_roots(settings, override=None, force=False):
+    """Resolve the two distinct folders the program needs:
+
+    * source_root — where the four material categories (Notes/, columnwidth/,
+                    score-percent/, selection-mod/) are READ from.
+    * output_root — the skin root where skin.ini and the active skin files are
+                    WRITTEN (so the skin actually takes effect).
+
+    Priority for output_root:
+      1. --skin-root override (testing)            -> both roots = override
+      2. A previously saved skin_root (output) that still looks like a skin
+         root (see _looks_like_skin_root — a bare isdir() check is vacuous for
+         relative entries like "..", which always resolve to an existing
+         folder and would silently send writes to the wrong place).
+      3. Auto-detect from the program's location (first run / saved lost /
+         force=True): the program's parent folder (or parent/Assets).
+      4. Manual picker for the output (skin) root.
+
+    Source_root is then decided (highest priority first):
+      - a saved source_root that still has the categories
+      - output_root itself (if it has the categories)
+      - output_root/Assets (material categories layout)
+      - manual picker for the source/asset folder.
+
+    Both values are remembered in `settings`.
+
+    `force=True` skips the saved values entirely (used by the "Relocate /
+    re-detect" button): resolution restarts from auto-detection.
+
+    Returns (source_root, output_root, relocated), where `relocated` is a list
+    of (key, old_path, new_path) tuples — one per remembered path that failed
+    validation and had to be re-resolved. Empty when nothing moved.
+    """
+    relocated = []
+
+    if override:
+        override = os.path.abspath(override)
+        # Even in override (testing) mode, detect the Assets/ layout so the
+        # source root points at the material categories, not the skin root.
+        if _has_categories(override):
+            src = override
+        elif _has_categories(os.path.join(override, "Assets")):
+            src = os.path.join(override, "Assets")
+        else:
+            src = override
+        return src, override, relocated
+
+    here = _program_dir()
+    parent = os.path.dirname(here)
+
+    # Priority: saved settings take precedence over auto-detection, so that
+    # user-chosen folders survive a restart when the program lives inside a
+    # skin folder (the auto-detection would otherwise always override them).
+    # force=True (Relocate button) deliberately ignores them.
+    saved_out = None if force else settings.get("skin_root")
+    saved_src = None if force else settings.get("source_root")
+
+    out, src = None, None
+
+    # 1) Use saved output root only if it still LOOKS like a skin root
+    if saved_out and _looks_like_skin_root(saved_out):
+        out = saved_out
+
+    # 2) Use saved source root if it still has the categories
+    if saved_src and _has_categories(saved_src):
+        src = saved_src
+
+    # 3) Auto-detect from program location (fallback for first run or if
+    #    saved values were lost/invalid)
+    if out is None or src is None:
+        if _has_categories(parent):
+            if out is None:
+                out = parent
+            if src is None:
+                src = parent
+        elif _has_categories(os.path.join(parent, "Assets")):
+            if out is None:
+                out = parent
+            if src is None:
+                src = os.path.join(parent, "Assets")
+
+    # 4) Last resort: manual picker
+    if out is None:
+        out = _pick_folder("Select the skin root (output) folder — where "
+                           "skin.ini lives and edited files are written")
+
+    if src is None:
+        if _has_categories(out):
+            src = out
+        elif _has_categories(os.path.join(out, "Assets")):
+            src = os.path.join(out, "Assets")
+        else:
+            src = _pick_folder("Select the assets/source folder — where Notes/, "
+                               "columnwidth/, score-percent/, selection-mod/ are read")
+
+    settings.set("skin_root", out)
+    settings.set("source_root", src)
+
+    # Record what got re-oriented (only meaningful when a remembered path was
+    # rejected/replaced — first run has nothing "old" to report).
+    for key, old, new in (("skin_root", saved_out, out),
+                          ("source_root", saved_src, src)):
+        if old and new and os.path.abspath(old) != os.path.abspath(new):
+            relocated.append((key, old, new))
+    return src, out, relocated
+
+
+# --------------------------------------------------------------------------- #
+# Data model
+# --------------------------------------------------------------------------- #
+TAP_BODIES = {"mania-note1.png", "mania-note2.png", "mania-noteS.png"}
+HEADS = {"mania-note1H.png", "mania-note2H.png", "mania-noteSH.png"}
+LN_BODY_RE = re.compile(r"mania-note[12S]L.*\.png$", re.IGNORECASE)
+
+
+def classify_scheme(name):
+    """Classify a Notes scheme folder by its name prefix.
+
+    Tap-style   : 'Tap-'  (or legacy 'Note-')
+    Long-note   : 'LN-'
+    Combined    : 'LN&Tap-' / 'LN&Note-' (carries both tap + ln sprites)
+    """
+    low = name.lower()
+    if low.startswith("ln&tap-") or low.startswith("ln&note-"):
+        return "combined"
+    if low.startswith("ln-"):
+        return "ln"
+    if low.startswith("tap-") or low.startswith("note-"):
+        return "note"
+    return "unknown"
+
+
+def is_sticky_ln(scheme):
+    """A 'sticky' long-note scheme carries its OWN head files (mania-note{K}H.png),
+    so its head images survive even when a later tap scheme does not set one.
+    This is structurally detectable (no hard-coded names): ln- type + has_head.
+    Examples: Monochrome {classic, gradient}, Pastel {classic}, Vivid {o2jam}."""
+    return scheme is not None and scheme.type == "ln" and scheme.has_head
+
+
+def tap_over_sticky_warn(last_ln_scheme, tap_since_ln):
+    """Case 1: a tap-type scheme is about to overwrite a sticky ln-'s head
+    that is STILL active (no tap-type applied since the sticky ln- was set)."""
+    return is_sticky_ln(last_ln_scheme) and not tap_since_ln
+
+
+def ln_switch_warn(last_ln_scheme, target_scheme, tap_since_ln):
+    """Case 2: a sticky ln- head is still active (no tap-type applied since),
+    and the user switches to a NON-sticky ln- (one without its own head files).
+    The sticky head lingers while the body changes -> visual mismatch.
+    No popup for: sticky->sticky, non-sticky->non-sticky, non-sticky->sticky."""
+    return (is_sticky_ln(last_ln_scheme) and not is_sticky_ln(target_scheme)
+            and not tap_since_ln)
+
+
+class Scheme:
+    def __init__(self, palette, name, path):
+        self.palette = palette
+        self.name = name
+        self.path = path
+        self.type = classify_scheme(name)
+        self.files = sorted(os.listdir(path))
+        self.has_head = any(f in HEADS for f in self.files)
+        self.has_anim = any(LN_BODY_RE.match(f) and "-0." in f for f in self.files)
+        self.provides_tap = self.type in ("note", "combined")
+        self.provides_ln = self.type in ("ln", "combined")
+
+    def __repr__(self):
+        return f"<Scheme {self.palette}/{self.name} ({self.type})>"
+
+
+class SkinModel:
+    def __init__(self, root):
+        self.root = root
+        self.columnwidths = []          # list of {name, path, file}
+        self.palettes = []              # list of palette names
+        self.schemes = []               # list of Scheme
+        self.score_percent = []         # list of {name, label, path, file}
+        self.selection_mods = []        # list of {name, label, path}
+        self.scan()
+
+    # -- column width ------------------------------------------------------- #
+    def scan(self):
+        cw_dir = os.path.join(self.root, "columnwidth")
+        if os.path.isdir(cw_dir):
+            for name in sorted(os.listdir(cw_dir)):
+                p = os.path.join(cw_dir, name)
+                if os.path.isdir(p) and os.path.isfile(os.path.join(p, "skin.ini")):
+                    self.columnwidths.append({
+                        "name": name,
+                        "path": p,
+                        "file": os.path.join(p, "skin.ini"),
+                        "method": _detect_cw_method(os.path.join(p, "skin.ini")),
+                    })
+
+        notes_dir = os.path.join(self.root, "Notes")
+        if os.path.isdir(notes_dir):
+            for pal in sorted(os.listdir(notes_dir)):
+                pp = os.path.join(notes_dir, pal)
+                if not os.path.isdir(pp):
+                    continue
+                self.palettes.append(pal)
+                for sname in sorted(os.listdir(pp)):
+                    sp = os.path.join(pp, sname)
+                    if os.path.isdir(sp):
+                        self.schemes.append(Scheme(pal, sname, sp))
+
+        self._scan_score_percent()
+        self._scan_selection_mod()
+
+    def _scan_score_percent(self):
+        sp_dir = os.path.join(self.root, "score-percent")
+        if not os.path.isdir(sp_dir):
+            return
+        # default variant sits directly in score-percent/
+        default_file = os.path.join(sp_dir, "score-percent.png")
+        if os.path.isfile(default_file):
+            self.score_percent.append({
+                "name": "default", "label": "Default (top-right)",
+                "path": sp_dir, "file": default_file,
+            })
+        # alternative variants live in subfolders, e.g. middle/
+        for sub in sorted(os.listdir(sp_dir)):
+            subp = os.path.join(sp_dir, sub)
+            if os.path.isdir(subp) and os.path.isfile(os.path.join(subp, "score-percent.png")):
+                self.score_percent.append({
+                    "name": sub, "label": f"{sub.capitalize()} (16:9 centered)",
+                    "path": subp, "file": os.path.join(subp, "score-percent.png"),
+                })
+
+    def _scan_selection_mod(self):
+        sm_dir = os.path.join(self.root, "selection-mod")
+        if not os.path.isdir(sm_dir):
+            return
+        for name in sorted(os.listdir(sm_dir)):
+            p = os.path.join(sm_dir, name)
+            if os.path.isdir(p) and glob.glob(os.path.join(p, "selection-mod-*.png")):
+                self.selection_mods.append({
+                    "name": name,
+                    "label": name,
+                    "path": p,
+                })
+
+    # -- helpers ------------------------------------------------------------ #
+    def tap_schemes(self, palette=None):
+        return [s for s in self.schemes
+                if s.provides_tap and (palette is None or s.palette == palette)
+                and s.type != "ln"]
+
+    def ln_schemes(self, palette=None):
+        return [s for s in self.schemes
+                if s.provides_ln and (palette is None or s.palette == palette)
+                and s.type != "note"]
+
+    def scheme_by_name(self, palette, name):
+        for s in self.schemes:
+            if s.palette == palette and s.name == name:
+                return s
+        return None
+
+
+# --------------------------------------------------------------------------- #
+# Apply engine
+# --------------------------------------------------------------------------- #
+class ApplyError(Exception):
+    pass
+
+
+def _root_ln_family(root):
+    return [os.path.basename(p) for p in glob.glob(os.path.join(root, "mania-note?L*.png"))]
+
+
+def plan_delete(root, scheme):
+    """Files in the skin root that must be removed before copying this scheme."""
+    del_set = set()
+    files = set(scheme.files)
+    if files & TAP_BODIES:
+        del_set |= TAP_BODIES
+    if files & HEADS:
+        del_set |= HEADS
+    if any(LN_BODY_RE.match(f) for f in files):
+        del_set |= set(_root_ln_family(root))
+    return del_set
+
+
+# Plan B backup policy: always keep ONLY the most-recent snapshot under
+# backup/latest/ (overwrite, never create new folders) → zero growth.
+# "Restore last backup" reads from this single folder. Any older timestamped
+# subfolders are pruned after each apply (see App.run_apply).
+BACKUP_LATEST = "latest"
+
+
+def _prepare_latest_backup(backup_base):
+    """Reset the single Plan-B backup folder to EMPTY and return its path.
+
+    Called before every backup so `backup/latest/` holds ONLY the files touched
+    by the most recent single operation — not a pile-up of files from earlier,
+    non-overlapping operations."""
+    bdir = os.path.join(backup_base, BACKUP_LATEST)
+    if os.path.isdir(bdir):
+        shutil.rmtree(bdir)
+    os.makedirs(bdir)
+    return bdir
+
+
+def backup_files(root, names, backup_dir):
+    """Copy the given root files (those that exist) into backup_dir. Returns count."""
+    os.makedirs(backup_dir, exist_ok=True)
+    n = 0
+    for name in names:
+        src = os.path.join(root, name)
+        if os.path.isfile(src):
+            shutil.copy2(src, os.path.join(backup_dir, name))
+            n += 1
+    return n
+
+
+def apply_scheme(root, scheme, do_backup=True, backup_base=None, dry_run=False,
+                 exclude_heads=False):
+    """Apply a Notes scheme. Returns a dict describing actions taken.
+
+    `exclude_heads=True` copies every file EXCEPT the head images
+    (mania-note{K}H.png). Used by the 'Apply tap only' choice so a sticky
+    long-note head already on the skin is preserved instead of being overwritten.
+    """
+    del_set = plan_delete(root, scheme)
+    if exclude_heads:
+        # never touch the head files when excluding them
+        del_set = {n for n in del_set if n not in HEADS}
+        write_set = {n for n in scheme.files if n not in HEADS}
+    else:
+        write_set = set(scheme.files)
+    affected = del_set | write_set
+    info = {"scheme": f"{scheme.palette}/{scheme.name}", "deleted": [], "written": [],
+            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+
+    if dry_run:
+        info["deleted"] = sorted(del_set)
+        info["written"] = sorted(write_set)
+        return info
+
+    if do_backup and backup_base:
+        bdir = _prepare_latest_backup(backup_base)
+        info["backed_up"] = backup_files(root, affected, bdir)
+        info["backup_dir"] = bdir if info["backed_up"] else None
+
+    for name in sorted(del_set):
+        p = os.path.join(root, name)
+        if os.path.isfile(p):
+            os.remove(p)
+            info["deleted"].append(name)
+    for name in scheme.files:
+        if exclude_heads and name in HEADS:
+            continue
+        shutil.copy2(os.path.join(scheme.path, name), os.path.join(root, name))
+        info["written"].append(name)
+    return info
+
+
+def apply_columnwidth(root, variant, do_backup=True, backup_base=None, dry_run=False):
+    dest = os.path.join(root, "skin.ini")
+    info = {"scheme": f"columnwidth/{variant['name']}", "deleted": [], "written": [],
+            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+    if dry_run:
+        info["written"] = ["skin.ini"]
+        if os.path.isfile(dest):
+            info["deleted"] = ["skin.ini"]
+        return info
+    if do_backup and backup_base and os.path.isfile(dest):
+        bdir = _prepare_latest_backup(backup_base)
+        shutil.copy2(dest, os.path.join(bdir, "skin.ini"))
+        info["backed_up"] = 1
+        info["backup_dir"] = bdir
+    if os.path.isfile(dest):
+        os.remove(dest)
+        info["deleted"].append("skin.ini")
+    shutil.copy2(variant["file"], dest)
+    info["written"].append("skin.ini")
+    return info
+
+
+def apply_score_percent(root, variant, do_backup=True, backup_base=None, dry_run=False):
+    name = "score-percent.png"
+    dest = os.path.join(root, name)
+    info = {"scheme": f"score-percent/{variant['name']}", "deleted": [], "written": [],
+            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+    if dry_run:
+        info["written"] = [name]
+        if os.path.isfile(dest):
+            info["deleted"] = [name]
+        return info
+    if do_backup and backup_base and os.path.isfile(dest):
+        bdir = _prepare_latest_backup(backup_base)
+        shutil.copy2(dest, os.path.join(bdir, name))
+        info["backed_up"] = 1
+        info["backup_dir"] = bdir
+    if os.path.isfile(dest):
+        os.remove(dest)
+        info["deleted"].append(name)
+    shutil.copy2(variant["file"], dest)
+    info["written"].append(name)
+    return info
+
+
+def apply_selection_mod(root, variant, do_backup=True, backup_base=None, dry_run=False):
+    # Only icons that belong to SOME selection-mod variant are "managed".
+    # Icons that live ONLY in the skin root — selection-mod-key1..9.png, and any
+    # custom root-only mod icon — are unmanaged and must survive a variant
+    # switch untouched (the user's earlier rule: key textures are unrelated to
+    # selection-mod switching).  We delete a root icon only when it is managed
+    # AND absent from the target variant, and we copy every file the target
+    # variant provides (so co-op / keycoop etc. DO get replaced by the variant).
+    variant_path = variant["path"]
+    sm_parent = os.path.dirname(variant_path)            # .../Assets/selection-mod
+    managed = set()
+    for sub in glob.glob(os.path.join(sm_parent, "*")):
+        if os.path.isdir(sub):
+            for n in os.listdir(sub):
+                if n.lower().endswith(".png"):
+                    managed.add(n)
+
+    root_files = [os.path.basename(p)
+                  for p in glob.glob(os.path.join(root, "selection-mod-*.png"))]
+    src_files = set(os.listdir(variant_path))
+    # Delete managed icons that this variant does NOT provide; keep everything else.
+    del_names = sorted(n for n in root_files if n in managed and n not in src_files)
+
+    info = {"scheme": f"selection-mod/{variant['name']}", "deleted": [], "written": [],
+            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+    if dry_run:
+        info["deleted"] = del_names
+        info["written"] = sorted(src_files)
+        return info
+    if do_backup and backup_base:
+        bdir = _prepare_latest_backup(backup_base)
+        # Back up BOTH the deleted AND the overwritten (written) icons, so
+        # "Restore last backup" returns the skin to exactly its previous state.
+        info["backed_up"] = backup_files(root, set(del_names) | set(src_files), bdir)
+        info["backup_dir"] = bdir if info["backed_up"] else None
+    for name in del_names:
+        os.remove(os.path.join(root, name))
+        info["deleted"].append(name)
+    for name in sorted(src_files):
+        shutil.copy2(os.path.join(variant_path, name), os.path.join(root, name))
+        info["written"].append(name)
+    return info
+
+
+# --------------------------------------------------------------------------- #
+# Detect which variant is currently applied in the live skin root
+# --------------------------------------------------------------------------- #
+def _md5(path):
+    import hashlib
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _ini_mania_fingerprint(ini_path):
+    """Normalized fingerprint of every [Mania] section in *ini_path*.
+
+    Used to recognise which column-width variant is currently applied: a
+    column-width variant is a whole skin.ini, so the live root skin.ini's
+    [Mania] blocks match the applied variant's exactly (when it was applied
+    without later manual edits)."""
+    if not ini_path or not os.path.isfile(ini_path):
+        return None
+    try:
+        text = open(ini_path, "r", encoding="utf-8", errors="ignore").read()
+    except Exception:
+        return None
+    sections, buf, in_mania = [], [], False
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            if in_mania:
+                sections.append(buf)
+                in_mania, buf = False, []
+            if s.lower() == "[mania]":
+                in_mania = True
+            continue
+        if in_mania:
+            buf.append(s)
+    if in_mania and buf:
+        sections.append(buf)
+    norm = []
+    for sec in sections:
+        for ln in sec:
+            ln = ln.split("//")[0].strip()      # drop comments
+            if not ln:
+                continue
+            if ":" in ln:
+                k, _, v = ln.partition(":")
+                norm.append(f"{k.strip().lower()}:{v.strip().lower()}")
+            else:
+                norm.append(ln.lower())
+    return "\n".join(norm)
+
+
+def detect_applied_columnwidth(output_root, model):
+    fp = _ini_mania_fingerprint(os.path.join(output_root, "skin.ini"))
+    if fp is None:
+        return None
+    for cw in model.columnwidths:
+        if _ini_mania_fingerprint(cw["file"]) == fp:
+            return cw["name"]
+    return None
+
+
+def detect_applied_score_percent(output_root, model):
+    root_file = os.path.join(output_root, "score-percent.png")
+    if not os.path.isfile(root_file):
+        return None
+    h = _md5(root_file)
+    for sp in model.score_percent:
+        if os.path.isfile(sp["file"]) and _md5(sp["file"]) == h:
+            return sp["name"]
+    return None
+
+
+def detect_applied_selection_mod(output_root, model):
+    root_files = {}
+    for p in glob.glob(os.path.join(output_root, "selection-mod-*.png")):
+        if "@2x" in p:
+            continue
+        root_files[os.path.basename(p)] = _md5(p)
+    if not root_files:
+        return None
+    for sm in model.selection_mods:
+        sm_files = {}
+        for p in glob.glob(os.path.join(sm["path"], "selection-mod-*.png")):
+            if "@2x" in p:
+                continue
+            sm_files[os.path.basename(p)] = _md5(p)
+        if sm_files and all(root_files.get(k) == v for k, v in sm_files.items()):
+            return sm["name"]
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# Layout editing engine (Column Width tab)
+# --------------------------------------------------------------------------- #
+# Gameplay preview shows a fixed 4-key stage; ColumnWidth input maps to either
+# the per-lane width (normal method) or the TOTAL width (sum method).
+PREVIEW_KEYS = 4
+# Official osu!mania playfield height is 480 px (osu! wiki, skin.ini [Mania]).
+# ScorePosition / ComboPosition / HitPosition / LightPosition are y-coordinates
+# measured from the TOP of the playfield, so their valid range is 0..480.
+# (An earlier build used 520 as an arbitrary guess; corrected to 480 per wiki.)
+PLAYFIELD_H = 480
+# Make the preview canvas 1:1 with the playfield so 1 dragged pixel == 1 osu! px.
+CANVAS_W, CANVAS_H = 320, PLAYFIELD_H
+CANVAS_MARGIN = 20
+POS_MAX = PLAYFIELD_H  # clamp for Score/Combo/Hit/Light inputs
+
+
+def _read_mania_current(path):
+    """Return {(keys, pname): current_value_str} for the 5 layout params
+    in every [Mania] block of `path`. Used as the BASE when applying a layout
+    from a preset file instead of from root."""
+    current = {}
+    in_mania = False
+    cur_keys = None
+    with open(path, "r", encoding="utf-8", newline="") as f:
+        for line in f:
+            s = line.strip()
+            if s.startswith("[Mania]"):
+                in_mania, cur_keys = True, None
+                continue
+            if s.startswith("[") and not s.startswith("[Mania]"):
+                in_mania, cur_keys = False, None
+                continue
+            if in_mania:
+                m = re.match(r"^\s*Keys\s*:\s*(\d+)", line)
+                if m:
+                    cur_keys = int(m.group(1))
+                    continue
+                for pname in ("ColumnWidth", "ScorePosition", "ComboPosition",
+                              "HitPosition", "LightPosition"):
+                    if re.match(rf"^\s*{pname}\s*:", line):
+                        current[(cur_keys, pname)] = line.partition(":")[2].strip()
+    return current
+
+
+def _rewrite_mania_params(path, apply_fn, base_path=None):
+    """Rewrite the 5 mania layout params in every [Mania] block of `path`.
+
+    `apply_fn(pname, keys, current_value_str) -> new_value_str`.
+    Everything else (comments, CRLF, ColumnStart/Spacing/LineWidth…) is preserved.
+
+    `base_path` (optional): when given, the `current_value_str` passed to
+    `apply_fn` is read from this file (keyed by [Mania] Keys + pname) instead of
+    from `path` itself. This lets us treat a PRESET skin.ini as the editing base
+    while still writing the result into root skin.ini. When None, `path` is its
+    own base (the default incremental-edit-on-root behaviour).
+    """
+    base_current = _read_mania_current(base_path) if base_path else None
+    with open(path, "r", encoding="utf-8", newline="") as f:
+        lines = f.read().splitlines(keepends=True)
+    out = []
+    in_mania = False
+    cur_keys = None
+    for line in lines:
+        s = line.strip()
+        if s.startswith("[Mania]"):
+            in_mania, cur_keys = True, None
+            out.append(line)
+            continue
+        if s.startswith("[") and not s.startswith("[Mania]"):
+            in_mania, cur_keys = False, None
+            out.append(line)
+            continue
+        if in_mania:
+            m = re.match(r"^\s*Keys\s*:\s*(\d+)", line)
+            if m:
+                cur_keys = int(m.group(1))
+                out.append(line)
+                continue
+            handled = False
+            for pname in ("ColumnWidth", "ScorePosition", "ComboPosition",
+                          "HitPosition", "LightPosition"):
+                if re.match(rf"^\s*{pname}\s*:", line):
+                    pre, _, value = line.partition(":")
+                    # Base value: from the preset file if a base_path is given,
+                    # otherwise from the destination file's own current line.
+                    if base_current is not None:
+                        cur = base_current.get((cur_keys, pname), value.strip())
+                    else:
+                        cur = value.strip()
+                    newval = apply_fn(pname, cur_keys, cur)
+                    ending = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
+                    out.append(f"{pre}: {newval}{ending}")
+                    handled = True
+                    break
+            if handled:
+                continue
+        out.append(line)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write("".join(out))
+
+
+def read_mania_values(path, prefer_keys=PREVIEW_KEYS):
+    """Return the [Mania] block with keys==prefer_keys (else the first block):
+    {keys, cw:[int...], score, combo, hit, light}."""
+    blocks = []
+    cur = None
+    with open(path, "r", encoding="utf-8", newline="") as f:
+        for line in f:
+            s = line.strip()
+            if s.startswith("[Mania]"):
+                cur = {"keys": None, "cw": None, "score": None,
+                       "combo": None, "hit": None, "light": None}
+                blocks.append(cur)
+            elif s.startswith("["):
+                cur = None
+            elif cur is not None:
+                m = re.match(r"^\s*Keys\s*:\s*(\d+)", line)
+                if m:
+                    cur["keys"] = int(m.group(1))
+                    continue
+                m = re.match(r"^\s*ColumnWidth\s*:\s*(.+)", line)
+                if m:
+                    cur["cw"] = [int(x) for x in m.group(1).split(",") if x.strip() != ""]
+                    continue
+                for pname, key in (("ScorePosition", "score"), ("ComboPosition", "combo"),
+                                   ("HitPosition", "hit"), ("LightPosition", "light")):
+                    m = re.match(rf"^\s*{pname}\s*:\s*(\d+)", line)
+                    if m:
+                        cur[key] = int(m.group(1))
+                        break
+    if not blocks:
+        return None
+    return next((b for b in blocks if b["keys"] == prefer_keys), blocks[0])
+
+
+def _detect_cw_method(path):
+    """Decide 'sum' vs 'normal' from the variant skin.ini CONTENT (not its name).
+
+    - 'normal' (Column width): every lane keeps a FIXED width across all key
+      counts, so the per-lane value is (almost) identical in every [Mania] block.
+    - 'sum' (General width): the TOTAL playfield width is meant to stay fixed, so
+      individual lanes get narrower as keys increase -> the per-lane value
+      DECREASES with the key count.
+
+    We compare the first lane's width across all [Mania] Keys blocks. This makes
+    the decision independent of the folder/display name, so renaming a Column
+    Width preset folder never breaks the lane preview or the manual layout editor.
+    """
+    try:
+        with open(path, "r", encoding="utf-8", newline="") as f:
+            text = f.read()
+    except Exception:
+        return "normal"
+    blocks = []
+    cur = None
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("[Mania]"):
+            cur = {"cw": None}
+            blocks.append(cur)
+        elif s.startswith("["):
+            cur = None
+        elif cur is not None:
+            m = re.match(r"^\s*Keys\s*:\s*(\d+)", line)
+            if m:
+                continue
+            m = re.match(r"^\s*ColumnWidth\s*:\s*(.+)", line)
+            if m:
+                try:
+                    cur["cw"] = [float(x) for x in m.group(1).split(",") if x.strip() != ""]
+                except ValueError:
+                    cur["cw"] = None
+    per_lane = [b["cw"][0] for b in blocks if b.get("cw")]
+    if len(per_lane) < 2:
+        return "normal"
+    lo, hi = min(per_lane), max(per_lane)
+    spread = (hi - lo) / hi if hi else 0.0
+    # per-lane ~constant -> fixed lane width (normal); otherwise lanes narrow
+    # with key count -> total-width method (sum).
+    return "normal" if spread < 0.05 else "sum"
+
+
+def _make_layout_apply_fn(method, col, score, combo, hit, variant=None, forced_10k_cw=None):
+    """Build apply_fn for _rewrite_mania_params.
+
+    method 'normal': ColumnWidth input = per-lane value, filled directly.
+    method 'sum':    ColumnWidth input = TOTAL width, divided by each key count.
+    HitPosition and LightPosition are bound to the same value (hit).
+
+    Any of col / score / combo / hit may be None to mean "skip this parameter
+    entirely" (return the current value unchanged).  This is used when the user
+    leaves an input field empty in the Layout editor.
+
+    Score/Combo/Hit/Light are y-coordinates inside a 480px playfield (osu! wiki),
+    so they are clamped to 0..PLAYFIELD_H here as a safety net for any caller."""
+    # Clamp non-None values; leave None as-is (skip sentinel).
+    s = None if score is None else max(0, min(PLAYFIELD_H, int(score)))
+    c = None if combo is None else max(0, min(PLAYFIELD_H, int(combo)))
+    h = None if hit is None else max(0, min(PLAYFIELD_H, int(hit)))
+    def fn(pname, keys, current):
+        # Fixed Playfield (4+6K): the 10K block's ColumnWidth is hand-tuned
+        # (preset = 100) and must be force-written back, so we override it here.
+        # The position params (Score/Combo/Hit/Light) still flow through below and
+        # follow the algorithm; ColumnSpacing/ColumnStart/ColumnLineWidth are not in
+        # the rewrite list and stay untouched. forced_10k_cw is None for every other
+        # variant / key count, so this branch is inert there.
+        if variant == "Fixed Playfield (4+6K)" and keys == 10 and pname == "ColumnWidth":
+            return forced_10k_cw if forced_10k_cw is not None else current
+        # --- Skip: if the user left this field empty, preserve the current value ---
+        if pname == "ColumnWidth" and col is None:
+            return current
+        if pname == "ScorePosition" and s is None:
+            return current
+        if pname == "ComboPosition" and c is None:
+            return current
+        if pname in ("HitPosition", "LightPosition") and h is None:
+            return current
+        if pname == "ColumnWidth":
+            # method 'normal': ColumnWidth input is the per-lane value, filled
+            # directly into every [Mania] block.
+            # method 'sum' (Fixed Playfield): the TOTAL playfield width is meant
+            # to stay fixed. Rules (per osu!mania semantics):
+            #   - 1-3K do NOT follow the sum rule; they use the SAME per-lane
+            #     width as 4K (i.e. the Fixed-Lane value). e.g. total 296 -> 4K
+            #     lane 74, and 1-3K are also 74 each.
+            #   - 4-9K: total / keys.
+            #   - 10-18K: co-op (2-player) doubles the playfield, so the per-lane
+            #     width is (2*total)/keys, which equals the 5-9K per-lane widths
+            #     (10K == 5K, 12K == 6K, 14K == 7K, 16K == 8K, 18K == 9K).
+            n = max(1, keys if keys else 1)
+            if method == "normal":
+                v = col
+            elif n <= 3:
+                v = round(col / 4)
+            elif n >= 10:
+                v = round((2 * col) / n)
+            else:
+                v = round(col / n)
+            v = max(1, int(v))
+            return ",".join(str(v) for _ in range(n))
+        if pname == "ScorePosition":
+            return str(s)
+        if pname == "ComboPosition":
+            return str(c)
+        if pname in ("HitPosition", "LightPosition"):
+            return str(h)
+        return current
+    return fn
+
+
+def backup_paths(root, abs_paths, backup_dir):
+    """Back up absolute files into backup_dir, preserving paths relative to root."""
+    os.makedirs(backup_dir, exist_ok=True)
+    n = 0
+    for ap in abs_paths:
+        rel = os.path.relpath(ap, root)
+        dst = os.path.join(backup_dir, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.isfile(ap):
+            shutil.copy2(ap, dst)
+            n += 1
+    return n
+
+
+def apply_layout(root, variant_name, params, base_path=None, do_backup=True, backup_base=None, dry_run=False):
+    """Rewrite the 5 layout params in the SINGLE root skin.ini.
+
+    IMPORTANT (user requirement, 2026-07-16): we ONLY modify the root skin.ini.
+    The three ColumnWidth preset folders
+        Assets/ColumnWidth/Fixed Playfield/skin.ini
+        Assets/ColumnWidth/Fixed Lane/skin.ini
+        Assets/ColumnWidth/Fixed Playfield (4+6K)/skin.ini
+    are treated as READ-ONLY SOURCES and are NEVER written — they keep their
+    ORIGINAL content. `variant_name` is just the selected preset: it decides the
+    ColumnWidth conversion method (sum / normal) and is used for the status label;
+    its file is not touched.
+    """
+    method, col, score, combo, hit = params[:5]
+    # params may carry an optional 6th element: the force-written 10K ColumnWidth
+    # for the "Fixed Playfield (4+6K)" variant (None otherwise).
+    forced_10k_cw = params[5] if len(params) > 5 else None
+    dest = os.path.join(root, "skin.ini")
+    info = {"scheme": f"layout/{variant_name}", "deleted": [], "written": [],
+            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+    if dry_run:
+        info["written"] = ["skin.ini"]
+        return info
+    if do_backup and backup_base and os.path.isfile(dest):
+        bdir = _prepare_latest_backup(backup_base)
+        backup_paths(root, [dest], bdir)   # stored as latest/skin.ini
+        info["backed_up"] = 1
+        info["backup_dir"] = bdir
+    # Rewrite only the 5 params in root's [Mania] blocks; everything else
+    # ([General] / [Fonts] / [Colours] / comments / CRLF) is preserved.
+    # When base_path is given (full-layout mode), the `current` values fed to
+    # apply_fn come from that preset file, so the result is "edit based on the
+    # selected preset"; when None (incremental mode), root is its own base.
+    _rewrite_mania_params(dest, _make_layout_apply_fn(method, col, score, combo, hit, variant_name, forced_10k_cw), base_path)
+    info["written"].append("skin.ini")
+    return info
+
+
+# --------------------------------------------------------------------------- #
+# Preset library (bundle the four tab choices into one named combo)
+# --------------------------------------------------------------------------- #
+# A preset is a subfolder of the (user-changeable) presets library dir:
+#     presets/<preset_id>/preset.json   metadata + per-category references
+#     presets/<preset_id>/cover.<ext>   optional cover image
+#     presets/<preset_id>/skin.ini      column-width snapshot (whole root skin.ini
+#                                        at creation), only if that category is kept
+# Any category may be null (skipped). Applying a preset only touches the
+# categories it stores; everything else in the skin is left as-is.
+PRESET_META = "preset.json"
+PRESET_INI = "skin.ini"
+
+
+def save_preset(presets_dir, name, notes, columnwidth_ini_src,
+                score_percent, selection_mod, cover_src, desc=""):
+    """Create a new preset subfolder and return its metadata dict.
+
+    * name                 — display name (may repeat; the folder id is unique).
+    * notes                — {"palette","tap","ln"} (tap/ln each may be None) or None.
+    * columnwidth_ini_src  — path to the root skin.ini to snapshot, or None to skip.
+    * score_percent        — variant name str or None.
+    * selection_mod        — variant name str or None.
+    * cover_src            — path to a cover image to copy in, or None.
+    * desc                 — free-text description / note (optional).
+    """
+    os.makedirs(presets_dir, exist_ok=True)
+    preset_id = "p_" + uuid.uuid4().hex[:12]
+    pdir = os.path.join(presets_dir, preset_id)
+    os.makedirs(pdir)
+
+    cover_name = None
+    if cover_src and os.path.isfile(cover_src):
+        ext = os.path.splitext(cover_src)[1].lower() or ".png"
+        cover_name = "cover" + ext
+        try:
+            shutil.copy2(cover_src, os.path.join(pdir, cover_name))
+        except Exception:
+            cover_name = None
+
+    cw_ref = None
+    if columnwidth_ini_src and os.path.isfile(columnwidth_ini_src):
+        try:
+            shutil.copy2(columnwidth_ini_src, os.path.join(pdir, PRESET_INI))
+            cw_ref = {"skin_ini": PRESET_INI}
+        except Exception:
+            cw_ref = None
+
+    meta = {
+        "id": preset_id,
+        "name": name or preset_id,
+        "created": datetime.now().isoformat(timespec="seconds"),
+        "cover": cover_name,
+        "desc": desc or "",
+        "notes": notes,
+        "columnwidth": cw_ref,
+        "score_percent": score_percent,
+        "selection_mod": selection_mod,
+    }
+    with open(os.path.join(pdir, PRESET_META), "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2, ensure_ascii=False)
+    meta["dir"] = pdir
+    return meta
+
+
+def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
+                score_percent, selection_mod, cover_src):
+    """Update an EXISTING preset in place, keeping its id and created date.
+
+    * cw_mode        — "remove" (drop Column Width) | "keep" (leave stored
+                       skin.ini) | "refresh" (re-copy the current root skin.ini
+                       from cw_ini_src).
+    * cover_src      — a newly chosen cover image, or None to KEEP the existing one.
+                       (To remove a cover, pass the special marker "" — not used by
+                       the dialog, which only ever keeps or replaces.)
+    * notes / score_percent / selection_mod — final values to store (already
+                       resolved by the caller: keep stored, None to drop, or the
+                       current tab snapshot for a newly-enabled category).
+    """
+    pdir = os.path.join(presets_dir, preset_id)
+    mpath = os.path.join(pdir, PRESET_META)
+    if not os.path.isdir(pdir) or not os.path.isfile(mpath):
+        raise FileNotFoundError(f"preset not found: {preset_id}")
+    with open(mpath, "r", encoding="utf-8") as f:
+        meta = json.load(f)
+
+    # --- cover ---
+    if cover_src and os.path.isfile(cover_src):
+        old = meta.get("cover")
+        if old and os.path.isfile(os.path.join(pdir, old)):
+            try:
+                os.remove(os.path.join(pdir, old))
+            except Exception:
+                pass
+        ext = os.path.splitext(cover_src)[1].lower() or ".png"
+        cover_name = "cover" + ext
+        try:
+            shutil.copy2(cover_src, os.path.join(pdir, cover_name))
+        except Exception:
+            cover_name = meta.get("cover")
+    else:
+        cover_name = meta.get("cover")  # unchanged
+
+    # --- column width (three-state) ---
+    if cw_mode == "remove":
+        ini = os.path.join(pdir, PRESET_INI)
+        if os.path.isfile(ini):
+            try:
+                os.remove(ini)
+            except Exception:
+                pass
+        cw_ref = None
+    elif cw_mode == "keep":
+        cw_ref = meta.get("columnwidth")
+    else:  # "refresh"
+        if cw_ini_src and os.path.isfile(cw_ini_src):
+            try:
+                shutil.copy2(cw_ini_src, os.path.join(pdir, PRESET_INI))
+                cw_ref = {"skin_ini": PRESET_INI}
+            except Exception:
+                cw_ref = meta.get("columnwidth")
+        else:
+            cw_ref = meta.get("columnwidth")
+
+    meta["name"] = name or meta.get("id", preset_id)
+    meta["desc"] = desc or ""
+    meta["cover"] = cover_name
+    meta["notes"] = notes
+    meta["columnwidth"] = cw_ref
+    meta["score_percent"] = score_percent
+    meta["selection_mod"] = selection_mod
+    with open(mpath, "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2, ensure_ascii=False)
+    meta["dir"] = pdir
+    return meta
+
+
+def load_presets(presets_dir):
+    """Return a list of preset metadata dicts (each with absolute 'dir' and
+    'cover_path'), sorted by creation time."""
+    out = []
+    if not presets_dir or not os.path.isdir(presets_dir):
+        return out
+    for name in sorted(os.listdir(presets_dir)):
+        pdir = os.path.join(presets_dir, name)
+        mpath = os.path.join(pdir, PRESET_META)
+        if not os.path.isfile(mpath):
+            continue
+        try:
+            with open(mpath, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+        except Exception:
+            continue
+        meta.setdefault("id", name)
+        meta["dir"] = pdir
+        cover = meta.get("cover")
+        meta["cover_path"] = (os.path.join(pdir, cover)
+                              if cover and os.path.isfile(os.path.join(pdir, cover))
+                              else None)
+        out.append(meta)
+    out.sort(key=lambda m: m.get("created", ""))
+    return out
+
+
+def delete_preset(presets_dir, preset_id):
+    """Remove a preset subfolder. Returns True on success."""
+    pdir = os.path.join(presets_dir, preset_id)
+    if os.path.isdir(pdir):
+        shutil.rmtree(pdir)
+        return True
+    return False
+
+
+def preset_summary(meta):
+    """Human-readable one-line-per-category summary for the details pane."""
+    lines = []
+    n = meta.get("notes")
+    if n:
+        parts = []
+        if n.get("tap"):
+            parts.append(f"tap={n['tap']}")
+        if n.get("ln"):
+            parts.append(f"ln={n['ln']}")
+        pal = n.get("palette", "")
+        lines.append(f"Notes [{pal}]: " + (", ".join(parts) if parts else "—"))
+    else:
+        lines.append("Notes: — (skip)")
+    lines.append("Column Width: skin.ini snapshot"
+                 if meta.get("columnwidth") else "Column Width: — (skip)")
+    lines.append(f"Score Percent: {meta['score_percent']}"
+                 if meta.get("score_percent") else "Score Percent: — (skip)")
+    lines.append(f"Selection Mod: {meta['selection_mod']}"
+                 if meta.get("selection_mod") else "Selection Mod: — (skip)")
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- #
+# State (sticky-head conflict detection)
+# --------------------------------------------------------------------------- #
+class State:
+    def __init__(self, path):
+        self.path = path
+        self.data = {"last_tap": None, "last_ln": None, "tap_since_ln": False}
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    self.data.update(json.load(f))
+            except Exception:
+                pass
+
+    def save(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(self.data, f, indent=2)
+
+    @property
+    def last_tap(self):
+        return self.data.get("last_tap")
+
+    @property
+    def last_ln(self):
+        return self.data.get("last_ln")
+
+    @property
+    def tap_since_ln(self):
+        return bool(self.data.get("tap_since_ln"))
+
+    def set_tap(self, label):
+        self.data["last_tap"] = label
+        self.data["tap_since_ln"] = True
+
+    def set_ln(self, label):
+        self.data["last_ln"] = label
+        self.data["tap_since_ln"] = False
+
+
+class Settings:
+    """Persisted app settings (stored as settings.json next to the script).
+
+    Two folders are remembered so the program opens straight into editing:
+      * skin_root   — OUTPUT skin root; edited files (skin.ini, scheme PNGs…)
+                      are written here so the skin takes effect.
+      * source_root — SOURCE/asset folder; the four material categories
+                      (Notes/, columnwidth/, score-percent/, selection-mod/) are
+                      read from here. Defaults to the skin root (or its "Assets"
+                      subfolder) when not set.
+
+    The three folder keys (PATH_KEYS) are stored RELATIVE to the program
+    folder whenever possible, so settings.json keeps working after the skin
+    folder is copied to another machine with osu! installed elsewhere. get()
+    always returns an absolute path; set() stores the relative form.
+    """
+
+    PATH_KEYS = ("skin_root", "source_root", "presets_dir")
+
+    def __init__(self, path, base_dir=None):
+        self.path = path
+        self.base_dir = base_dir or os.path.dirname(os.path.abspath(path))
+        self.data = {}
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    self.data.update(json.load(f))
+            except Exception:
+                pass
+        self._migrate_paths()
+
+    def _migrate_paths(self):
+        """Rewrite legacy absolute paths to program-relative ones (one-time,
+        no-op afterwards) so an existing settings.json becomes portable."""
+        changed = False
+        for key in self.PATH_KEYS:
+            v = self.data.get(key)
+            if isinstance(v, str) and v and os.path.isabs(v):
+                self.data[key] = _relpath_to_base(v, self.base_dir)
+                changed = True
+        if changed:
+            self.save()
+
+    def get(self, key, default=None):
+        v = self.data.get(key, default)
+        if key in self.PATH_KEYS and isinstance(v, str) and v:
+            v = _abspath_from_base(v, self.base_dir)
+        return v
+
+    def set(self, key, value):
+        if key in self.PATH_KEYS and isinstance(value, str) and value:
+            value = _relpath_to_base(value, self.base_dir)
+        self.data[key] = value
+        self.save()
+
+    def save(self):
+        try:
+            with open(self.path, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, indent=2, ensure_ascii=False)
+        except Exception:
+            # settings are non-critical; never let a write failure crash the app
+            pass
+
+
+# --------------------------------------------------------------------------- #
+# Preview rendering (PIL)
+# --------------------------------------------------------------------------- #
+def _scaled_to_w(im, target_w):
+    """Scale a PIL Image to target width, preserving aspect ratio."""
+    if im.width <= 0:
+        return None
+    h = max(1, int(round(im.height * target_w / im.width)))
+    return im.resize((target_w, h), Image.LANCZOS)
+
+
+def _render_sprite_row(scheme, items, target_w=48, crop=0, pad=10, bg=(24, 26, 32)):
+    """Render a row of up to 3 sprite previews (tap / head / body), auto-detecting
+    which files exist in the scheme folder. `crop` > 0 slices that many top pixels
+    first (used for the ~40000px-tall LN bodies).
+    """
+    imgs = []
+    for label, fname in items:
+        p = os.path.join(scheme.path, fname)
+        if not os.path.isfile(p) and crop:        # animated-frame fallback (LN bodies)
+            base, ext = os.path.splitext(fname)
+            frames = sorted(glob.glob(os.path.join(scheme.path, f"{base}-*{ext}")))
+            p = frames[0] if frames else None
+        im = None
+        if p and os.path.isfile(p):
+            try:
+                full = Image.open(p).convert("RGBA")
+                if crop:
+                    sh = min(crop, full.height)
+                    full = full.crop((0, 0, full.width, sh))
+                im = _scaled_to_w(full, target_w)
+            except Exception:
+                im = None
+        imgs.append((label, im))
+    if not any(im for _, im in imgs):
+        return None
+    cols = 3
+    cell_w = target_w + 28
+    row_max_h = max((im.height for _, im in imgs if im), default=0)
+    label_h = 14
+    W = pad * 2 + cols * cell_w
+    H = pad * 2 + label_h + 4 + row_max_h
+    canvas = Image.new("RGBA", (W, H), bg)
+    d = ImageDraw.Draw(canvas)
+    for idx, (label, im) in enumerate(imgs):
+        cx0 = pad + (idx % cols) * cell_w
+        d.text((cx0, pad), label, fill=(200, 205, 215))
+        if im:
+            x = cx0 + (target_w - im.width) // 2
+            y = pad + label_h + 4
+            canvas.alpha_composite(im, (x, y))
+    return canvas
+
+
+TAP_ITEMS  = [("1", "mania-note1.png"), ("2", "mania-note2.png"), ("S", "mania-noteS.png")]
+HEAD_ITEMS = [("1H", "mania-note1H.png"), ("2H", "mania-note2H.png"), ("SH", "mania-noteSH.png")]
+BODY_ITEMS = [("1L", "mania-note1L.png"), ("2L", "mania-note2L.png"), ("SL", "mania-noteSL.png")]
+
+
+def render_tap_preview(scheme, target_w=48, pad=10, bg=(24, 26, 32)):
+    """Show note1/2/S tap-note BODIES (no heads), scaled to a common width."""
+    return _render_sprite_row(scheme, TAP_ITEMS, target_w=target_w, pad=pad, bg=bg)
+
+
+def render_ln_head_preview(scheme, target_w=48, pad=10, bg=(24, 26, 32)):
+    """Show LN head sprites (1H/2H/SH) scaled to a common width."""
+    return _render_sprite_row(scheme, HEAD_ITEMS, target_w=target_w, pad=pad, bg=bg)
+
+
+def render_ln_body_preview(scheme, target_w=48, body_sample_h=130, pad=10, bg=(24, 26, 32)):
+    """Show LN body top-slice samples (1L/2L/SL). Real bodies are ~40000px tall,
+    so we slice a short piece from the top and scale it to a common width."""
+    return _render_sprite_row(scheme, BODY_ITEMS, target_w=target_w, crop=body_sample_h, pad=pad, bg=bg)
+
+
+def render_columnwidth_schematic(method, bg=(24, 26, 32), fg=(90, 160, 230)):
+    """Draw a 4-key and a 9-key lane layout for the chosen width logic.
+
+    * method 'sum'    — total playfield width fixed; lanes narrow with key count.
+    * method 'normal' — each lane keeps a fixed width; total grows with key count.
+    """
+    W, H = 360, 150
+    canvas = Image.new("RGBA", (W, H), bg)
+    d = ImageDraw.Draw(canvas)
+    total = 320
+    x0 = 20
+    rows = [("4-key", 4), ("9-key", 9)]
+    y = 18
+    for label, keys in rows:
+        d.text((x0, y - 12), label, fill=(200, 205, 215))
+        if method == "sum":
+            lane_w = total / keys          # general width: same total, lanes narrow with key count
+        else:
+            lane_w = total / 9.0           # column width: one fixed lane width for every key count
+        for i in range(keys):
+            rx = x0 + i * lane_w
+            d.rectangle([rx + 1, y, rx + lane_w - 1, y + 26], fill=fg, outline=(40, 80, 140))
+        y += 44
+    return canvas
+
+
+def render_image_thumb(path, max_w=320, max_h=180):
+    """Return a PIL Image resized to fit within *max_w* × *max_h*, centered
+    on a dark background (#181a20) so the result is always exactly
+    *max_w* × *max_h* — regardless of the source aspect ratio."""
+    try:
+        src = Image.open(path).convert("RGBA")
+    except Exception:
+        return None
+    # Scale down if larger than bounds (keep aspect ratio; never enlarge)
+    scale = min(max_w / src.width, max_h / src.height, 1.0)
+    w, h = int(src.width * scale), int(src.height * scale)
+    if scale < 1.0:
+        src = src.resize((w, h), Image.LANCZOS)
+    # Paste onto a fixed-size dark canvas, centered
+    canvas = Image.new("RGB", (max_w, max_h), "#181a20")
+    offset_x = (max_w - w) // 2
+    offset_y = (max_h - h) // 2
+    canvas.paste(src, (offset_x, offset_y), src)
+    return canvas
+
+
+# --------------------------------------------------------------------------- #
+# Sticky-head conflict dialogs
+# --------------------------------------------------------------------------- #
+def ask_tap_over_sticky(parent, ln_label):
+    """Case 1 — return 'tap_only' | 'tap_ln_head' | 'cancel'.
+
+    The user is applying a tap-type scheme while a sticky ln- head is still
+    active. The tap would overwrite that head; offer to keep the sticky head."""
+    dlg = tk.Toplevel(parent)
+    dlg.title("Head override notice")
+    dlg.transient(parent)
+    dlg.grab_set()
+    dlg.resizable(False, False)
+    result = {"v": "cancel"}
+
+    msg = (f"Applying a tap-note style now will overwrite the long-note HEAD images "
+           f"currently provided by:\n\n  '{ln_label}'\n\n"
+           f"Long-note heads have priority over tap-note heads, so the recommended "
+           f"order is: apply the tap note FIRST, THEN the long note.\n\n"
+           f"How do you want to proceed?")
+    tk.Label(dlg, text=msg, wraplength=420, justify="left", padx=14, pady=12).pack()
+
+    def choose(v):
+        result["v"] = v
+        dlg.destroy()
+
+    frame = tk.Frame(dlg)
+    frame.pack(pady=(0, 12))
+    tk.Button(frame, text="Apply tap only", width=16,
+              command=lambda: choose("tap_only")).pack(side="left", padx=6)
+    tk.Button(frame, text="Tap + LN head", width=16,
+              command=lambda: choose("tap_ln_head")).pack(side="left", padx=6)
+    tk.Button(frame, text="Cancel", width=12,
+              command=lambda: choose("cancel")).pack(side="left", padx=6)
+    dlg.wait_window()
+    return result["v"]
+
+
+def ask_ln_switch(parent, ln_label):
+    """Case 2 — return 'ln_only' | 'cancel'.
+
+    A sticky ln- head is still active (no tap-type applied since) and the user
+    switches to a NON-sticky ln- (no own head files). The sticky head lingers
+    while the body changes, which may look mismatched; suggest setting a tap
+    head first."""
+    dlg = tk.Toplevel(parent)
+    dlg.title("LN head still pending")
+    dlg.transient(parent)
+    dlg.grab_set()
+    dlg.resizable(False, False)
+    result = {"v": "cancel"}
+
+    msg = (f"The long-note HEAD is still provided by:\n\n  '{ln_label}'\n\n"
+           f"(a sticky long-note style that ships its own head images, and you have "
+           f"not applied a tap-note style since.)\n\n"
+           f"The long-note style you are about to apply does NOT include its own head "
+           f"files, so its body will change but the head will remain the old "
+           f"'{ln_label}' head — they may not match.\n\n"
+           f"Recommended: first go to Notes and apply a tap-note style to set a proper "
+           f"head, THEN come back and switch the long-note style.\n\n"
+           f"How do you want to proceed?")
+    tk.Label(dlg, text=msg, wraplength=440, justify="left", padx=14, pady=12).pack()
+
+    def choose(v):
+        result["v"] = v
+        dlg.destroy()
+
+    frame = tk.Frame(dlg)
+    frame.pack(pady=(0, 12))
+    tk.Button(frame, text="Apply LN only", width=16,
+              command=lambda: choose("ln_only")).pack(side="left", padx=6)
+    tk.Button(frame, text="Cancel", width=12,
+              command=lambda: choose("cancel")).pack(side="left", padx=6)
+    dlg.wait_window()
+    return result["v"]
+
+
+# --------------------------------------------------------------------------- #
+# Main GUI
+# --------------------------------------------------------------------------- #
+class App(tk.Tk):
+    def __init__(self, model, output_root, state, backup_base, settings, presets_dir):
+        super().__init__()
+        self.model = model
+        self.output_root = output_root      # where edited files are WRITTEN (skin root)
+        self.source_root = model.root       # where material categories are READ from
+        self.state = state
+        self.backup_base = backup_base
+        self.settings = settings
+        self.presets_dir = presets_dir      # preset library folder (user-changeable)
+        self.title("7912 Skin Customizer — v1.4")
+        self.geometry("1280x700")
+        self._build()
+
+    def _build(self):
+        """(Re)build the notebook + global bar. Safe to call again after the
+        skin folder changes, to rebuild every tab against the new model."""
+        for w in (getattr(self, "notebook", None),
+                  getattr(self, "_status_bar", None),
+                  getattr(self, "_global_bar", None)):
+            if w:
+                w.destroy()
+
+        self.notebook = ttk.Notebook(self)
+        self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
+
+        self.tab_cw = ColumnWidthTab(self.notebook, self.model, self)
+        self.tab_notes = NotesTab(self.notebook, self.model, self)
+        self.tab_sp = ScorePercentTab(self.notebook, self.model, self)
+        self.tab_sm = SelectionModTab(self.notebook, self.model, self)
+        # Preset tab is built LAST (it reads the other tabs when snapshotting)
+        # but is ADDED FIRST so it shows up as tab #1.
+        self.tab_preset = PresetTab(self.notebook, self.model, self)
+
+        self.notebook.add(self.tab_preset, text="Preset")
+        self.notebook.add(self.tab_cw, text="Column Width")
+        self.notebook.add(self.tab_notes, text="Notes")
+        self.notebook.add(self.tab_sp, text="Score Percent")
+        self.notebook.add(self.tab_sm, text="Selection Mod")
+
+        self.status = tk.StringVar(value="Ready.")
+        self._status_bar = tk.Label(self, textvariable=self.status, anchor="w",
+                                    relief="sunken")
+        self._status_bar.pack(side="bottom", fill="x")
+
+        self._build_global_bar()
+
+    def _build_global_bar(self):
+        bar = tk.Frame(self)
+        bar.pack(side="bottom", fill="x")
+        tk.Button(bar, text="Restore last backup", command=self.restore_last).pack(side="right", padx=8, pady=4)
+        tk.Button(bar, text="Settings…", command=self.open_settings).pack(side="right", padx=8, pady=4)
+        self._root_label = tk.Label(bar, text="", anchor="w")
+        self._root_label.pack(side="left", padx=8)
+        self._refresh_root_labels()
+
+    def set_output_root(self, new_root):
+        """Change only where edited files are WRITTEN (the skin root)."""
+        self.output_root = new_root
+        self.settings.set("skin_root", new_root)
+        self._refresh_root_labels()
+        self.set_status(f"Output (skin root) changed to: {new_root}")
+
+    def reload_source(self, new_root):
+        """Change the folder materials are READ from and rebuild every tab."""
+        self.model = SkinModel(new_root)
+        self.source_root = new_root
+        self._build()
+        self.settings.set("source_root", new_root)
+        self._refresh_root_labels()
+        self.set_status(f"Source (assets) folder changed to: {new_root}")
+
+    def set_presets_dir(self, new_dir):
+        """Change where presets are stored / loaded and refresh the Preset tab."""
+        try:
+            os.makedirs(new_dir, exist_ok=True)
+        except Exception:
+            pass
+        self.presets_dir = new_dir
+        self.settings.set("presets_dir", new_dir)
+        if getattr(self, "tab_preset", None) is not None:
+            self.tab_preset.reload_presets()
+        self.set_status(f"Presets folder changed to: {new_dir}")
+
+    def relocate_paths(self):
+        """Force a full re-detection of the output/source roots, IGNORING the
+        remembered values — the manual counterpart of the startup auto-relocate
+        (use it after moving the skin folder or this program folder).
+
+        Auto-detection is anchored at the program's CURRENT location; when
+        that does not look like a skin, the folder picker asks the user.
+        Presets are not re-detected: they live inside the program folder and
+        follow it automatically.
+        """
+        src, out, _relocated = resolve_roots(self.settings, force=True)
+        if out != self.output_root:
+            self.set_output_root(out)
+        if src != self.source_root:
+            self.reload_source(src)
+        else:
+            self._refresh_root_labels()
+        self.set_status(f"Paths re-detected — output: {self.output_root} | "
+                        f"source: {self.source_root}")
+
+    def _refresh_root_labels(self):
+        if getattr(self, "_root_label", None) is not None:
+            self._root_label.configure(
+                text=f"Output (skin root): {self.output_root}\n"
+                     f"Source (assets):   {self.source_root}\n"
+                     f"Presets:           {self.presets_dir}")
+
+    def open_settings(self):
+        dlg = tk.Toplevel(self)
+        dlg.title("Settings")
+        dlg.geometry("600x440")
+        dlg.transient(self)
+        dlg.grab_set()
+
+        def folder_row(parent, label_text, current, on_change):
+            frm = tk.LabelFrame(parent, text=label_text, padx=10, pady=8)
+            frm.pack(fill="x", padx=14, pady=(10, 0))
+            path_var = tk.StringVar(value=current)
+            tk.Label(frm, textvariable=path_var, wraplength=520, justify="left",
+                     anchor="w").pack(anchor="w", fill="x")
+            tk.Button(frm, text="Change…",
+                      command=lambda: on_change(path_var)).pack(anchor="e", pady=(4, 0))
+
+        def change_output(path_var):
+            d = filedialog.askdirectory(
+                title="Select the skin root (output) — where skin.ini is and "
+                      "edited files are written")
+            if not d:
+                return
+            self.set_output_root(d)
+            path_var.set(d)
+
+        def change_source(path_var):
+            d = filedialog.askdirectory(
+                title="Select the assets/source folder — where Notes/, "
+                      "columnwidth/, … are read")
+            if not d:
+                return
+            if not (os.path.isdir(os.path.join(d, "Notes"))
+                    and os.path.isdir(os.path.join(d, "columnwidth"))):
+                if not messagebox.askyesno("Confirm",
+                                           "This folder does not look like a material "
+                                           "folder (missing Notes/ or columnwidth/).\n"
+                                           "Use it anyway?"):
+                    return
+            self.reload_source(d)
+            path_var.set(d)
+
+        def change_presets(path_var):
+            d = filedialog.askdirectory(
+                title="Select the folder where presets are stored")
+            if not d:
+                return
+            self.set_presets_dir(d)
+            path_var.set(d)
+
+        folder_row(dlg, "Output (skin root) — edited files are WRITTEN here",
+                   self.output_root, change_output)
+        folder_row(dlg, "Source (assets) — materials are READ from here",
+                   self.model.root, change_source)
+        folder_row(dlg, "Presets folder — presets are saved / loaded here",
+                   self.presets_dir, change_presets)
+
+        def do_relocate():
+            dlg.destroy()
+            self.relocate_paths()
+
+        tk.Button(dlg, text="Relocate / re-detect all paths",
+                  command=do_relocate).pack(anchor="w", padx=14, pady=(12, 0))
+        tk.Label(dlg, text="Use this after moving the skin folder or this "
+                           "program: re-scans based on the program's current "
+                           "location (asks you to pick a folder if it cannot "
+                           "find one).",
+                 font=("Segoe UI", 8), fg="#888", wraplength=520,
+                 justify="left").pack(anchor="w", padx=14, pady=(2, 0))
+
+        tk.Label(dlg, text=f"Settings stored at:\n{self.settings.path}",
+                 font=("Segoe UI", 8), fg="#888", justify="left").pack(anchor="w", padx=14, pady=(10, 0))
+        tk.Button(dlg, text="Close", command=dlg.destroy).pack(anchor="e", padx=14, pady=(6, 12))
+
+    # shared apply primitives ------------------------------------------------ #
+    def restore_last(self):
+        bdir = os.path.join(self.backup_base, BACKUP_LATEST)
+        if not os.path.isdir(bdir):
+            messagebox.showinfo("Restore", "No backup found.")
+            return
+        files = []
+        for dp, _, fns in os.walk(bdir):
+            for fn in fns:
+                files.append(os.path.relpath(os.path.join(dp, fn), bdir))
+        if not files:
+            messagebox.showinfo("Restore", "Backup is empty.")
+            return
+        if not messagebox.askyesno("Restore",
+                                    f"Restore the last backup ({len(files)} file(s))?\n"
+                                    f"This copies its files back to their original location."):
+            return
+        n = 0
+        for rel in files:
+            src = os.path.join(bdir, rel)
+            dst = os.path.join(self.output_root, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(src, dst)
+            n += 1
+        self.set_status(f"Restored {n} file(s) from the last backup.")
+
+    def set_status(self, msg):
+        self.status.set(msg)
+
+    def snapshot_selection(self):
+        """Read what is currently selected in the four other tabs. Used when
+        creating a new preset. Returns a dict; each category may be None/empty
+        so the New-preset dialog can offer to skip it."""
+        # Notes: capture BOTH the tap style and the long-note style so Apply
+        # restores every note sprite (tap 1/2/S + head 1H/2H/SH come from the
+        # tap/Tap- scheme; body 1L/2L/SL from the LN- scheme). The Notes tab
+        # only keeps ONE list highlighted at a time, so read the remembered
+        # selections (sel_tap / sel_ln) instead of the live listbox highlight —
+        # otherwise a preset would save only tap OR ln and Apply would replace
+        # the note sprites incompletely.
+        pal = self.tab_notes.pal_var.get() or None
+        tap = getattr(self.tab_notes, "sel_tap", None)
+        ln = getattr(self.tab_notes, "sel_ln", None)
+        notes = None
+        if pal and (tap or ln):
+            notes = {"palette": pal,
+                     "tap": tap.name if tap else None,
+                     "ln": ln.name if ln else None}
+        # Column width: whole effective root skin.ini (if present).
+        root_ini = os.path.join(self.output_root, "skin.ini")
+        cw_ini = root_ini if os.path.isfile(root_ini) else None
+        # Score percent / selection mod: selected radio value.
+        sp = self.tab_sp.var.get() or None
+        sm = self.tab_sm.var.get() or None
+        return {"notes": notes, "columnwidth_ini": cw_ini,
+                "score_percent": sp, "selection_mod": sm}
+
+    def run_apply(self, func, *args, **kwargs):
+        try:
+            info = func(*args, do_backup=True, backup_base=self.backup_base,
+                       dry_run=False, **kwargs)
+        except Exception as e:
+            messagebox.showerror("Apply failed", str(e))
+            return None
+        # Plan B: keep only `latest`; remove any older timestamped backup folders
+        # so the backup directory never grows.
+        if os.path.isdir(self.backup_base):
+            for d in os.listdir(self.backup_base):
+                dp = os.path.join(self.backup_base, d)
+                if os.path.isdir(dp) and d != BACKUP_LATEST:
+                    shutil.rmtree(dp)
+        deleted = len(info.get("deleted", []))
+        written = len(info.get("written", []))
+        backed = info.get("backed_up", 0)
+        self.set_status(f"Applied {info['scheme']} — wrote {written}, removed {deleted}, "
+                        f"backed up {backed}.")
+        return info
+
+    def run_apply_batch(self, ops):
+        """Apply several categories as ONE operation with a SINGLE combined backup.
+
+        `ops` is a list of (func, args) where func(root, variant/scheme, ...) is
+        one of the apply_* engine functions. All files any op is about to touch
+        are backed up together into backup/latest/ FIRST, then every op runs with
+        do_backup=False. This way "Restore last backup" undoes the whole preset in
+        one click, instead of only the last category.
+        Returns the list of info dicts (or None on failure)."""
+        # 1) Collect every affected root file via dry-run.
+        affected = set()
+        try:
+            for func, args in ops:
+                dinfo = func(*args, do_backup=False, backup_base=None, dry_run=True)
+                affected |= set(dinfo.get("deleted", []))
+                affected |= set(dinfo.get("written", []))
+        except Exception as e:
+            messagebox.showerror("Apply failed", str(e))
+            return None
+        # 2) One combined backup snapshot.
+        bdir = _prepare_latest_backup(self.backup_base)
+        backup_files(self.output_root, affected, bdir)
+        # 3) Execute each op without its own backup.
+        infos = []
+        try:
+            for func, args in ops:
+                infos.append(func(*args, do_backup=False, backup_base=None, dry_run=False))
+        except Exception as e:
+            messagebox.showerror("Apply failed", str(e))
+            return None
+        # 4) Prune any non-latest backup folders (Plan B: zero growth).
+        if os.path.isdir(self.backup_base):
+            for d in os.listdir(self.backup_base):
+                dp = os.path.join(self.backup_base, d)
+                if os.path.isdir(dp) and d != BACKUP_LATEST:
+                    shutil.rmtree(dp)
+        return infos
+
+    def apply_preset(self, meta):
+        """Apply every stored (non-null) category of a preset to output_root."""
+        ops = []
+        skipped = []
+        applied = []
+
+        # -- Notes (tap then ln, to avoid the long-note head being wiped) --
+        notes = meta.get("notes")
+        if notes:
+            pal = notes.get("palette")
+            tap_name, ln_name = notes.get("tap"), notes.get("ln")
+            if tap_name:
+                s = self.model.scheme_by_name(pal, tap_name)
+                if s:
+                    ops.append((apply_scheme, (self.output_root, s)))
+                    applied.append(f"tap {pal}/{tap_name}")
+                else:
+                    skipped.append(f"tap {pal}/{tap_name} (not found in source)")
+            if ln_name:
+                s = self.model.scheme_by_name(pal, ln_name)
+                if s:
+                    ops.append((apply_scheme, (self.output_root, s)))
+                    applied.append(f"ln {pal}/{ln_name}")
+                else:
+                    skipped.append(f"ln {pal}/{ln_name} (not found in source)")
+
+        # -- Column Width: copy the stored whole skin.ini back to root --
+        cw = meta.get("columnwidth")
+        if cw:
+            cw_ini = os.path.join(meta["dir"], cw.get("skin_ini", PRESET_INI))
+            if os.path.isfile(cw_ini):
+                variant = {"name": f"preset:{meta.get('name','')}", "file": cw_ini}
+                ops.append((apply_columnwidth, (self.output_root, variant)))
+                applied.append("column width (skin.ini)")
+            else:
+                skipped.append("column width (snapshot missing)")
+
+        # -- Score Percent --
+        spn = meta.get("score_percent")
+        if spn:
+            sp = next((s for s in self.model.score_percent if s["name"] == spn), None)
+            if sp:
+                ops.append((apply_score_percent, (self.output_root, sp)))
+                applied.append(f"score-percent {spn}")
+            else:
+                skipped.append(f"score-percent {spn} (not found in source)")
+
+        # -- Selection Mod --
+        smn = meta.get("selection_mod")
+        if smn:
+            sm = next((s for s in self.model.selection_mods if s["name"] == smn), None)
+            if sm:
+                ops.append((apply_selection_mod, (self.output_root, sm)))
+                applied.append(f"selection-mod {smn}")
+            else:
+                skipped.append(f"selection-mod {smn} (not found in source)")
+
+        if not ops:
+            messagebox.showinfo("Apply preset",
+                                "Nothing to apply — this preset has no stored "
+                                "categories, or none could be resolved.\n\n"
+                                + ("Skipped:\n- " + "\n- ".join(skipped) if skipped else ""))
+            return
+        infos = self.run_apply_batch(ops)
+        if infos is None:
+            return
+        # Notes state bookkeeping so the sticky-head conflict detection stays accurate.
+        if notes:
+            if notes.get("tap"):
+                self.state.set_tap(f"{notes.get('palette')}/{notes['tap']}")
+            if notes.get("ln"):
+                self.state.set_ln(f"{notes.get('palette')}/{notes['ln']}")
+            self.state.save()
+        msg = f"Preset '{meta.get('name','')}' applied: " + ", ".join(applied) + "."
+        if skipped:
+            msg += " Skipped: " + "; ".join(skipped) + "."
+            messagebox.showwarning("Apply preset", msg)
+        self.set_status(msg)
+
+
+# ---- Preset tab (first tab) ------------------------------------------------- #
+class PresetTab(ttk.Frame):
+    """Bundle the current choices of the other four tabs into one named combo
+    with an optional cover image. Create / apply / delete presets, and the
+    library folder is user-changeable in Settings."""
+
+    def __init__(self, parent, model, app):
+        super().__init__(parent)
+        self.model = model
+        self.app = app
+        self.presets = []
+        self._cover_img = None
+
+        tk.Label(self, text="Preset", font=("Segoe UI", 14, "bold")).pack(
+            anchor="w", padx=12, pady=(10, 2))
+        tk.Label(self,
+                 text="A preset bundles your current choices from the other four "
+                      "tabs into one fixed combo.\n"
+                      "Set up Notes / Column Width / Score Percent / Selection Mod the "
+                      "way you like, then click \"New preset\" to snapshot them. "
+                      "Applying a preset re-applies every category it stored; skipped "
+                      "categories are left untouched.",
+                 justify="left", wraplength=760, padx=12).pack(anchor="w")
+
+        toolbar = tk.Frame(self)
+        toolbar.pack(anchor="w", padx=12, pady=(6, 4))
+        tk.Button(toolbar, text="New preset", command=self.new_preset,
+                  bg="#2e7d32", fg="white").pack(side="left", padx=(0, 6))
+        tk.Button(toolbar, text="Apply", command=self.apply_selected,
+                  bg="#1565c0", fg="white").pack(side="left", padx=6)
+        tk.Button(toolbar, text="Delete", command=self.delete_selected,
+                  bg="#b23b3b", fg="white").pack(side="left", padx=6)
+        tk.Button(toolbar, text="Edit", command=self.edit_selected,
+                  bg="#ef6c00", fg="white").pack(side="left", padx=6)
+        tk.Button(toolbar, text="Refresh", command=self.reload_presets).pack(side="left", padx=6)
+
+        body = tk.Frame(self)
+        body.pack(fill="both", expand=True, padx=12, pady=8)
+
+        # left: preset list
+        lf = tk.LabelFrame(body, text="Saved presets")
+        lf.pack(side="left", fill="y", padx=(0, 10))
+        self.listbox = tk.Listbox(lf, width=30, height=16, exportselection=False)
+        self.listbox.pack(side="left", fill="y")
+        self.listbox.bind("<<ListboxSelect>>", lambda e: self._show_details())
+        sb = ttk.Scrollbar(lf, orient="vertical", command=self.listbox.yview)
+        sb.pack(side="left", fill="y")
+        self.listbox.configure(yscrollcommand=sb.set)
+
+        # right: details (cover + summary)
+        rf = tk.LabelFrame(body, text="Details")
+        rf.pack(side="left", fill="both", expand=True)
+        # No width/height: the label auto-sizes to its content. With a cover
+        # image it becomes 320x180 (render_image_thumb output); with no cover
+        # it is a small "(no cover)" text box — never a huge empty black panel.
+        # (Setting width/height here clips the image to a tiny strip, because
+        # tk.Label treats those values as pixels once an image is shown.)
+        self.cover_label = tk.Label(rf, bg="#181a20")
+        self.cover_label.pack(anchor="nw", padx=10, pady=10)
+        self.detail_var = tk.StringVar(value="Select a preset to see its contents.")
+        tk.Label(rf, textvariable=self.detail_var, justify="left", anchor="nw",
+                 wraplength=440).pack(anchor="nw", padx=10, pady=(0, 10), fill="x")
+
+        self.reload_presets()
+
+    # -- list handling ------------------------------------------------------ #
+    def reload_presets(self):
+        self.presets = load_presets(self.app.presets_dir)
+        self.listbox.delete(0, tk.END)
+        for m in self.presets:
+            self.listbox.insert(tk.END, m.get("name", m.get("id", "?")))
+        self._cover_img = None
+        self.cover_label.configure(image="", text="")
+        self.detail_var.set("Select a preset to see its contents."
+                            if self.presets else
+                            "No presets yet. Click \"New preset\" to create one.")
+
+    def _selected_meta(self):
+        sel = self.listbox.curselection()
+        if not sel:
+            return None
+        return self.presets[sel[0]]
+
+    def _show_details(self):
+        m = self._selected_meta()
+        if not m:
+            return
+        desc = m.get("desc")
+        header = (desc.strip() + "\n\n") if desc and desc.strip() else ""
+        self.detail_var.set(header + preset_summary(m))
+        self._cover_img = None
+        cover = m.get("cover_path")
+        if cover:
+            im = render_image_thumb(cover, max_w=320, max_h=180)
+            if im:
+                self._cover_img = ImageTk.PhotoImage(im)
+                self.cover_label.configure(image=self._cover_img, text="")
+                return
+        self.cover_label.configure(image="", text="(no cover)", fg="#666")
+
+    # -- create / edit ------------------------------------------------------ #
+    def new_preset(self):
+        self._open_editor(None)
+
+    def edit_selected(self):
+        m = self._selected_meta()
+        if not m:
+            messagebox.showinfo("Edit preset", "Select a preset first.")
+            return
+        self._open_editor(m)
+
+    def _open_editor(self, meta=None):
+        """Open the preset editor. `meta=None` => create a NEW preset;
+        `meta` (an existing preset dict) => EDIT that preset in place.
+
+        Edit semantics (option B): the dialog shows the preset's STORED content;
+        only name / description / cover are freely edited, and categories can be
+        ticked/unticked. An unticked category is dropped; a ticked category that
+        was already stored keeps its stored value; a NEWLY ticked category (was
+        not stored) grabs the current tab selection."""
+        editing = meta is not None
+        snap = self.app.snapshot_selection()
+        CATS = ["notes", "columnwidth", "score_percent", "selection_mod"]
+
+        dlg = tk.Toplevel(self)
+        dlg.title("Edit preset" if editing else "New preset")
+        dlg.geometry("520x540")
+        dlg.transient(self)
+        dlg.grab_set()
+
+        tk.Label(dlg, text="Preset name:").pack(anchor="w", padx=14, pady=(12, 2))
+        name_var = tk.StringVar(
+            value=(meta.get("name") if editing else f"Preset {len(self.presets) + 1}"))
+        tk.Entry(dlg, textvariable=name_var, width=44).pack(anchor="w", padx=14)
+
+        tk.Label(dlg, text="Preset description / note:").pack(
+            anchor="w", padx=14, pady=(8, 2))
+        desc_text = tk.Text(dlg, height=3, width=44, wrap="word")
+        desc_text.insert("1.0", (meta.get("desc", "") if editing else ""))
+        desc_text.pack(anchor="w", padx=14)
+
+        tk.Label(dlg, text="Include categories (uncheck to skip):",
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=14, pady=(10, 4))
+
+        # pre_enabled: should this category be ticked initially?
+        #   edit mode -> whether the preset STORES it
+        #   new mode -> whether the current tabs have something to store
+        def stored_cat(key):
+            if key == "notes":
+                return (bool(meta.get("notes")) if editing
+                        else bool(snap["notes"]))
+            if key == "columnwidth":
+                return (bool(meta.get("columnwidth")) if editing
+                        else bool(snap["columnwidth_ini"]))
+            if key == "score_percent":
+                return (bool(meta.get("score_percent")) if editing
+                        else bool(snap["score_percent"]))
+            if key == "selection_mod":
+                return (bool(meta.get("selection_mod")) if editing
+                        else bool(snap["selection_mod"]))
+            return False
+
+        pre_enabled = {k: stored_cat(k) for k in CATS}
+        inc = {}
+        labels = {}          # key -> tk.Label (value-text label beside checkbox)
+        toggled = set()      # keys that the user has manually toggled
+
+        # Helper: format a fresh snapshot of *one* category from the current tabs.
+        def snapshot_fresh_label(key):
+            s = self.app.snapshot_selection()
+            if key == "notes":
+                n = s["notes"]
+                if n:
+                    parts = []
+                    if n.get("tap"):
+                        parts.append(f"tap={n['tap']}")
+                    if n.get("ln"):
+                        parts.append(f"ln={n['ln']}")
+                    return f"[{n['palette']}] " + (", ".join(parts) if parts else "—")
+                return "— nothing selected"
+            elif key == "columnwidth":
+                return ("current root skin.ini" if s["columnwidth_ini"]
+                        else "— no root skin.ini")
+            elif key == "score_percent":
+                return s["score_percent"] or "— none"
+            elif key == "selection_mod":
+                return s["selection_mod"] or "— none"
+            return "—"
+
+        def add_check(key, title, value_text, initial_checked, disabled):
+            var = tk.BooleanVar(value=initial_checked)
+            inc[key] = var
+            frm = tk.Frame(dlg)
+            frm.pack(anchor="w", fill="x", padx=18, pady=1)
+            cb = tk.Checkbutton(frm, variable=var, text=title, anchor="w", width=16)
+            cb.pack(side="left")
+            if disabled:
+                cb.configure(state="disabled")
+            fg = "#333" if initial_checked or not disabled else "#999"
+            lbl = tk.Label(frm, text=value_text, fg=fg,
+                           anchor="w", wraplength=300, justify="left")
+            lbl.pack(side="left")
+            labels[key] = lbl
+
+            def on_toggle():
+                toggled.add(key)
+                if var.get():
+                    lbl.config(text=snapshot_fresh_label(key), fg="#333")
+                else:
+                    lbl.config(text="— will be skipped", fg="#999")
+            var.trace_add("write", lambda *_: on_toggle())
+
+        # value text: edit mode shows the STORED value; new mode shows the
+        # current tab snapshot.
+        if editing:
+            n = meta.get("notes")
+            if n:
+                parts = []
+                if n.get("tap"):
+                    parts.append(f"tap={n['tap']}")
+                if n.get("ln"):
+                    parts.append(f"ln={n['ln']}")
+                notes_txt = f"[{n['palette']}] " + (", ".join(parts) if parts else "—")
+            else:
+                notes_txt = "— nothing stored"
+            cw_txt = ("current root skin.ini" if meta.get("columnwidth")
+                      else "— none stored")
+            sp_txt = meta.get("score_percent") or "— none stored"
+            sm_txt = meta.get("selection_mod") or "— none stored"
+        else:
+            n = snap["notes"]
+            notes_txt = "— nothing selected"
+            if n:
+                parts = []
+                if n.get("tap"):
+                    parts.append(f"tap={n['tap']}")
+                if n.get("ln"):
+                    parts.append(f"ln={n['ln']}")
+                notes_txt = f"[{n['palette']}] " + (", ".join(parts) if parts else "—")
+            cw_txt = ("current root skin.ini" if snap["columnwidth_ini"]
+                      else "— no root skin.ini")
+            sp_txt = snap["score_percent"] or "— none"
+            sm_txt = snap["selection_mod"] or "— none"
+
+        # new mode disables a category with nothing to store; edit mode keeps
+        # every category enabled so a previously-skipped one can be ticked on.
+        add_check("notes", "Notes", notes_txt, pre_enabled["notes"],
+                  (not editing) and not pre_enabled["notes"])
+        add_check("columnwidth", "Column Width", cw_txt, pre_enabled["columnwidth"],
+                  (not editing) and not pre_enabled["columnwidth"])
+        add_check("score_percent", "Score Percent", sp_txt, pre_enabled["score_percent"],
+                  (not editing) and not pre_enabled["score_percent"])
+        add_check("selection_mod", "Selection Mod", sm_txt, pre_enabled["selection_mod"],
+                  (not editing) and not pre_enabled["selection_mod"])
+
+        # cover chooser.
+        # NB: when EDITING, we do NOT pre-load the existing cover path into
+        # cover_state["path"].  Passing the existing cover path to edit_preset
+        # would make it delete + re-copy the *same* file (os.remove then
+        # shutil.copy2 onto itself -> SameFileError), wiping the cover.  So we
+        # start with None: edit_preset then keeps the old cover untouched,
+        # unless the user explicitly picks a replacement via Choose…
+        cover_state = {"path": None}
+        cover_var = tk.StringVar(
+            value=(os.path.basename(meta["cover_path"])
+                   if editing and meta.get("cover_path") else "(no cover chosen)"))
+        cframe = tk.Frame(dlg)
+        cframe.pack(anchor="w", fill="x", padx=14, pady=(14, 2))
+        tk.Label(cframe, text="Cover image:").pack(side="left")
+
+        def choose_cover():
+            p = filedialog.askopenfilename(
+                title="Choose a cover image",
+                filetypes=[("Images", "*.png *.jpg *.jpeg *.gif *.bmp"), ("All files", "*.*")])
+            if p:
+                cover_state["path"] = p
+                cover_var.set(os.path.basename(p))
+
+        tk.Button(cframe, text="Choose…", command=choose_cover).pack(side="left", padx=6)
+        tk.Label(dlg, textvariable=cover_var, fg="#555", wraplength=460,
+                 justify="left").pack(anchor="w", padx=14)
+
+        btns = tk.Frame(dlg)
+        btns.pack(side="bottom", anchor="e", padx=14, pady=12)
+
+        def do_save():
+            name = name_var.get().strip() or (
+                meta.get("name") if editing else f"Preset {len(self.presets) + 1}")
+            desc = desc_text.get("1.0", "end-1c").strip()
+
+            # resolve each category per option-B semantics.
+            # If the user manually toggled a checkbox (untick then re-tick),
+            # read the *current* tab selection instead of preserving the old
+            # stored value.  Categories that were never touched keep their
+            # original stored value (so editing name/desc only doesn't
+            # accidentally overwrite choices).
+            def resolve(key, snap_value, stored_value):
+                if not inc[key].get():
+                    return "EXCLUDE"          # unticked -> drop
+                if key in toggled or stored_value is None:
+                    return snap_value          # user toggled / or never stored -> current tabs
+                return stored_value            # untouched & stored -> keep old value
+
+            r_notes = resolve("notes", snap["notes"],
+                              (meta.get("notes") if editing else None))
+            notes = None if r_notes == "EXCLUDE" else r_notes
+            r_sp = resolve("score_percent", snap["score_percent"],
+                           (meta.get("score_percent") if editing else None))
+            sp = None if r_sp == "EXCLUDE" else r_sp
+            r_sm = resolve("selection_mod", snap["selection_mod"],
+                           (meta.get("selection_mod") if editing else None))
+            sm = None if r_sm == "EXCLUDE" else r_sm
+            # Column width: handle separately because the stored value is a
+            # *dict* {"skin_ini": ...} — NOT a file path.  Passing it to
+            # edit_preset's cw_ini_src would crash on os.path.isfile(dict).
+            if not inc["columnwidth"].get():
+                cw_mode, cw_ini = "remove", None
+            elif "columnwidth" in toggled and snap.get("columnwidth_ini"):
+                # User re-ticked (untick→retick) → re-snapshot the *current*
+                # root skin.ini instead of preserving the stale stored one.
+                cw_mode, cw_ini = "refresh", snap["columnwidth_ini"]
+            else:
+                # Ticked & never touched & already stored → keep old value.
+                cw_mode, cw_ini = "keep", None
+
+            title = "Edit preset" if editing else "New preset"
+            if editing:
+                if not any(inc[k].get() for k in CATS):
+                    messagebox.showwarning(title,
+                                           "Select at least one category to store.")
+                    return
+                try:
+                    edit_preset(self.app.presets_dir, meta["id"], name, desc,
+                                notes, cw_mode, cw_ini, sp, sm, cover_state["path"])
+                except Exception as e:
+                    messagebox.showerror(title, f"Could not save preset:\n{e}")
+                    return
+                self.app.set_status(f"Preset '{name}' updated.")
+            else:
+                if not (notes or cw_ini or sp or sm):
+                    messagebox.showwarning(title,
+                                           "Select at least one category to store.")
+                    return
+                try:
+                    save_preset(self.app.presets_dir, name, notes, cw_ini, sp, sm,
+                                cover_state["path"], desc=desc)
+                except Exception as e:
+                    messagebox.showerror(title, f"Could not save preset:\n{e}")
+                    return
+                self.app.set_status(f"Preset '{name}' saved.")
+            dlg.destroy()
+            self.reload_presets()
+            # Re-select the preset we just edited/created so its details panel
+            # refreshes and the user can see the saved change immediately.
+            sel_id = meta.get("id") if editing else None
+            sel_name = name if not editing else None
+            for i, p in enumerate(self.presets):
+                if (sel_id and p.get("id") == sel_id) or \
+                   (sel_name and p.get("name") == sel_name):
+                    self.listbox.selection_set(i)
+                    self.listbox.activate(i)
+                    self._show_details()
+                    break
+
+        tk.Button(btns, text="Save", command=do_save, bg="#2e7d32",
+                  fg="white", width=10).pack(side="left", padx=6)
+        tk.Button(btns, text="Cancel", command=dlg.destroy, width=10).pack(side="left")
+
+    # -- apply / delete ----------------------------------------------------- #
+    def apply_selected(self):
+        m = self._selected_meta()
+        if not m:
+            messagebox.showinfo("Apply preset", "Select a preset first.")
+            return
+        self.app.apply_preset(m)
+
+    def delete_selected(self):
+        m = self._selected_meta()
+        if not m:
+            messagebox.showinfo("Delete preset", "Select a preset first.")
+            return
+        if not messagebox.askyesno("Delete preset",
+                                   f"Delete preset '{m.get('name','')}'?\n"
+                                   f"This removes its folder and cover image."):
+            return
+        delete_preset(self.app.presets_dir, m["id"])
+        self.reload_presets()
+        self.app.set_status(f"Preset '{m.get('name','')}' deleted.")
+
+
+# ---- Column Width tab -------------------------------------------------------- #
+class ColumnWidthTab(ttk.Frame):
+    def __init__(self, parent, model, app):
+        super().__init__(parent)
+        self.model = model
+        self.app = app
+        self.current_variant = None
+        self.current_method = "normal"
+        self._drag = None
+        self._last_x = 0
+
+        # ---- scrollable container: vertical scrollbar (right) + horizontal
+        #      scrollbar (bottom). When the window is small the controls can be
+        #      reached by scrolling instead of being clipped off-screen. ----
+        self.scroller = tk.Canvas(self)
+        self.vscroll = ttk.Scrollbar(self, orient="vertical", command=self.scroller.yview)
+        self.hscroll = ttk.Scrollbar(self, orient="horizontal", command=self.scroller.xview)
+        self.scroller.configure(yscrollcommand=self.vscroll.set, xscrollcommand=self.hscroll.set)
+        self.scroller.grid(row=0, column=0, sticky="nsew")
+        self.vscroll.grid(row=0, column=1, sticky="ns")
+        self.hscroll.grid(row=1, column=0, sticky="ew")
+        self.rowconfigure(0, weight=1)
+        self.columnconfigure(0, weight=1)
+        self.content = tk.Frame(self.scroller)
+        self.scroller.create_window((0, 0), window=self.content, anchor="nw")
+        self.content.bind("<Configure>", lambda e: self.scroller.configure(
+            scrollregion=self.scroller.bbox("all")))
+        self.scroller.bind("<MouseWheel>", lambda e: self.scroller.yview_scroll(
+            -int(e.delta / 120), "units"))
+
+        tk.Label(self.content, text="Column Width", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+
+        # Description is derived from the CONTENT-DETECTED method, NOT from the
+        # folder name. Renaming a Column Width preset folder therefore has zero
+        # side effects on the text, the lane preview, the manual layout editor,
+        # or anything else.
+        desc_lines = []
+        for cw in model.columnwidths:
+            if cw.get("method") == "normal":
+                text = ("each single lane keeps a FIXED width, so the total playfield "
+                        "widens as more keys are added.")
+            elif cw["name"] == "Fixed Playfield (4+6K)":
+                text = ("same as Fixed Playfield, but the 10K block is changed to "
+                        "4+6K mode.")
+            else:
+                text = ("the TOTAL playfield width is kept roughly constant across key "
+                        "counts: ~297px (480×0.618, your design value) for 1–9K, and "
+                        "DOUBLED to ~594px for 10–18K (2-player / co-op mode), with minor "
+                        "rounding because each lane must be an integer pixel. Lanes narrow "
+                        "as keys increase.")
+            desc_lines.append(f"• {cw['name']}: {text}")
+        desc = ("Choose how the playfield lanes are sized.\n"
+                + "\n".join(desc_lines))
+        tk.Label(self.content, text=desc, justify="left", wraplength=560, padx=12).pack(anchor="w")
+
+        body = tk.Frame(self.content)
+        body.pack(fill="both", expand=True, padx=12, pady=8)
+
+        # --- left: variant radios + swap button (existing) ---
+        left = tk.Frame(body)
+        left.pack(side="left", fill="y")
+        self.var = tk.StringVar()
+        self.buttons = []
+        for cw in model.columnwidths:
+            rb = tk.Radiobutton(left, text=cw["name"], variable=self.var, value=cw["name"],
+                                font=("Segoe UI", 11))
+            rb.pack(anchor="w", pady=3)
+            self.buttons.append(rb)
+        if model.columnwidths:
+            applied = detect_applied_columnwidth(self.app.output_root, model)
+            self.var.set(applied if applied else model.columnwidths[0]["name"])
+        tk.Button(left, text="Apply Column Width", command=self.apply,
+                  bg="#2e7d32", fg="white").pack(pady=10, anchor="w")
+
+        # --- middle: existing lane-layout preview (untouched) ---
+        mid = tk.Frame(body)
+        mid.pack(side="left", fill="y", padx=(14, 0))
+        tk.Label(mid, text="Preview (4-key vs 9-key lane layout)", font=("Segoe UI", 10, "italic")).pack(anchor="w")
+        self.preview = tk.Label(mid)
+        self.preview.pack(anchor="w", pady=4)
+
+        # --- right: editor = gameplay canvas (LEFT) + param inputs (RIGHT) ---
+        editor = tk.Frame(body)
+        editor.pack(side="left", fill="both", expand=True, padx=(14, 0))
+
+        # gameplay-sim preview (moved to the LEFT of the inputs)
+        self.canvas = tk.Canvas(editor, width=CANVAS_W, height=CANVAS_H, bg="#0d0f14",
+                                relief="sunken", bd=1)
+        self.canvas.pack(side="left", anchor="n", pady=4)
+        self.canvas.bind("<Button-1>", self._on_press)
+        self.canvas.bind("<B1-Motion>", self._on_drag)
+        self.canvas.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", None))
+
+        # param inputs (moved to the RIGHT of the gameplay preview)
+        inpwrap = tk.Frame(editor)
+        inpwrap.pack(side="left", anchor="n", padx=(14, 0), fill="y")
+        tk.Label(inpwrap, text="Gameplay preview — drag elements / type values",
+                 font=("Segoe UI", 10, "italic")).pack(anchor="w")
+        self.col_var = tk.StringVar(value="60")
+        self.score_var = tk.StringVar(value="240")
+        self.combo_var = tk.StringVar(value="40")
+        self.hit_var = tk.StringVar(value="475")
+        inp = tk.Frame(inpwrap)
+        inp.pack(anchor="w", pady=(4, 0), fill="x")
+        self.col_label = tk.Label(inp, text="ColumnWidth", width=20, anchor="w")
+        self.col_label.grid(row=0, column=0, sticky="w")
+        tk.Entry(inp, textvariable=self.col_var, width=10).grid(row=0, column=1)
+        tk.Label(inp, text="ScorePosition", width=20, anchor="w").grid(row=1, column=0, sticky="w")
+        tk.Entry(inp, textvariable=self.score_var, width=10).grid(row=1, column=1)
+        tk.Label(inp, text="ComboPosition", width=20, anchor="w").grid(row=2, column=0, sticky="w")
+        tk.Entry(inp, textvariable=self.combo_var, width=10).grid(row=2, column=1)
+        tk.Label(inp, text="Hit/Light Position", width=20, anchor="w").grid(row=3, column=0, sticky="w")
+        tk.Entry(inp, textvariable=self.hit_var, width=10).grid(row=3, column=1)
+        # Live indicator: which file is the editing base, decided by whether any
+        # field is left blank (root) or all are filled (selected preset).
+        self.base_label = tk.Label(inpwrap, text="", font=("Segoe UI", 9, "bold"),
+                                    fg="#ffb74d")
+        self.base_label.pack(anchor="w", pady=(4, 0))
+        self.col_var.trace_add("write", lambda *a: (self.draw_preview(), self._update_base_label()))
+        self.score_var.trace_add("write", lambda *a: (self.draw_preview(), self._update_base_label()))
+        self.combo_var.trace_add("write", lambda *a: (self.draw_preview(), self._update_base_label()))
+        self.hit_var.trace_add("write", lambda *a: (self.draw_preview(), self._update_base_label()))
+        tk.Button(inpwrap, text="Apply Layout", command=self.apply_layout,
+                  bg="#1565c0", fg="white").pack(anchor="w", pady=(6, 2))
+        tk.Label(inpwrap, text="Only modifies ROOT skin.ini (takes effect immediately).\n"
+                 "The three ColumnWidth preset folders are kept unchanged.\n"
+                 "Clicking \"Apply Column Width\" will overwrite ROOT with a preset.\n"
+                 "Leave blank = skip (keep current value)",
+                 font=("Segoe UI", 8), fg="#888").pack(anchor="w")
+
+        self.var.trace_add("write", lambda *a: (self.refresh_preview(), self.load_variant()))
+        self.refresh_preview()
+        self.load_variant()
+        self._update_base_label()
+
+    def _update_base_label(self):
+        """Show which file is the editing base for the next Apply Layout.
+
+        Any field blank  -> root skin.ini is the base (incremental edit).
+        All fields filled -> the left-selected preset is the base.
+        """
+        vals = [self.col_var.get().strip(), self.score_var.get().strip(),
+                self.combo_var.get().strip(), self.hit_var.get().strip()]
+        if all(v != "" for v in vals):
+            self.base_label.configure(
+                text="Base: selected preset (left) — full layout", fg="#81c784")
+        else:
+            self.base_label.configure(
+                text="Base: ROOT skin.ini — blank fields kept as-is", fg="#ffb74d")
+
+    # lane-layout preview (existing, untouched) ----------------------------- #
+    def refresh_preview(self):
+        name = self.var.get()
+        cw = next((c for c in self.model.columnwidths if c["name"] == name), None)
+        method = cw["method"] if cw else "normal"
+        im = render_columnwidth_schematic(method)
+        if im:
+            self._img = ImageTk.PhotoImage(im)
+            self.preview.configure(image=self._img)
+
+    # param editor ---------------------------------------------------------- #
+    @staticmethod
+    def _safe_int(s, default):
+        try:
+            return int(float(s))
+        except (ValueError, TypeError):
+            return default
+
+    def load_variant(self):
+        name = self.var.get()
+        cw = next((c for c in self.model.columnwidths if c["name"] == name), None)
+        self.current_variant = cw
+        if not cw:
+            self.current_method = "normal"
+            self.draw_preview()
+            return
+        # method is content-detected at scan time (see _detect_cw_method)
+        method = cw["method"]
+        self.current_method = method
+        vals = read_mania_values(cw["file"], PREVIEW_KEYS)
+        if vals and vals["cw"]:
+            col = sum(vals["cw"]) if method == "sum" else vals["cw"][0]
+            self.col_var.set(str(int(col)))
+        if vals and vals["score"] is not None:
+            self.score_var.set(str(vals["score"]))
+        if vals and vals["combo"] is not None:
+            self.combo_var.set(str(vals["combo"]))
+        if vals and vals["hit"] is not None:
+            self.hit_var.set(str(vals["hit"]))
+        self.col_label.configure(text=f"ColumnWidth ({'sum' if method == 'sum' else 'per-lane'})")
+        self.draw_preview()
+
+    def draw_preview(self):
+        c = self.canvas
+        c.delete("all")
+        W, H = CANVAS_W, CANVAS_H
+        c.create_rectangle(0, 0, W, H, fill="#0d0f14", outline="")
+        method = self.current_method
+        col = self._safe_int(self.col_var.get(), 60)
+        pk = PREVIEW_KEYS
+        per_lane = col if method == "normal" else max(1, round(col / pk))
+        stage_w = per_lane * pk
+        draw_w = min(stage_w, W - 2 * CANVAS_MARGIN)
+        x0 = (W - draw_w) / 2
+        lane_w = draw_w / pk if pk else draw_w
+        for i in range(pk):
+            lx = x0 + i * lane_w
+            c.create_rectangle(lx, 0, lx + lane_w, H, fill="#161b24", outline="#2b3442")
+        hit = self._safe_int(self.hit_var.get(), 475)
+        hy = max(0, min(H, hit))
+        c.create_line(x0, hy, x0 + draw_w, hy, fill="#ffd24a", width=3)
+        c.create_rectangle(x0, hy, x0 + draw_w, hy + 6, fill="#3fcfff", stipple="gray25")
+        score = self._safe_int(self.score_var.get(), 240)
+        sy = max(0, min(H, score))
+        c.create_text(x0 + draw_w / 2, sy, text="hit300", anchor="s",
+                      fill="#e8edf5", font=("Segoe UI", 11))
+        combo = self._safe_int(self.combo_var.get(), 160)
+        cy = max(0, min(H, combo))
+        c.create_text(x0 + draw_w / 2, cy, text="× 123", anchor="s",
+                      fill="#ff9a5c", font=("Segoe UI", 15, "bold"))
+        c.create_text(x0 + draw_w / 2, 10, text="mania stage (4K preview)",
+                      anchor="n", fill="#566077", font=("Segoe UI", 8))
+        c.create_text(x0 + draw_w / 2, sy - 14, text="Score ▲", anchor="s", fill="#7c8aa0", font=("Segoe UI", 8))
+        c.create_text(x0 + draw_w / 2, cy - 20, text="Combo ▲", anchor="s", fill="#7c8aa0", font=("Segoe UI", 8))
+        c.create_text(x0 + draw_w / 2, hy + 12, text="Hit/Light ▲", anchor="n", fill="#7c8aa0", font=("Segoe UI", 8))
+
+    def _on_press(self, e):
+        hit = self._safe_int(self.hit_var.get(), 475)
+        score = self._safe_int(self.score_var.get(), 240)
+        combo = self._safe_int(self.combo_var.get(), 160)
+        if abs(e.y - hit) <= 10:
+            self._drag = "hit"
+            return
+        if abs(e.y - combo) <= 22 and abs(e.x - CANVAS_W / 2) <= 70:
+            self._drag = "combo"
+            return
+        if abs(e.y - score) <= 22 and abs(e.x - CANVAS_W / 2) <= 70:
+            self._drag = "score"
+            return
+        col = self._safe_int(self.col_var.get(), 60)
+        pk = PREVIEW_KEYS
+        per_lane = col if self.current_method == "normal" else max(1, round(col / pk))
+        stage_w = per_lane * pk
+        draw_w = min(stage_w, CANVAS_W - 2 * CANVAS_MARGIN)
+        x0 = (CANVAS_W - draw_w) / 2
+        if x0 - 4 <= e.x <= x0 + draw_w + 4:
+            self._drag = "col"
+            self._last_x = e.x
+            return
+        self._drag = None
+
+    def _on_drag(self, e):
+        if not self._drag:
+            return
+        if self._drag in ("hit", "combo", "score"):
+            v = max(0, min(CANVAS_H, int(e.y)))
+            if self._drag == "hit":
+                self.hit_var.set(str(v))
+            elif self._drag == "combo":
+                self.combo_var.set(str(v))
+            else:
+                self.score_var.set(str(v))
+            self.draw_preview()
+            return
+        if self._drag == "col":
+            col = self._safe_int(self.col_var.get(), 60)
+            pk = PREVIEW_KEYS
+            per_lane = col if self.current_method == "normal" else max(1, round(col / pk))
+            stage_w = per_lane * pk
+            draw_w = min(stage_w, CANVAS_W - 2 * CANVAS_MARGIN)
+            scale_x = draw_w / stage_w if stage_w else 1.0
+            dx = e.x - self._last_x
+            self._last_x = e.x
+            new_per = per_lane + dx / scale_x / pk
+            new_per = max(10, min(200, new_per))
+            if self.current_method == "normal":
+                self.col_var.set(str(int(round(new_per))))
+            else:
+                self.col_var.set(str(int(round(new_per * pk))))
+            self.draw_preview()
+
+    def apply_layout(self):
+        cw = self.current_variant
+        if not cw:
+            return
+        def _parse(var):
+            """Return int(value) or None if left empty/blank."""
+            raw = var.get().strip()
+            if raw == "":
+                return None
+            try:
+                return int(float(raw))
+            except ValueError:
+                raise
+        try:
+            col = _parse(self.col_var)
+            score = _parse(self.score_var)
+            combo = _parse(self.combo_var)
+            hit = _parse(self.hit_var)
+        except ValueError:
+            messagebox.showerror("Invalid input", "Values must be numbers (leave blank to skip).")
+            return
+        if all(v is None for v in (col, score, combo, hit)):
+            messagebox.showinfo("Hint", "Fill at least one field, or use \"Apply Column Width\" on the left.")
+            return
+        # Clamp non-None values; leave None (skip) as-is.
+        score = None if score is None else max(0, min(POS_MAX, score))
+        combo = None if combo is None else max(0, min(POS_MAX, combo))
+        hit = None if hit is None else max(0, min(POS_MAX, hit))
+        col = max(1, col) if col is not None else None
+
+        # --- Two modes depending on whether every field was filled ---
+        # Any field left blank  -> root skin.ini is the editing base (incremental
+        #   edit; empty params keep root's CURRENT value, the _make_layout_apply_fn
+        #   skip guard returns `current`, and no preset-specific override applies).
+        # All fields filled      -> the LEFT-SELECTED PRESET is the editing base
+        #   (its [Mania] values feed apply_fn as `current`, your inputs overlay on
+        #   top). For "Fixed Playfield (4+6K)" the 10K ColumnWidth is hand-tuned
+        #   (preset=100) and force-written back so it is never recomputed.
+        partial = any(v is None for v in (col, score, combo, hit))
+
+        forced_10k_cw = None
+        if not partial and cw["name"] == "Fixed Playfield (4+6K)":
+            blk = read_mania_values(cw["file"], prefer_keys=10)
+            if blk and blk.get("cw"):
+                forced_10k_cw = ",".join(str(int(x)) for x in blk["cw"])
+
+        base_path = None if partial else cw["file"]
+        params = (self.current_method, col, score, combo, hit, forced_10k_cw)
+        info = self.app.run_apply(apply_layout, self.app.output_root,
+                                  cw["name"], params, base_path)
+        if info:
+            if partial:
+                self.app.set_status(
+                    f"Incremental edit on ROOT skin.ini "
+                    f"(empty fields keep root's current values). "
+                    f"The 3 ColumnWidth presets are untouched.")
+            else:
+                self.app.set_status(f"Applied layout from preset {cw['name']} "
+                                    f"(method={self.current_method}) into ROOT. "
+                                    f"The 3 ColumnWidth presets are unchanged.")
+
+    # existing swap --------------------------------------------------------- #
+    def apply(self):
+        cw = next((c for c in self.model.columnwidths if c["name"] == self.var.get()), None)
+        if not cw:
+            return
+        info = self.app.run_apply(apply_columnwidth, self.app.output_root, cw)
+        if info:
+            self.app.state.data.pop("last_tap", None)
+            self.app.state.data.pop("last_ln", None)
+            self.app.state.save()
+
+
+# ---- Notes tab -------------------------------------------------------------- #
+class NotesTab(ttk.Frame):
+    def __init__(self, parent, model, app):
+        super().__init__(parent)
+        self.model = model
+        self.app = app
+        tk.Label(self, text="Notes (tap + long)", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+
+        # palette selector
+        pframe = tk.Frame(self)
+        pframe.pack(anchor="w", padx=12)
+        tk.Label(pframe, text="Palette:").pack(side="left")
+        self.pal_var = tk.StringVar()
+        self.pal_cb = ttk.Combobox(pframe, textvariable=self.pal_var,
+                                   values=model.palettes, state="readonly", width=18)
+        self.pal_cb.pack(side="left", padx=6)
+        if model.palettes:
+            self.pal_var.set(model.palettes[0])
+        self.pal_cb.bind("<<ComboboxSelected>>", lambda e: self.refresh_lists())
+
+        body = tk.Frame(self)
+        body.pack(fill="both", expand=True, padx=12, pady=8)
+
+        # tap list
+        lf_tap = tk.LabelFrame(body, text="Tap-note style")
+        lf_tap.pack(side="left", fill="y", padx=(0, 8))
+        self.tap_lb = tk.Listbox(lf_tap, width=26, height=12, exportselection=False)
+        self.tap_lb.pack(side="left", fill="y")
+        self.tap_lb.bind("<<ListboxSelect>>", lambda e: self._on_select("tap"))
+        tk.Button(lf_tap, text="Apply Tap", command=self.apply_tap,
+                  bg="#1565c0", fg="white").pack(pady=4)
+
+        # ln list
+        lf_ln = tk.LabelFrame(body, text="Long-note style")
+        lf_ln.pack(side="left", fill="y", padx=(0, 8))
+        self.ln_lb = tk.Listbox(lf_ln, width=26, height=12, exportselection=False)
+        self.ln_lb.pack(side="left", fill="y")
+        self.ln_lb.bind("<<ListboxSelect>>", lambda e: self._on_select("ln"))
+        tk.Button(lf_ln, text="Apply Long", command=self.apply_ln,
+                  bg="#6a1b9a", fg="white").pack(pady=4)
+
+        # preview — three always-visible boxes
+        rf = tk.LabelFrame(body, text="Preview")
+        rf.pack(side="left", fill="both", expand=True)
+
+        # 1) Tap notes (1/2/S)
+        tk.Label(rf, text="Tap notes (1/2/S)", font=("Segoe UI", 9, "bold"),
+                 anchor="w").pack(anchor="w", pady=(4, 0))
+        self.pv_tap = tk.Label(rf, bg="#181a20")
+        self.pv_tap.pack(anchor="w", pady=2)
+
+        # 2) Long note heads (1H/2H/SH)
+        tk.Label(rf, text="Long note heads (1H/2H/SH)", font=("Segoe UI", 9, "bold"),
+                 anchor="w").pack(anchor="w", pady=(14, 0))
+        self.pv_ln_head = tk.Label(rf, bg="#181a20")
+        self.pv_ln_head.pack(anchor="w", pady=2)
+
+        # 3) Long note bodies (1L/2L/SL)
+        tk.Label(rf, text="Long note bodies (1L/2L/SL)", font=("Segoe UI", 9, "bold"),
+                 anchor="w").pack(anchor="w", pady=(14, 0))
+        self.pv_ln_body = tk.Label(rf, bg="#181a20")
+        self.pv_ln_body.pack(anchor="w", pady=2)
+
+        # A Notes preset must capture BOTH the tap style (Tap- -> tap + head)
+        # AND the long-note style (LN- -> body [+ head]) so Apply restores every
+        # note sprite. But only one list is ever visually highlighted at a time,
+        # so we remember each list's selection independently here.
+        self.sel_tap = None      # remembered tap-note Scheme (persists across clicks)
+        self.sel_ln = None       # remembered long-note Scheme (persists across clicks)
+        self.active_list = "tap"
+        self.refresh_lists(restore_palette=True)
+
+    def _fill(self, lb, schemes):
+        lb.delete(0, tk.END)
+        for s in schemes:
+            lb.insert(tk.END, s.name)
+        lb.schemes = schemes
+
+    def refresh_lists(self, restore_palette=False):
+        pal = self.pal_var.get()
+        # On a source reload / Refresh the tab is rebuilt from scratch and the
+        # palette combobox resets to the first palette, which may differ from the
+        # palette of the notes actually applied to the skin. In that case switch
+        # the shown palette to the applied one so the list AND preview reflect
+        # what's really on disk (issue #7). We only do this on a rebuild, never
+        # when the user explicitly picks a palette from the combobox.
+        if restore_palette:
+            wanted = self._applied_palette()
+            if wanted and wanted != pal and wanted in self.model.palettes:
+                pal = wanted
+                self.pal_var.set(pal)
+        self._fill(self.tap_lb, self.model.tap_schemes(pal))
+        self._fill(self.ln_lb, self.model.ln_schemes(pal))
+        # Schemes are palette-specific: reset the remembered selections when the
+        # palette changes, then seed them from the applied state so the current
+        # look (both tap and ln) is captured even before the user clicks.
+        self.sel_tap = None
+        self.sel_ln = None
+        self._seed_selection_from_state(pal)
+        # Point the preview at whichever side is actually applied so it is never
+        # blank after a rebuild (issue #7): if only a long-note scheme is applied,
+        # show that; otherwise prefer the tap scheme.
+        if self.sel_tap is not None:
+            self.active_list = "tap"
+        elif self.sel_ln is not None:
+            self.active_list = "ln"
+        self.refresh_preview()
+
+    def _applied_palette(self):
+        """Return the palette of the currently-applied note scheme (tap
+        preferred, falling back to ln), or None if nothing is applied."""
+        for label in (self.app.state.last_tap, self.app.state.last_ln):
+            if label and "/" in label:
+                return label.split("/", 1)[0]
+        return None
+
+    def _seed_selection_from_state(self, pal):
+        """Highlight + remember the tap and long-note schemes that are actually
+        applied (read from the persisted state) when they belong to the shown
+        palette. This lets a preset snapshot capture the full current look
+        (tap + head + body) without the user having to re-click both lists."""
+        for label, is_tap in ((self.app.state.last_tap, True),
+                              (self.app.state.last_ln, False)):
+            if not label or "/" not in label:
+                continue
+            p, n = label.split("/", 1)
+            if p != pal:
+                continue
+            s = self.model.scheme_by_name(p, n)
+            if not s:
+                continue
+            lb = self.tap_lb if is_tap else self.ln_lb
+            names = [x.name for x in getattr(lb, "schemes", [])]
+            if n not in names:
+                continue
+            if is_tap:
+                self.sel_tap = s
+            else:
+                self.sel_ln = s
+            lb.selection_clear(0, tk.END)
+            lb.selection_set(names.index(n))
+
+    def _selected(self, lb):
+        sel = lb.curselection()
+        if not sel:
+            return None
+        schemes = getattr(lb, "schemes", [])
+        return schemes[sel[0]] if schemes else None
+
+    def _on_select(self, which):
+        # Track which list the user last clicked so a single "active" scheme
+        # drives all three preview boxes (each auto-detecting its own files).
+        # Remember BOTH selections separately (a preset needs the tap style AND
+        # the long-note style) even though only the active list stays visually
+        # highlighted.
+        self.active_list = which
+        if which == "tap":
+            self.sel_tap = self._selected(self.tap_lb)
+        else:
+            self.sel_ln = self._selected(self.ln_lb)
+        other = self.ln_lb if which == "tap" else self.tap_lb
+        other.selection_clear(0, tk.END)
+        self.refresh_preview()
+
+    def refresh_preview(self):
+        # One "active" scheme (whichever list the user last clicked) drives all
+        # three preview boxes. Each box independently detects whether its sprite
+        # category exists in that scheme's folder and shows "—" when it does not.
+        # We read the REMEMBERED selection (sel_tap / sel_ln) rather than the live
+        # listbox selection: after a source reload / Refresh the tab is rebuilt
+        # and the live selection can be empty (or the palette differs from what
+        # was applied), which previously left every preview box blank (issue #7).
+        scheme = self.sel_tap if self.active_list == "tap" else self.sel_ln
+
+        # --- Box 1: Tap notes (1/2/S) ---
+        self._img_tap = None
+        if scheme:
+            im = render_tap_preview(scheme)
+            if im:
+                self._img_tap = ImageTk.PhotoImage(im)
+                self.pv_tap.configure(image=self._img_tap, text="", bg="#181a20")
+            else:
+                self.pv_tap.configure(image="", text="—", bg="#181a20", fg="#666")
+        else:
+            self.pv_tap.configure(image="", text="", bg="#181a20")
+
+        # --- Box 2: Long-note heads (1H/2H/SH) ---
+        self._img_ln_head = None
+        if scheme:
+            im = render_ln_head_preview(scheme)
+            if im:
+                self._img_ln_head = ImageTk.PhotoImage(im)
+                self.pv_ln_head.configure(image=self._img_ln_head, text="", bg="#181a20")
+            else:
+                self.pv_ln_head.configure(image="", text="—", bg="#181a20", fg="#666")
+        else:
+            self.pv_ln_head.configure(image="", text="", bg="#181a20")
+
+        # --- Box 3: Long-note bodies (1L/2L/SL) ---
+        self._img_ln_body = None
+        if scheme:
+            im = render_ln_body_preview(scheme)
+            if im:
+                self._img_ln_body = ImageTk.PhotoImage(im)
+                self.pv_ln_body.configure(image=self._img_ln_body, text="", bg="#181a20")
+            else:
+                self.pv_ln_body.configure(image="", text="—", bg="#181a20", fg="#666")
+        else:
+            self.pv_ln_body.configure(image="", text="", bg="#181a20")
+
+    def apply_tap(self):
+        tap = self._selected(self.tap_lb)
+        if not tap:
+            messagebox.showinfo("Notes", "Select a tap-note style first.")
+            return
+        # Case 1: a sticky ln- head is still active -> applying a tap-type scheme
+        # would overwrite it. (combined schemes already include their own head,
+        # so they never conflict the same way.)
+        last_ln = self.app.state.last_ln
+        last_ln_scheme = self._scheme_from_label(last_ln) if last_ln else None
+        if tap_over_sticky_warn(last_ln_scheme, self.app.state.tap_since_ln):
+            choice = ask_tap_over_sticky(self, last_ln)
+            if choice == "cancel":
+                return
+            if choice == "tap_only":
+                # copy tap files but leave the sticky head images untouched
+                self.app.run_apply(apply_scheme, self.app.output_root, tap,
+                                   exclude_heads=True)
+                self.app.state.set_tap(f"{tap.palette}/{tap.name}")
+                self.app.state.save()
+                return
+            # "tap_ln_head" -> full overwrite, fall through
+        self.app.run_apply(apply_scheme, self.app.output_root, tap)
+        self.app.state.set_tap(f"{tap.palette}/{tap.name}")
+        self.app.state.save()
+
+    def apply_ln(self):
+        ln = self._selected(self.ln_lb)
+        if not ln:
+            messagebox.showinfo("Notes", "Select a long-note style first.")
+            return
+        # Case 2: a sticky ln- head is still active (no tap-type since) and the
+        # new ln- is non-sticky -> the sticky head lingers with a new body.
+        last_ln = self.app.state.last_ln
+        last_ln_scheme = self._scheme_from_label(last_ln) if last_ln else None
+        if ln_switch_warn(last_ln_scheme, ln, self.app.state.tap_since_ln):
+            choice = ask_ln_switch(self, last_ln)
+            if choice == "cancel":
+                return
+            # "ln_only" -> full apply, fall through
+        self.app.run_apply(apply_scheme, self.app.output_root, ln)
+        self.app.state.set_ln(f"{ln.palette}/{ln.name}")
+        self.app.state.save()
+
+    def _scheme_from_label(self, label):
+        pal, name = label.split("/", 1)
+        return self.model.scheme_by_name(pal, name)
+
+
+# ---- Score Percent tab ------------------------------------------------------ #
+class ScorePercentTab(ttk.Frame):
+    def __init__(self, parent, model, app):
+        super().__init__(parent)
+        self.model = model
+        self.app = app
+        tk.Label(self, text="Score Percent", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        # Dynamic description: prefix = label (matches the radio buttons),
+        # suffix = static text kept as-is. Same pattern as Selection Mod.
+        sp_desc = {
+            "default": "shown at the top-right corner.",
+            "middle": "a wider transparent image places the icon at the horizontal "
+                      "centre of a General-width playfield under 16:9, at the same "
+                      "vertical height as the default.",
+        }
+        desc_lines = []
+        for sp in model.score_percent:
+            text = sp_desc.get(sp["name"], "alternative score-percent placement.")
+            desc_lines.append(f"• {sp['label']}: {text}")
+        desc = ("Where the accuracy / percentage icon is placed.\n"
+                + "\n".join(desc_lines))
+        tk.Label(self, text=desc, justify="left", wraplength=560, padx=12).pack(anchor="w")
+
+        body = tk.Frame(self)
+        body.pack(fill="both", expand=True, padx=12, pady=8)
+        left = tk.Frame(body)
+        left.pack(side="left", fill="y")
+        self.var = tk.StringVar()
+        for sp in model.score_percent:
+            tk.Radiobutton(left, text=sp["label"], variable=self.var, value=sp["name"],
+                           font=("Segoe UI", 11)).pack(anchor="w", pady=3)
+        if model.score_percent:
+            applied = detect_applied_score_percent(self.app.output_root, model)
+            self.var.set(applied if applied else model.score_percent[0]["name"])
+        tk.Button(left, text="Apply Score Percent", command=self.apply,
+                  bg="#ef6c00", fg="white").pack(pady=10, anchor="w")
+
+        right = tk.Frame(body)
+        right.pack(side="right", fill="both", expand=True)
+        tk.Label(right, text="Preview", font=("Segoe UI", 10, "italic")).pack(anchor="w")
+        self.preview = tk.Label(right)
+        self.preview.pack(anchor="w", pady=4)
+        self.var.trace_add("write", lambda *a: self.refresh_preview())
+        self.refresh_preview()
+
+    def refresh_preview(self):
+        sp = next((s for s in self.model.score_percent if s["name"] == self.var.get()), None)
+        if not sp:
+            return
+        im = render_image_thumb(sp["file"])
+        if im:
+            self._img = ImageTk.PhotoImage(im)
+            self.preview.configure(image=self._img)
+
+    def apply(self):
+        sp = next((s for s in self.model.score_percent if s["name"] == self.var.get()), None)
+        if sp:
+            self.app.run_apply(apply_score_percent, self.app.output_root, sp)
+
+
+# ---- Selection Mod tab ------------------------------------------------------ #
+class SelectionModTab(ttk.Frame):
+    def __init__(self, parent, model, app):
+        super().__init__(parent)
+        self.model = model
+        self.app = app
+        tk.Label(self, text="Selection Mod", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        desc_lines = []
+        for sm in model.selection_mods:
+            low = sm["name"].lower()
+            label = sm["label"]
+            if "full" in low:
+                desc_lines.append(f"• {label}: every mod icon includes its full mod-name caption.")
+            elif "simple" in low or "minimal" in low:
+                desc_lines.append(f"• {label}: compact icons without the name caption.")
+            else:
+                desc_lines.append(f"• {label}: alternative mod icon set.")
+        desc = ("Which set of mod icons is used on the song-select screen.\n"
+                + "\n".join(desc_lines))
+        tk.Label(self, text=desc, justify="left", wraplength=560, padx=12).pack(anchor="w")
+
+        body = tk.Frame(self)
+        body.pack(fill="both", expand=True, padx=12, pady=8)
+        left = tk.Frame(body)
+        left.pack(side="left", fill="y")
+        self.var = tk.StringVar()
+        for sm in model.selection_mods:
+            tk.Radiobutton(left, text=sm["label"], variable=self.var, value=sm["name"],
+                           font=("Segoe UI", 11)).pack(anchor="w", pady=3)
+        if model.selection_mods:
+            applied = detect_applied_selection_mod(self.app.output_root, model)
+            self.var.set(applied if applied else model.selection_mods[0]["name"])
+        tk.Button(left, text="Apply Selection Mod", command=self.apply,
+                  bg="#00838f", fg="white").pack(pady=10, anchor="w")
+
+        right = tk.Frame(body)
+        right.pack(side="right", fill="both", expand=True)
+        tk.Label(right, text="Preview", font=("Segoe UI", 10, "italic")).pack(anchor="w")
+        self.preview = tk.Label(right)
+        self.preview.pack(anchor="w", pady=4)
+        self.var.trace_add("write", lambda *a: self.refresh_preview())
+        self.refresh_preview()
+
+    def refresh_preview(self):
+        sm = next((s for s in self.model.selection_mods if s["name"] == self.var.get()), None)
+        if not sm:
+            return
+        # Only non-@2x sprites from the selected subfolder
+        files = sorted(f for f in os.listdir(sm["path"])
+                       if f.startswith("selection-mod-") and f.endswith(".png")
+                       and "@2x" not in f)
+        items = []
+        for fn in files:
+            name = fn[len("selection-mod-"):-len(".png")]
+            p = os.path.join(sm["path"], fn)
+            try:
+                im = Image.open(p).convert("RGBA")
+            except Exception:
+                continue
+            items.append((name, im))
+        if not items:
+            return
+        canvas = _render_mod_grid(items)
+        if canvas is None:
+            return
+        self._img = ImageTk.PhotoImage(canvas)
+        self.preview.configure(image=self._img)
+
+    def apply(self):
+        sm = next((s for s in self.model.selection_mods if s["name"] == self.var.get()), None)
+        if sm:
+            self.app.run_apply(apply_selection_mod, self.app.output_root, sm)
+
+
+# --------------------------------------------------------------------------- #
+# Selection Mod preview: icon grid (no text labels)
+# --------------------------------------------------------------------------- #
+def _render_mod_grid(items, icon_size=64, gap_x=26,
+                     pad=14, bg=(16,18,22)):
+    """Render selection-mod icons in osu!'s standard row layout.
+
+    `items`: list of (mod_name_key, PIL_Image RGBA) where mod_name_key matches
+    the keys in ROWS below.
+    """
+    ROWS = [
+        ["easy",       "nofail",     "halftime"],            # Row 1
+        ["hardrock",   "suddendeath","doubletime","fadein","flashlight"],  # Row 2
+        ["keycoop",    "mirror",     "random",
+         "autoplay",   "scorev2"],                          # Row 3 (5 icons)
+    ]
+
+    lookup = {name: im for name, im in items}
+    placed = []
+    for ri, names in enumerate(ROWS):
+        for ci, key in enumerate(names):
+            if key in lookup:
+                placed.append((ri, ci, lookup[key]))
+    if not placed:
+        return None
+
+    n_cols = max(ci + 1 for _, ci, _ in placed)
+    W = pad * 2 + n_cols * icon_size + (n_cols - 1) * gap_x
+    n_rows = max(ri + 1 for ri, _, _ in placed)
+    gap_y = 6
+    H = pad * 2 + n_rows * (icon_size + gap_y) - gap_y
+
+    canvas = Image.new("RGBA", (W, H), bg)
+    for ri, ci, im in placed:
+        x0 = pad + ci * (icon_size + gap_x)
+        y0 = pad + ri * (icon_size + gap_y)
+        canvas.alpha_composite(im.resize((icon_size, icon_size), Image.LANCZOS), (x0, y0))
+    return canvas
+
+
+# --------------------------------------------------------------------------- #
+# Self-test
+# --------------------------------------------------------------------------- #
+def selftest(model, root, presets_dir=None):
+    print("=== SELF TEST ===")
+    print(f"skin root: {root}")
+    print(f"column widths : {[c['name'] for c in model.columnwidths]}")
+    print(f"palettes     : {model.palettes}")
+    print(f"schemes      : {len(model.schemes)}")
+    for pal in model.palettes:
+        taps = [s.name for s in model.tap_schemes(pal)]
+        lns = [s.name for s in model.ln_schemes(pal)]
+        print(f"  [{pal}] tap={taps}")
+        print(f"  [{pal}] ln ={lns}")
+    print(f"score-percent: {[s['name'] for s in model.score_percent]}")
+    print(f"selection-mod: {[s['name'] for s in model.selection_mods]}")
+
+    print("\n-- dry-run apply plans --")
+    # pick a tap and an ln from first palette
+    pal = model.palettes[0] if model.palettes else None
+    tap = model.tap_schemes(pal)[0] if (pal and model.tap_schemes(pal)) else None
+    ln = model.ln_schemes(pal)[0] if (pal and model.ln_schemes(pal)) else None
+    if tap:
+        info = apply_scheme(root, tap, do_backup=False, dry_run=True)
+        print(f"tap {tap.palette}/{tap.name}: delete={info['deleted']}")
+    if ln:
+        info = apply_scheme(root, ln, do_backup=False, dry_run=True)
+        print(f"ln  {ln.palette}/{ln.name}: delete={info['deleted']}")
+        print(f"   has_anim={ln.has_anim} has_head={ln.has_head}")
+    # o2jam detection
+    for s in model.schemes:
+        if "o2jam" in s.name.lower() and s.has_anim:
+            info = apply_scheme(root, s, do_backup=False, dry_run=True)
+            print(f"o2jam {s.palette}/{s.name}: delete count={len(info['deleted'])} "
+                  f"(should include L-0..11 frames)")
+    cw = model.columnwidths[0] if model.columnwidths else None
+    if cw:
+        print("columnwidth dry-run:", apply_columnwidth(root, cw, dry_run=True))
+    sp = model.score_percent[0] if model.score_percent else None
+    if sp:
+        print("score-percent dry-run:", apply_score_percent(root, sp, dry_run=True))
+    sm = model.selection_mods[0] if model.selection_mods else None
+    if sm:
+        print("selection-mod dry-run:", apply_selection_mod(root, sm, dry_run=True))
+
+    print("\n-- sticky-head conflict detection --")
+    # build lightweight stub schemes to exercise the pure predicates headlessly
+    def stub(name, stype, has_head):
+        class _S:
+            pass
+        s = _S()
+        s.palette = "P"; s.name = name; s.type = stype; s.has_head = has_head
+        return s
+    sticky = stub("classic", "ln", True)
+    nonsticky = stub("line", "ln", False)
+    tapstub = stub("light", "note", True)
+
+    assert is_sticky_ln(sticky) is True
+    assert is_sticky_ln(nonsticky) is False
+    assert is_sticky_ln(tapstub) is False
+
+    # Case 1: sticky head active, tap applied -> warn
+    assert tap_over_sticky_warn(sticky, tap_since_ln=False) is True
+    # Case 1: sticky head already replaced by a tap -> no warn
+    assert tap_over_sticky_warn(sticky, tap_since_ln=True) is False
+    # Case 1: no sticky head -> no warn
+    assert tap_over_sticky_warn(nonsticky, tap_since_ln=False) is False
+
+    # Case 2 (only sticky->non-sticky warns):
+    assert ln_switch_warn(sticky, nonsticky, tap_since_ln=False) is True     # sticky->non-sticky
+    assert ln_switch_warn(sticky, nonsticky, tap_since_ln=True) is False      # head replaced
+    assert ln_switch_warn(sticky, sticky, tap_since_ln=False) is False        # sticky->sticky
+    assert ln_switch_warn(nonsticky, nonsticky, tap_since_ln=False) is False  # non->non
+    assert ln_switch_warn(nonsticky, sticky, tap_since_ln=False) is False     # non->sticky
+    print("sticky-head predicates OK")
+
+    # exclude_heads: dry-run must not list head files in written set
+    if ln and ln.has_head:
+        info = apply_scheme(root, ln, do_backup=False, dry_run=True, exclude_heads=True)
+        heads_written = [n for n in info["written"] if n in HEADS]
+        assert not heads_written, f"exclude_heads leaked heads: {heads_written}"
+        print(f"exclude_heads OK (written={len(info['written'])}, heads excluded)")
+
+    # -- preset library round-trip (save / load / summary / delete) --
+    print("\n-- preset library --")
+    test_dir = presets_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                           "presets_selftest")
+    os.makedirs(test_dir, exist_ok=True)
+    before = len(load_presets(test_dir))
+    notes = None
+    if tap or ln:
+        notes = {"palette": pal,
+                 "tap": tap.name if tap else None,
+                 "ln": ln.name if ln else None}
+    root_ini = os.path.join(root, "skin.ini")
+    cw_ini = root_ini if os.path.isfile(root_ini) else None
+    meta = save_preset(test_dir, "SELFTEST preset", notes, cw_ini,
+                       sp["name"] if sp else None, sm["name"] if sm else None, None,
+                       desc="夜光配色")
+    print(f"saved preset id={meta['id']} name={meta['name']}")
+    loaded = load_presets(test_dir)
+    got = next((m for m in loaded if m["id"] == meta["id"]), None)
+    assert got is not None, "saved preset not found on reload"
+    assert got.get("desc") == "夜光配色", "desc not stored/loaded"
+    print("summary:\n" + "\n".join("  " + l for l in preset_summary(got).splitlines()))
+    if cw_ini:
+        assert os.path.isfile(os.path.join(got["dir"], PRESET_INI)), "cw snapshot missing"
+
+    # edit_preset: rename + change desc, keep notes & columnwidth, drop
+    # score_percent, keep selection_mod, keep cover -> option-B semantics.
+    edited = edit_preset(test_dir, meta["id"], "Renamed", "改了备注",
+                         notes, "keep", None,
+                         None, sm["name"] if sm else None, None)
+    eg = next((m for m in load_presets(test_dir) if m["id"] == meta["id"]), None)
+    assert eg["name"] == "Renamed", "name not updated"
+    assert eg["desc"] == "改了备注", "desc not updated"
+    assert eg.get("notes") == notes, "notes changed unexpectedly"
+    assert eg.get("score_percent") is None, "score_percent not dropped"
+    assert eg.get("columnwidth") == got.get("columnwidth"), "columnwidth changed"
+    assert eg.get("selection_mod") == got.get("selection_mod"), "selection_mod changed"
+    print("edit_preset OK (name/desc updated, score_percent dropped, rest kept)")
+
+    assert delete_preset(test_dir, meta["id"]), "delete failed"
+    assert len(load_presets(test_dir)) == before, "preset count not restored after delete"
+    # tidy up the throwaway folder if we created it here
+    if presets_dir is None:
+        shutil.rmtree(test_dir, ignore_errors=True)
+    print("preset round-trip OK")
+
+    print("\nSELF TEST OK")
+
+
+# --------------------------------------------------------------------------- #
+# Main
+# --------------------------------------------------------------------------- #
+def main():
+    parser = argparse.ArgumentParser(description="7912 Skin Customizer")
+    parser.add_argument("--skin-root", help="Override skin root (for testing).")
+    parser.add_argument("--selftest", action="store_true", help="Scan + dry-run, no GUI.")
+    args = parser.parse_args()
+
+    program_dir = _program_dir()
+    settings_path = os.path.join(program_dir, "settings.json")
+    settings = Settings(settings_path, base_dir=program_dir)
+
+    source_root, output_root, relocated = resolve_roots(settings, args.skin_root)
+    model = SkinModel(source_root)
+
+    # Preset library folder. Default sits next to the script; the user can point
+    # it elsewhere in Settings and it is remembered (relative to the program
+    # folder when possible). A stored path that no longer exists — e.g. a
+    # settings.json copied from another machine — falls back to the default so
+    # the built-in presets are always visible on first launch.
+    presets_dir = settings.get("presets_dir")
+    if not presets_dir or not os.path.isdir(presets_dir):
+        presets_dir = os.path.join(program_dir, "presets")
+        settings.set("presets_dir", presets_dir)
+    try:
+        os.makedirs(presets_dir, exist_ok=True)
+    except Exception:
+        pass
+
+    if args.selftest:
+        selftest(model, output_root, presets_dir)
+        return
+
+    backup_base = os.path.join(program_dir, "backup")
+    state_path = os.path.join(program_dir, "state.json")
+    state = State(state_path)
+
+    app = App(model, output_root, state, backup_base, settings, presets_dir)
+    if relocated:
+        # Remembered folders had gone missing (skin / program folder moved):
+        # tell the user ONCE, transparently, instead of silently re-pointing.
+        app.after(300, lambda: _show_relocated_notice(app, relocated))
+    app.mainloop()
+
+
+def _show_relocated_notice(app, relocated):
+    """One-time dialog: remembered paths were re-located automatically."""
+    labels = {"skin_root": "Skin root (output)",
+              "source_root": "Source (assets)",
+              "presets_dir": "Presets folder"}
+    lines = []
+    for key, old, new in relocated:
+        lines.append(f"• {labels.get(key, key)}:\n    {old}\n  →  {new}")
+    messagebox.showinfo(
+        "Paths re-located",
+        "Some remembered folders could no longer be found and were "
+        "re-located automatically:\n\n" + "\n\n".join(lines) +
+        "\n\nIf this is not what you expected, open Settings and point the "
+        "folders somewhere else.",
+        parent=app)
+
+
+if __name__ == "__main__":
+    main()
