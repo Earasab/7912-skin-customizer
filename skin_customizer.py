@@ -2198,6 +2198,14 @@ class PresetTab(ttk.Frame):
             # edit_preset's cw_ini_src would crash on os.path.isfile(dict).
             if not inc["columnwidth"].get():
                 cw_mode, cw_ini = "remove", None
+            elif not editing:
+                # NEW preset: there is no stored snapshot to "keep". A ticked
+                # Column Width MUST capture the current root skin.ini, exactly
+                # like resolve() does for the other three categories (their
+                # stored_value is None, so the current selection is used).
+                # Without this, a default-ticked but untouched checkbox saved
+                # "columnwidth": null and no skin.ini snapshot at all.
+                cw_mode, cw_ini = "refresh", snap.get("columnwidth_ini")
             elif "columnwidth" in toggled and snap.get("columnwidth_ini"):
                 # User re-ticked (untick→retick) → re-snapshot the *current*
                 # root skin.ini instead of preserving the stale stored one.
