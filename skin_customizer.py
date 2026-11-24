@@ -616,13 +616,24 @@ def _md5(path):
     return h.hexdigest()
 
 
-def _ini_mania_fingerprint(ini_path):
+# The 5 params the Column Width layout editor rewrites. Ignoring them leaves
+# a fingerprint that still identifies which preset ROOT was based on after
+# Apply Layout changed the user's own numbers.
+LAYOUT_KEYS = {"columnwidth", "scoreposition", "comboposition",
+               "hitposition", "lightposition"}
+
+
+def _ini_mania_fingerprint(ini_path, ignore_layout=False):
     """Normalized fingerprint of every [Mania] section in *ini_path*.
 
     Used to recognise which column-width variant is currently applied: a
     column-width variant is a whole skin.ini, so the live root skin.ini's
     [Mania] blocks match the applied variant's exactly (when it was applied
-    without later manual edits)."""
+    without later manual edits).
+
+    ignore_layout=True drops the 5 layout params from the fingerprint, so a
+    preset can still be recognised after Apply Layout edited those values.
+    Default False keeps the original exact-match behaviour unchanged."""
     if not ini_path or not os.path.isfile(ini_path):
         return None
     try:
@@ -651,7 +662,10 @@ def _ini_mania_fingerprint(ini_path):
                 continue
             if ":" in ln:
                 k, _, v = ln.partition(":")
-                norm.append(f"{k.strip().lower()}:{v.strip().lower()}")
+                key = k.strip().lower()
+                if ignore_layout and key in LAYOUT_KEYS:
+                    continue
+                norm.append(f"{key}:{v.strip().lower()}")
             else:
                 norm.append(ln.lower())
     return "\n".join(norm)
@@ -663,6 +677,26 @@ def detect_applied_columnwidth(output_root, model):
         return None
     for cw in model.columnwidths:
         if _ini_mania_fingerprint(cw["file"]) == fp:
+            return cw["name"]
+    return None
+
+
+def detect_columnwidth_base(output_root, model):
+    """Identify which preset a manually edited ROOT skin.ini was based on.
+
+    Apply Layout rewrites the 5 layout params in ROOT, so its exact [Mania]
+    fingerprint no longer matches any preset (that is why
+    detect_applied_columnwidth returns None). Everything ELSE in [Mania] —
+    ColumnStart / Spacing / LineWidth / extra key blocks — still identifies
+    the source preset. Used only as a fallback for restoring the UI state;
+    it never changes what gets applied to the skin.
+    """
+    fp = _ini_mania_fingerprint(os.path.join(output_root, "skin.ini"),
+                                ignore_layout=True)
+    if fp is None:
+        return None
+    for cw in model.columnwidths:
+        if _ini_mania_fingerprint(cw["file"], ignore_layout=True) == fp:
             return cw["name"]
     return None
 
@@ -2349,6 +2383,12 @@ class ColumnWidthTab(ttk.Frame):
             self.buttons.append(rb)
         if model.columnwidths:
             applied = detect_applied_columnwidth(self.app.output_root, model)
+            if not applied:
+                # ROOT was edited by Apply Layout, so its exact fingerprint
+                # matches nothing. Fall back to the preset it was BASED on,
+                # otherwise the first preset would silently impose the wrong
+                # method / label / editing base on the next launch.
+                applied = detect_columnwidth_base(self.app.output_root, model)
             self.var.set(applied if applied else model.columnwidths[0]["name"])
         tk.Button(left, text="Apply Column Width", command=self.apply,
                   bg="#2e7d32", fg="white").pack(pady=10, anchor="w")
@@ -2412,6 +2452,7 @@ class ColumnWidthTab(ttk.Frame):
         self.var.trace_add("write", lambda *a: (self.refresh_preview(), self.load_variant()))
         self.refresh_preview()
         self.load_variant()
+        self._overlay_live_values()
         self._update_base_label()
 
     def _update_base_label(self):
@@ -2469,6 +2510,35 @@ class ColumnWidthTab(ttk.Frame):
         if vals and vals["hit"] is not None:
             self.hit_var.set(str(vals["hit"]))
         self.col_label.configure(text=f"ColumnWidth ({'sum' if method == 'sum' else 'per-lane'})")
+        self.draw_preview()
+
+    def _overlay_live_values(self):
+        """Show the numbers currently in effect in ROOT skin.ini on startup.
+
+        load_variant() fills the four inputs from the SELECTED PRESET file.
+        After Apply Layout, ROOT holds the user's own numbers; without this
+        overlay they look lost on the next launch (the reported "always back
+        to 61 / 456" bug). Called ONCE at startup: switching the left radio
+        still loads that preset through load_variant(), unchanged.
+        """
+        root_ini = os.path.join(self.app.output_root, "skin.ini")
+        if not os.path.isfile(root_ini):
+            return
+        vals = read_mania_values(root_ini, PREVIEW_KEYS)
+        if not vals:
+            return
+        if vals["cw"]:
+            # current_method now comes from the preset ROOT was based on, so
+            # it matches the method those numbers were written with.
+            col = (sum(vals["cw"]) if self.current_method == "sum"
+                   else vals["cw"][0])
+            self.col_var.set(str(int(col)))
+        if vals["score"] is not None:
+            self.score_var.set(str(vals["score"]))
+        if vals["combo"] is not None:
+            self.combo_var.set(str(vals["combo"]))
+        if vals["hit"] is not None:
+            self.hit_var.set(str(vals["hit"]))
         self.draw_preview()
 
     def draw_preview(self):
