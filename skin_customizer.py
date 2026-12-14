@@ -61,6 +61,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 from datetime import datetime
 
+from data.i18n import t, set_lang, get_lang
+
 from PIL import Image, ImageDraw, ImageTk
 
 # 新数据层（skin.ini 结构化模型 + 元素目录）与渲染器。缺失时新页签自动隐藏，
@@ -2031,7 +2033,7 @@ class App(tk.Tk):
         self.backup_base = backup_base
         self.settings = settings
         self.presets_dir = presets_dir      # preset library folder (user-changeable)
-        self.title("7912 Skin Customizer — v1.5")
+        self.title(t("7912 Skin Customizer — v1.5"))
         self.geometry("1280x700")
         self._build()
 
@@ -2058,15 +2060,15 @@ class App(tk.Tk):
         # but is ADDED FIRST so it shows up as tab #1.
         self.tab_preset = PresetTab(self.notebook, self.model, self)
 
-        self.notebook.add(self.tab_preset, text="Preset")
-        self.notebook.add(self.tab_notes, text="Notes")
-        self.notebook.add(self.tab_sp, text="Score Percent")
-        self.notebook.add(self.tab_sm, text="Selection Mod")
+        self.notebook.add(self.tab_preset, text=t("Preset"))
+        self.notebook.add(self.tab_notes, text=t("Notes"))
+        self.notebook.add(self.tab_sp, text=t("Score Percent"))
+        self.notebook.add(self.tab_sm, text=t("Selection Mod"))
         if _HAS_SKIN_EDITOR:
             self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
-            self.notebook.add(self.tab_skin, text=".ini editor")
+            self.notebook.add(self.tab_skin, text=t(".ini editor"))
 
-        self.status = tk.StringVar(value="Ready.")
+        self.status = tk.StringVar(value=t("Ready."))
         self._status_bar = tk.Label(self, textvariable=self.status, anchor="w",
                                     relief="sunken")
         self._status_bar.pack(side="bottom", fill="x")
@@ -2076,8 +2078,8 @@ class App(tk.Tk):
     def _build_global_bar(self):
         bar = tk.Frame(self)
         bar.pack(side="bottom", fill="x")
-        tk.Button(bar, text="Restore last backup", command=self.restore_last).pack(side="right", padx=8, pady=4)
-        tk.Button(bar, text="Settings…", command=self.open_settings).pack(side="right", padx=8, pady=4)
+        tk.Button(bar, text=t("Restore last backup"), command=self.restore_last).pack(side="right", padx=8, pady=4)
+        tk.Button(bar, text=t("Settings…"), command=self.open_settings).pack(side="right", padx=8, pady=4)
         self._root_label = tk.Label(bar, text="", anchor="w")
         self._root_label.pack(side="left", padx=8)
         self._refresh_root_labels()
@@ -2133,13 +2135,13 @@ class App(tk.Tk):
     def _refresh_root_labels(self):
         if getattr(self, "_root_label", None) is not None:
             self._root_label.configure(
-                text=f"Output (skin root): {self.output_root}\n"
-                     f"Source (assets):   {self.source_root}\n"
-                     f"Presets:           {self.presets_dir}")
+                text=f"{t('Output (skin root):')} {self.output_root}\n"
+                     f"{t('Source (assets):')} {self.source_root}\n"
+                     f"{t('Presets:')} {self.presets_dir}")
 
     def open_settings(self):
         dlg = tk.Toplevel(self)
-        dlg.title("Settings")
+        dlg.title(t("Settings"))
         dlg.geometry("600x440")
         dlg.transient(self)
         dlg.grab_set()
@@ -2150,7 +2152,7 @@ class App(tk.Tk):
             path_var = tk.StringVar(value=current)
             tk.Label(frm, textvariable=path_var, wraplength=520, justify="left",
                      anchor="w").pack(anchor="w", fill="x")
-            tk.Button(frm, text="Change…",
+            tk.Button(frm, text=t("Change…"),
                       command=lambda: on_change(path_var)).pack(anchor="e", pady=(4, 0))
 
         def change_output(path_var):
@@ -2186,29 +2188,44 @@ class App(tk.Tk):
             self.set_presets_dir(d)
             path_var.set(d)
 
-        folder_row(dlg, "Output (skin root) — edited files are WRITTEN here",
+        def apply_language(code):
+            set_lang(code)
+            self.settings.set("language", code)
+            dlg.destroy()
+            self._build()
+            self.set_status(t("Language change takes effect immediately."))
+
+        lang_frame = tk.LabelFrame(dlg, text=t("Language"), padx=10, pady=6)
+        lang_frame.pack(fill="x", padx=14, pady=(10, 0))
+        lang_var = tk.StringVar(value=get_lang())
+        for code, label in (("en", "English"), ("zh", "中文")):
+            tk.Radiobutton(lang_frame, text=label, value=code, variable=lang_var,
+                           command=lambda c=code: apply_language(c)).pack(
+                side="left", padx=(0, 14))
+
+        folder_row(dlg, t("Output (skin root) — edited files are WRITTEN here"),
                    self.output_root, change_output)
-        folder_row(dlg, "Source (assets) — materials are READ from here",
+        folder_row(dlg, t("Source (assets) — materials are READ from here"),
                    self.model.root, change_source)
-        folder_row(dlg, "Presets folder — presets are saved / loaded here",
+        folder_row(dlg, t("Presets folder — presets are saved / loaded here"),
                    self.presets_dir, change_presets)
 
         def do_relocate():
             dlg.destroy()
             self.relocate_paths()
 
-        tk.Button(dlg, text="Relocate / re-detect all paths",
+        tk.Button(dlg, text=t("Relocate / re-detect all paths"),
                   command=do_relocate).pack(anchor="w", padx=14, pady=(12, 0))
-        tk.Label(dlg, text="Use this after moving the skin folder or this "
-                           "program: re-scans based on the program's current "
-                           "location (asks you to pick a folder if it cannot "
-                           "find one).",
+        tk.Label(dlg, text=t("Use this after moving the skin folder or this "
+                             "program: re-scans based on the program's current "
+                             "location (asks you to pick a folder if it cannot "
+                             "find one)."),
                  font=("Segoe UI", 8), fg="#888", wraplength=520,
                  justify="left").pack(anchor="w", padx=14, pady=(2, 0))
 
-        tk.Label(dlg, text=f"Settings stored at:\n{self.settings.path}",
+        tk.Label(dlg, text=f"{t('Settings stored at:')}\n{self.settings.path}",
                  font=("Segoe UI", 8), fg="#888", justify="left").pack(anchor="w", padx=14, pady=(10, 0))
-        tk.Button(dlg, text="Close", command=dlg.destroy).pack(anchor="e", padx=14, pady=(6, 12))
+        tk.Button(dlg, text=t("Close"), command=dlg.destroy).pack(anchor="e", padx=14, pady=(6, 12))
 
     # shared apply primitives ------------------------------------------------ #
     def restore_last(self):
@@ -3746,17 +3763,17 @@ class SkinEditorTab(ttk.Frame):
     """
 
     PARAM_GROUPS = [
-        ("轨道", ["ColumnStart", "ColumnWidth", "ColumnSpacing", "ColumnLineWidth",
+        ("Tracks", ["ColumnStart", "ColumnWidth", "ColumnSpacing", "ColumnLineWidth",
                    "SplitStages", "StageSeparation"]),
-        ("判定线", ["HitPosition", "LightPosition", "JudgementLine",
+        ("Judgement line", ["HitPosition", "LightPosition", "JudgementLine",
                     "ColourJudgementLine", "StageHint"]),
-        ("光效", ["StageLight", "LightingN", "LightingL", "LightingNWidth",
+        ("Light", ["StageLight", "LightingN", "LightingL", "LightingNWidth",
                   "LightingLWidth"]),
-        ("音符贴图", []),
-        ("按键贴图", []),
-        ("小节线", ["BarlineHeight", "ColourBarline"]),
-        ("位置", ["ScorePosition", "ComboPosition"]),
-        ("其他", ["NoteBodyStyle", "UpsideDown", "KeysUnderNotes",
+        ("Note images", []),
+        ("Key images", []),
+        ("Barline", ["BarlineHeight", "ColourBarline"]),
+        ("Position", ["ScorePosition", "ComboPosition"]),
+        ("Other", ["NoteBodyStyle", "UpsideDown", "KeysUnderNotes",
                   "WidthForNoteHeightScale", "SpecialStyle", "ComboBurstStyle"]),
     ]
 
@@ -3769,29 +3786,29 @@ class SkinEditorTab(ttk.Frame):
 
         top = tk.Frame(self)
         top.pack(fill="x", padx=10, pady=(8, 4))
-        tk.Label(top, text=".INI EDITOR", font=("Segoe UI", 10, "bold")).pack(side="left")
-        tk.Label(top, text="  Keys:").pack(side="left")
+        tk.Label(top, text=".INI " + ("EDITOR" if get_lang() == "en" else "编辑器"), font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(top, text="  " + t("Keys:")).pack(side="left")
         self.keys_var = tk.StringVar(value="4")
         ttk.Combobox(top, textvariable=self.keys_var, width=4, state="readonly",
                      values=[str(i) for i in range(1, 19)]).pack(side="left")
         # Aspect 是全局画面比例（在 Score Percent 页签编辑），这里共用同一个变量
         self.aspect_var = app.aspect_var
         self.mode_var = tk.StringVar(value="stable")
-        tk.Label(top, text="  Client:").pack(side="left")
+        tk.Label(top, text="  " + t("Client:")).pack(side="left")
         ttk.Combobox(top, textvariable=self.mode_var, width=7, state="readonly",
                      values=["stable", "lazer"]).pack(side="left")
 
         # 布局规则（原 Column Width 页签的核心功能搬到此处）
-        tk.Label(top, text="  Layout:").pack(side="left")
+        tk.Label(top, text="  " + t("Layout:")).pack(side="left")
         self.layout_var = tk.StringVar(value="Fixed Playfield")
         ttk.Combobox(top, textvariable=self.layout_var, width=14, state="readonly",
                      values=["Fixed Lane", "Fixed Playfield"]).pack(side="left")
         self.four_six_var = tk.BooleanVar(value=False)
         tk.Checkbutton(top, text="4+6K", variable=self.four_six_var).pack(
             side="left", padx=(6, 0))
-        tk.Button(top, text="Apply Layout", command=self.apply_layout_rule,
+        tk.Button(top, text=t("Apply Layout"), command=self.apply_layout_rule,
                   bg="#2e7d32", fg="white").pack(side="left", padx=(8, 0))
-        tk.Button(top, text="Refresh", command=self.reload_ini).pack(side="right")
+        tk.Button(top, text=t("Refresh"), command=self.reload_ini).pack(side="right")
 
         body = tk.Frame(self)
         body.pack(fill="both", expand=True, padx=10, pady=(0, 8))
@@ -3820,7 +3837,7 @@ class SkinEditorTab(ttk.Frame):
         # 底部编辑区（先 pack，占住底部）
         edit = tk.Frame(tree_frame)
         edit.pack(side="bottom", fill="x", pady=(6, 0))
-        self.edit_label = tk.Label(edit, text="选中上方参数后可编辑", anchor="w",
+        self.edit_label = tk.Label(edit, text=t("Edit the selected parameter above"), anchor="w",
                                    font=("Segoe UI", 9), fg="#666")
         self.edit_label.pack(fill="x")
         row = tk.Frame(edit)
@@ -3850,10 +3867,10 @@ class SkinEditorTab(ttk.Frame):
         # 右下：参数说明（直接排在底色上，不用深色块）
         doc = tk.Frame(right_pw)
         right_pw.add(doc, weight=2)
-        self.doc_title = tk.Label(doc, text="参数说明", anchor="w",
+        self.doc_title = tk.Label(doc, text=t("Parameter help"), anchor="w",
                                   font=("Segoe UI", 12, "bold"), fg="#111111")
         self.doc_title.pack(fill="x", pady=(0, 2))
-        self.doc_sub = tk.Label(doc, text="在上方参数表中选中一项",
+        self.doc_sub = tk.Label(doc, text=t("Select a parameter in the table above"),
                                 anchor="w", justify="left", wraplength=420,
                                 font=("Segoe UI", 9), fg="#555555")
         self.doc_sub.pack(fill="x")
@@ -3904,7 +3921,7 @@ class SkinEditorTab(ttk.Frame):
         """切换 K 数：重绘预览并刷新参数表（清掉上一 K 的选中/编辑态）。"""
         self._edit_key = None
         self.edit_var.set("")
-        self.edit_label.configure(text="选中上方参数后可编辑", fg="#666")
+        self.edit_label.configure(text=t("Edit the selected parameter above"), fg="#666")
         self.render()
         self.fill_params()
 
@@ -3912,7 +3929,7 @@ class SkinEditorTab(ttk.Frame):
         """切换 Layout / 4+6K：预览和参数表一起按新规则刷新。"""
         self._edit_key = None
         self.edit_var.set("")
-        self.edit_label.configure(text="选中上方参数后可编辑", fg="#666")
+        self.edit_label.configure(text=t("Edit the selected parameter above"), fg="#666")
         self.render()
         self.fill_params()
 
@@ -4116,23 +4133,23 @@ class SkinEditorTab(ttk.Frame):
             return sec.get(k)
 
         for group, fields in self.PARAM_GROUPS:
-            parent = self.tree.insert("", "end", text=group, open=True, values=("",))
+            parent = self.tree.insert("", "end", text=t(group), open=True, values=("",))
             for key in fields:
                 self._insert_param(parent, key, _val(key))
-            if group == "轨道":
+            if group == "Tracks":
                 for i in range(self._keys()):
                     key = "Colour%d" % (i + 1)
                     self._insert_param(parent, key, _val(key))
-            if group == "光效":
+            if group == "Light":
                 for i in range(self._keys()):
                     key = "ColourLight%d" % (i + 1)
                     self._insert_param(parent, key, _val(key))
-            if group == "音符贴图":
+            if group == "Note images":
                 for i in range(self._keys()):
                     for suffix in ("", "H", "L", "T"):
                         key = "NoteImage%d%s" % (i, suffix)
                         self._insert_param(parent, key, _val(key))
-            if group == "按键贴图":
+            if group == "Key images":
                 for i in range(self._keys()):
                     for suffix in ("", "D"):
                         key = "KeyImage%d%s" % (i, suffix)
@@ -4149,8 +4166,8 @@ class SkinEditorTab(ttk.Frame):
         sec = self._section()
         cur = (sec.get(key) if sec is not None else None) or ""
         val = simpledialog.askstring(
-            "编辑 %s" % key,
-            "新值（留空 = 删除该行，回到 osu 默认）",
+            t("Edit %s") % key,
+            t("New value (empty = remove the line, back to osu default)"),
             initialvalue=cur, parent=self)
         if val is None:
             return
@@ -4183,20 +4200,19 @@ class SkinEditorTab(ttk.Frame):
             default = self._catalog_default(key)
             if default:
                 parts.append("")
-                parts.append("osu 官方默认值：%s" % default)
+                parts.append(t("osu official default: %s") % default)
             diff = client_diff_for(key)
             if diff:
                 parts.append("")
-                parts.append("【stable / lazer 差异】")
+                parts.append(t("【stable / lazer differences】"))
                 parts.append(diff)
             parts.append("")
-            parts.append("参考：%s" % WIKI_URL)
+            parts.append(t("Reference: %s") % WIKI_URL)
             content = "\n".join(parts)
         else:
             self.doc_title.configure(text=key)
-            self.doc_sub.configure(text="（暂无说明）")
-            content = ("这个字段还没有整理说明。\n\n"
-                       "osu 官方 wiki：\n%s" % WIKI_URL)
+            self.doc_sub.configure(text=t("(no help yet)"))
+            content = t("This field has no notes yet.\n\nosu official wiki:\n%s") % WIKI_URL
         self.doc_text.configure(state="normal")
         self.doc_text.delete("1.0", "end")
         self.doc_text.insert("1.0", content)
@@ -4247,6 +4263,7 @@ def main():
     program_dir = _program_dir()
     settings_path = os.path.join(program_dir, "settings.json")
     settings = Settings(settings_path, base_dir=program_dir)
+    set_lang(settings.get("language", "en"))
 
     source_root, output_root, relocated = resolve_roots(settings, args.skin_root)
     model = SkinModel(source_root)

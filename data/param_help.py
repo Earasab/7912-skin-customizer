@@ -164,6 +164,153 @@ PARAM_HELP = {
 
 WIKI_URL = "https://osu.ppy.sh/wiki/en/Skinning/skin.ini/Mania"
 
+# English descriptions (same keys / structure as PARAM_HELP).
+PARAM_HELP_EN = {
+    "ColumnStart": (
+        "Distance from the left edge of the stage to the first column",
+        "Measured in the 480-high coordinate system. Smaller values push the whole playfield left.\n"
+        "This skin's formula: ColumnStart = 326 − total width ÷ 2, putting the playfield at the 16:9 golden-ratio axis.",
+    ),
+    "ColumnWidth": (
+        "Width of each column",
+        "Comma separated; each column may differ (e.g. 70,70,70,70). The sum is the playfield width.\n"
+        "Changing this also changes which long-note body drawer (L/<width>/) is used.",
+    ),
+    "ColumnSpacing": (
+        "Gap between columns",
+        "Comma separated, one fewer than the column count. 0 means touching columns.\n"
+        "The 4+6K 10K layout uses negative values to overlap columns.",
+    ),
+    "ColumnLineWidth": (
+        "Width of column separator lines",
+        "Count is columns + 1 (one at each outer edge). 0 = no separators.",
+    ),
+    "SplitStages": (
+        "Whether to split the keys into left/right stages",
+        "1 = two separate stages with StageSeparation between them, common for 10K+ co-op charts.",
+    ),
+    "StageSeparation": (
+        "Gap between the two stages",
+        "Only applies when SplitStages = 1; same unit as ColumnStart.",
+    ),
+    "HitPosition": (
+        "Vertical position of the judgement line",
+        "0 = top of the stage, 480 = bottom. Notes are judged where they reach this line.\n"
+        "osu default is 402; this skin uses 456 (Bar) or 480 (Circle).",
+    ),
+    "LightPosition": (
+        "Vertical position of the hit light",
+        "Usually slightly larger than HitPosition (lower) so the light starts below the judgement line.",
+    ),
+    "JudgementLine": (
+        "Whether to draw the judgement line texture",
+        "1 = show mania-stage-hint; 0 = hide.\n"
+        "Even when hidden, the ColourLight hit light still shows.",
+    ),
+    "ColourJudgementLine": (
+        "Colour of the judgement line",
+        "RGB format (e.g. 255,255,255). Affects only the line itself, not the hit light.",
+    ),
+    "StageHint": (
+        "Judgement line texture path",
+        "Defaults to mania-stage-hint. Can point to a custom texture under Assets.",
+    ),
+    "StageLight": (
+        "Stage light texture",
+        "mania-stage-light: the always-on glow behind each lane, usually Additive blended.",
+    ),
+    "LightingN": (
+        "Single-note hit light texture",
+        "The flash shown near the judgement line when a tap note is hit (lightingN).",
+    ),
+    "LightingL": (
+        "Hold-note hit light texture",
+        "The light used when a hold note is hit (lightingL).",
+    ),
+    "LightingNWidth": (
+        "Width of the single-note hit light",
+        "Scale relative to the column width; empty means the texture's native size.",
+    ),
+    "LightingLWidth": (
+        "Width of the hold-note hit light",
+        "Scale relative to the column width; empty means the texture's native size.",
+    ),
+    "ColourLight": (
+        "Tint of the hit light",
+        "Multiplied with the light texture. Empty = no tint; white = texture colours unchanged.",
+    ),
+    "BarlineHeight": (
+        "Thickness of barlines",
+        "Height in the 480 coordinate system. 0 = no barlines.",
+    ),
+    "ColourBarline": (
+        "Colour of barlines",
+        "RGBA format. The last number is alpha (0-255).",
+    ),
+    "ScorePosition": (
+        "Vertical position of the judgement popup",
+        "Where the hitburst (300/100/miss image) appears.",
+    ),
+    "ComboPosition": (
+        "Vertical position of the combo counter",
+        "Where the on-screen combo number appears.",
+    ),
+    "NoteBodyStyle": (
+        "How the hold body is drawn",
+        "0 = stretch; 1 = tile from the top using the head height; 2 = tile from the bottom.\n"
+        "lazer and stable interpret this slightly differently.",
+    ),
+    "UpsideDown": (
+        "Flip the stage vertically",
+        "1 = judgement line on top, notes fall downward (reverse / gimmick charts).",
+    ),
+    "KeysUnderNotes": (
+        "Whether notes cover the key images",
+        "0 = keys drawn above notes; 1 = notes cover keys.",
+    ),
+    "WidthForNoteHeightScale": (
+        "Reference width for note height scaling",
+        "When column widths differ, this width is used so all notes share the same height.",
+    ),
+    "SpecialStyle": (
+        "Special layout style",
+        "0 = none; 1/2 = left/right special column (depends on key count).",
+    ),
+    "ComboBurstStyle": (
+        "Where combo bursts appear",
+        "0 = left, 1 = right, 2 = both sides.",
+    ),
+    "Colour": (
+        "Background colour of column N",
+        "RGBA format, e.g. 0,0,0,204. Its alpha affects how visible the background image is.",
+    ),
+    "KeyImage": (
+        "Key image for column N (released)",
+        "Defaults to mania-key{1,2,S}. The pressed state uses KeyImage{n}D.",
+    ),
+    "KeyImageD": (
+        "Key image for column N (pressed)",
+        "Defaults to mania-key{1,2,S}D.",
+    ),
+    "NoteImage": (
+        "Note image for column N",
+        "Relative paths are supported (this skin points at Assets/Notes/…).\n"
+        "note1/2/S are the white/blue/special colours.",
+    ),
+    "NoteImageH": (
+        "Hold-note head image for column N",
+        "Relative paths supported. Falls back to the regular note image when missing.",
+    ),
+    "NoteImageL": (
+        "Hold-note body image for column N",
+        "The texture is scaled by column width ×1.6; this skin pre-generates L/<width>/ drawers.",
+    ),
+    "NoteImageT": (
+        "Hold-note tail image for column N",
+        "Falls back to the head image when missing.",
+    ),
+}
+
 # stable 与 lazer 行为不同的字段（来源：osu-skin-skills 的 stable-vs-lazer.md）
 CLIENT_DIFF = {
     "NoteBodyStyle": (
@@ -195,27 +342,64 @@ CLIENT_DIFF = {
 }
 
 
-def client_diff_for(key: str):
+# English versions of the stable/lazer differences.
+CLIENT_DIFF_EN = {
+    "NoteBodyStyle": (
+        "stable: 0 = stretch, 1 = tile from top, 2 = tile from bottom (default 1).\n"
+        "lazer: 0 = stretch; any other value tiles from the top (separate implementation).\n"
+        "When unset, lazer stretches for Version < 2.5 and uses the non-zero branch for >= 2.5."
+    ),
+    "JudgementLine": (
+        "lazer shows the judgement line by default when unset; stable hides it.\n"
+        "Write 1 or 0 explicitly to make both clients agree."
+    ),
+    "LightFramePerSecond": (
+        "lazer treats unset as 60 and <= 0 as 24. stable has no such default."
+    ),
+    "ScorePosition": (
+        "stable default is 325 when unset; lazer default is 300.\n"
+        "lazer actually reads this value for the hitburst."
+    ),
+    "ColourHold": (
+        "lazer parses and preserves this field but does not render it — treat it as stable-only."
+    ),
+    "SpecialStyle": (
+        "lazer stores this field for import/export stability and does not implement the mania layout."
+    ),
+    "ColumnStart": (
+        "lazer has no equivalent for some stable-only layout fields (ColumnStart / ColumnRight / "
+        "SplitStages / SpecialStyle), so positions may differ in lazer."
+    ),
+}
+
+
+def client_diff_for(key: str, lang=None):
     """返回字段的 stable/lazer 差异说明（没有则 None）。"""
-    if key in CLIENT_DIFF:
-        return CLIENT_DIFF[key]
+    from data.i18n import get_lang
+    lang = lang or get_lang()
+    table = CLIENT_DIFF if lang == "zh" else CLIENT_DIFF_EN
+    if key in table:
+        return table[key]
     import re
     base = re.sub(r"\d+", "", key)
-    if base in CLIENT_DIFF:
-        return CLIENT_DIFF[base]
+    if base in table:
+        return table[base]
     return None
 
 
-def help_for(key: str):
+def help_for(key: str, lang=None):
     """按字段名查说明，自动去掉列号后缀（NoteImage3H -> NoteImageH）。"""
-    if key in PARAM_HELP:
-        return PARAM_HELP[key]
+    from data.i18n import get_lang
+    lang = lang or get_lang()
+    table = PARAM_HELP if lang == "zh" else PARAM_HELP_EN
+    if key in table:
+        return table[key]
     import re
     base = re.sub(r"\d+$", "", key)                  # ColumnStart1 -> ColumnStart
-    if base in PARAM_HELP:
-        return PARAM_HELP[base]
+    if base in table:
+        return table[base]
     # NoteImage3H / KeyImage12D / ColourLight4 这类：去掉中间的数字
     base2 = re.sub(r"(?<=[A-Za-z])\d+(?=[A-Z]?$)", "", key)
-    if base2 in PARAM_HELP:
-        return PARAM_HELP[base2]
+    if base2 in table:
+        return table[base2]
     return None
