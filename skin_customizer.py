@@ -3911,6 +3911,46 @@ class SkinEditorTab(ttk.Frame):
         if "ColumnSpacing" not in out:
             # 取消 4+6K 时，ini 里遗留的负 ColumnSpacing 必须清掉，否则 10K 列会叠在一起
             out["ColumnSpacing"] = ""
+        if not want_four and ini_four and keys == 10:
+            # 4+6K -> 普通 10K：NoteImage 也要从 5 色图集换回标准映射（note1/2/S）
+            out.update(self._standard_10k_notes(geom))
+        return out
+
+    def _note_prefixes(self):
+        """从 4K 段解析 palette / tap / ln 前缀（供重建 NoteImage 路径）。"""
+        pref = {"palette": "Pastel Palette", "tap": "Tap- bold", "ln": "LN- nail"}
+        if self._ini is None:
+            return pref
+        sec = self._ini.mania_for(4)
+        if sec is None:
+            return pref
+        m = re.match(r"(?i)^Assets/Notes/([^/]+)/([^/]+)/", (sec.get("NoteImage0") or "").strip())
+        if m:
+            pref["palette"], pref["tap"] = m.group(1), m.group(2)
+        m = re.match(r"(?i)^Assets/Notes/([^/]+)/([^/]+)/", (sec.get("NoteImage0L") or "").strip())
+        if m:
+            pref["ln"] = m.group(2)
+        return pref
+
+    def _standard_10k_notes(self, geom):
+        """普通 10K 的标准 NoteImage 映射（note1/2/S + 对应宽度的 L 抽屉）。"""
+        from data.commands import NOTE_LAYOUT
+        pref = self._note_prefixes()
+        palette, tap, ln = pref["palette"], pref["tap"], pref["ln"]
+        cw = (geom.get("ColumnWidth") or "61").split(",")[0].strip()
+        try:
+            lw = max(1, int(round(float(cw) * 1.6)))
+        except ValueError:
+            lw = 98
+        lay = NOTE_LAYOUT.get(10, ["1", "2", "1", "2", "1", "1", "2", "1", "2", "1"])
+        names = {"1": "mania-note1", "2": "mania-note2", "S": "mania-noteS"}
+        out = {}
+        for i, c in enumerate(lay):
+            base = names[c]
+            out["NoteImage%d" % i] = "Assets/Notes/%s/%s/%s" % (palette, tap, base)
+            out["NoteImage%dH" % i] = "Assets/Notes/%s/%s/%sH" % (palette, tap, base)
+            out["NoteImage%dL" % i] = "Assets/Notes/%s/%s/L/%d/%sL" % (palette, ln, lw, base)
+            out["NoteImage%dT" % i] = "Assets/Notes/%s/%s/%sT" % (palette, tap, base)
         return out
 
     def _aspect(self):
