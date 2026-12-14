@@ -1063,6 +1063,15 @@ class SkinPreview:
             x = X(sl)
             x_end = X(sr)
             if hint_photo is not None:
+                if base_img is not None and base_img.size[0] <= 2:
+                    # 1px 宽的判定线：直接水平拉伸到舞台宽（高度不变），
+                    # 避免平铺 1 像素块产生上百个 canvas item
+                    sw_px = max(1, int(x_end - x))
+                    ph = self._photo(base_img, sw_px, hint_th)
+                    if ph is not None:
+                        self.canvas.create_image(x, Y(hit_y), image=ph, anchor="w",
+                                                 tags=("pick:mania-stage-hint",))
+                    continue
                 while x < x_end - 0.5:
                     remain = x_end - x
                     if remain < hint_tw - 0.5:
