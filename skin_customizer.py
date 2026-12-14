@@ -3743,8 +3743,8 @@ class SkinEditorTab(ttk.Frame):
                      values=[str(i) for i in range(1, 19)]).pack(side="left")
         tk.Label(top, text="  Aspect:").pack(side="left")
         self.aspect_var = tk.StringVar(value="16:9")
-        ttk.Combobox(top, textvariable=self.aspect_var, width=6, state="readonly",
-                     values=["16:9", "16:10", "4:3", "5:4", "21:9"]).pack(side="left")
+        ttk.Combobox(top, textvariable=self.aspect_var, width=9, state="normal",
+                     values=["16:9", "16:10", "4:3", "5:4", "5:3", "25:16"]).pack(side="left")
         self.mode_var = tk.StringVar(value="stable")
         tk.Label(top, text="  Client:").pack(side="left")
         ttk.Combobox(top, textvariable=self.mode_var, width=7, state="readonly",
@@ -3914,9 +3914,16 @@ class SkinEditorTab(ttk.Frame):
         return out
 
     def _aspect(self):
+        """解析 Aspect：预设比例（16:9）或自定义（1600x1024 / 1.5625）。"""
+        s = self.aspect_var.get().strip().replace(" ", "")
         try:
-            w, h = self.aspect_var.get().split(":")
-            return float(w) / float(h)
+            if ":" in s:
+                w, h = s.split(":", 1)
+                return float(w) / float(h)
+            if "x" in s.lower():
+                w, h = s.lower().split("x", 1)
+                return float(w) / float(h)
+            return float(s)
         except (ValueError, ZeroDivisionError):
             return 16 / 9
 
@@ -4196,6 +4203,7 @@ def _show_relocated_notice(app, relocated):
 
 if __name__ == "__main__":
     main()
+
 
 
 
