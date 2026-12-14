@@ -3623,6 +3623,13 @@ class NotesTab(ttk.Frame):
             return
         self._tw_alpha_lbl.configure(text="%d%%" % int(round(self._tw_alpha.get())))
         scheme = self.sel_tap if self.active_list == "tap" else self.sel_ln
+        tgt = self._tw_target.get() if getattr(self, "_tw_target", None) is not None else "1"
+        if tgt.endswith("L") and self.sel_ln is not None:
+            scheme = self.sel_ln
+        elif tgt.endswith("H") and scheme is not None:
+            lum = os.path.join(scheme.path, "mania-note" + tgt + ".png")
+            if not os.path.isfile(lum) and self.sel_ln is not None:
+                scheme = self.sel_ln
         im = self._tw_preview_image(scheme) if scheme else None
         self._tw_img = None
         if im is not None:
