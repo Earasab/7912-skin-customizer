@@ -789,6 +789,18 @@ class SkinPreview:
                 cols[i] = (x, x + widths[i])
                 x += widths[i] + spacings[i]
         note_ref_w = note_ref_w or min([w for w in widths if w > 0]) or 30
+
+        # 超宽整体缩放（仿 osu stable）：ColumnStart 保持 ini 数值不变，
+        # 当面板右缘超出屏幕时，把 playfield 从 ColumnStart 起整体横向缩放，
+        # 让右缘贴到屏幕右缘；垂直方向（判定线/音符高度）不变。
+        logical_w = screen_w / scale if scale > 0 else 480.0
+        right_edge = cols[-1][1]
+        if right_edge > logical_w + 0.5 and col_start < logical_w and right_edge > col_start:
+            fit_k = (logical_w - col_start) / (right_edge - col_start)
+            cols = [(col_start + (a - col_start) * fit_k,
+                     col_start + (b - col_start) * fit_k) for a, b in cols]
+            widths = [w * fit_k for w in widths]
+
         stage_left = cols[0][0]
         stage_right = cols[-1][1]
         stage_w = stage_right - stage_left
