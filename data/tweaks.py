@@ -16,8 +16,8 @@ import shutil
 from PIL import Image
 
 CUSTOM_DIR = "Custom"
-ORIG_DIR = os.path.join(CUSTOM_DIR, "orig")
-NOTES_DIR = os.path.join(CUSTOM_DIR, "notes")
+ORIG_DIR = "Custom/orig"
+NOTES_DIR = "Custom/notes"
 TWEAKS_JSON = "tweaks.json"
 NOTE_SUFFIXES = ("", "H", "L")
 
@@ -250,3 +250,121 @@ def restore_orig(root, group, backup_fn=None):
             shutil.copy2(src, dst)
             restored.append(fn)
     return restored
+
+
+# --------------------------------------------------------------------------- #
+# Note 自定义配色方案（派生图 + ini 路径改写）
+# --------------------------------------------------------------------------- #
+def _slug(s):
+    return "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in str(s)).strip("-")
+
+
+def note_scheme_id(palette, tap, ln):
+    """稳定的方案 id，例如 custom-Pastel-Palette-Tap-bold-LN-nail。"""
+    return "custom-%s-%s-%s" % (_slug(palette), _slug(tap), _slug(ln))
+
+
+def _note_paths(ini):
+    """收集 ini 中所有 K 段的 NoteImage 字段（不含 T）。
+
+    返回 [(section, field, value)]，value 为相对皮肤根的路径。
+    """
+    out = []
+    for sec in ini.mania_sections():
+        for field in sec.keys():
+            if not field.startswith("NoteImage"):
+                continue
+            if field.endswith("T") and not field.endswith("H"):
+                continue          # T 永远不动
+            value = sec.get(field)
+            if value and value.strip():
+                out.append((sec, field, value.strip()))
+    return out
+
+
+def _dest_rel_for(src_rel, scheme_id):
+    """源相对路径 -> 派生后的相对路径（保持 L/<w>/ 结构，其余平铺）。"""
+    low = src_rel.replace("\\", "/").lower()
+    base = os.path.basename(src_rel)
+    m = None
+    import re
+    m = re.search(r"/l/([^/]+)/[^/]+$", low)
+    if m:
+        return "%s/%s/L/%s/%s" % (NOTES_DIR, scheme_id, m.group(1), base)
+    return "%s/%s/%s" % (NOTES_DIR, scheme_id, base)
+
+
+def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="tint"):
+    """对当前 ini 引用的 note 贴图染色/透明 → 生成 Custom/notes/{id}/ → 改 ini 路径。
+
+    - 源图只读（Assets/...）；不修改。
+    - T 不处理。
+    - 返回 {"id":..., "mapping": {dest_rel: src_rel}, "fields": n}。
+    """
+    sid = note_scheme_id(palette, tap, ln)
+    scheme_dir = os.path.join(root, NOTES_DIR, sid)
+    os.makedirs(scheme_dir, exist_ok=True)
+    mapping = {}
+    fields = 0
+    for sec, field, value in _note_paths(ini):
+        # ini 里的 NoteImage 路径不带扩展名；实际文件是 .png（或 @2x.png）。
+        src_file = None
+        for ext in (".png", "@2x.png"):
+            cand = value if value.lower().endswith(ext) else value + ext
+            p = cand if os.path.isabs(cand) else os.path.join(root, cand)
+            if os.path.isfile(p):
+                src_file = p
+                break
+        if src_file is None:
+            continue
+        src_rel = os.path.relpath(src_file, root).replace("\\", "/")
+        dest_file_rel = _dest_rel_for(src_rel, sid)            # 带扩展名
+        dest_rel = os.path.splitext(dest_file_rel)[0]          # ini 用：去扩展名
+        dest = os.path.join(root, dest_file_rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        if dest_rel not in mapping:
+            img = Image.open(src_file)
+            out = apply_transform(img, rgb=rgb, alpha=alpha, scale=100.0,
+                                  color_mode=color_mode)
+            out.save(dest)
+            mapping[dest_rel] = value
+        sec.set(field, dest_rel)
+        fields += 1
+    with open(os.path.join(scheme_dir, "mapping.json"), "w", encoding="utf-8") as f:
+        json.dump(mapping, f, indent=2, ensure_ascii=False)
+    return {"id": sid, "mapping": mapping, "fields": fields}
+
+
+def active_note_scheme(root, ini):
+    """检测 ini 当前是否指向某个 Custom/notes/{id} 方案；返回 id 或 None。"""
+    for _sec, _field, value in _note_paths(ini):
+        norm = value.replace("\\", "/")
+        m = None
+        import re
+        m = re.match(r"Custom/notes/([^/]+)/", norm)
+        if m:
+            return m.group(1)
+    return None
+
+
+def restore_note_scheme(root, ini, scheme_id=None):
+    """把 ini 里指向 Custom/notes/{id} 的路径改回源（Assets/...）。返回改回字段数。"""
+    sid = scheme_id or active_note_scheme(root, ini)
+    if not sid:
+        return 0
+    scheme_dir = os.path.join(root, NOTES_DIR, sid)
+    mapping = {}
+    mp = os.path.join(scheme_dir, "mapping.json")
+    if os.path.isfile(mp):
+        try:
+            with open(mp, "r", encoding="utf-8") as f:
+                mapping = json.load(f)
+        except Exception:
+            mapping = {}
+    changed = 0
+    for sec, field, value in _note_paths(ini):
+        norm = value.replace("\\", "/")
+        if norm in mapping:
+            sec.set(field, mapping[norm])
+            changed += 1
+    return changed
