@@ -1,0 +1,252 @@
+"""贴图调整（tweaks）底层：颜色空间转换、染色/透明/缩放、自定义 note 方案与原始快照。
+
+约定（见对话中的设计确认）：
+- Assets/ 只读，永不修改。
+- Note 自定义配色 → 派生图放 皮肤根/Custom/notes/{id}/，改 ini 的 NoteImage 路径指向它。
+- Combo / Hit → 覆盖根目录原图（+备份）；首次覆盖前把根目录原图存 Custom/orig/{combo,hit}/（出厂快照）。
+- tweaks.json 在皮肤根（与 skin.ini 同级），记录参数。
+- 染色 = 乘色（RGB × 目标色，alpha 保留）；纯色图下 ≈ 平涂，gradient LN 的 alpha 渐变保留。
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+
+from PIL import Image
+
+CUSTOM_DIR = "Custom"
+ORIG_DIR = os.path.join(CUSTOM_DIR, "orig")
+NOTES_DIR = os.path.join(CUSTOM_DIR, "notes")
+TWEAKS_JSON = "tweaks.json"
+NOTE_SUFFIXES = ("", "H", "L")
+
+
+# --------------------------------------------------------------------------- #
+# 颜色空间：hex / RGB / HSL / OKLCH
+# --------------------------------------------------------------------------- #
+def hex_to_rgb(s):
+    """'#rrggbb' / 'rrggbb' / 'r,g,b' -> (r,g,b) 0-255."""
+    if isinstance(s, (tuple, list)) and len(s) >= 3:
+        return tuple(int(max(0, min(255, float(x)))) for x in s[:3])
+    txt = str(s or "").strip().lstrip("#")
+    if "," in txt:
+        parts = [int(float(x)) for x in txt.split(",")[:3]]
+        return tuple(max(0, min(255, v)) for v in parts)
+    if len(txt) == 3:
+        txt = "".join(ch * 2 for ch in txt)
+    if len(txt) < 6:
+        return (255, 255, 255)
+    return (int(txt[0:2], 16), int(txt[2:4], 16), int(txt[4:6], 16))
+
+
+def rgb_to_hex(rgb):
+    r, g, b = [max(0, min(255, int(round(x)))) for x in rgb[:3]]
+    return "#%02x%02x%02x" % (r, g, b)
+
+
+def rgb_to_hsl(rgb):
+    """(r,g,b) 0-255 -> (h 0-360, s 0-100, l 0-100)."""
+    r, g, b = [max(0.0, min(1.0, x / 255.0)) for x in rgb[:3]]
+    mx, mn = max(r, g, b), min(r, g, b)
+    l = (mx + mn) / 2.0
+    if mx == mn:
+        return (0.0, 0.0, l * 100.0)
+    d = mx - mn
+    s = d / (2.0 - mx - mn) if l > 0.5 else d / (mx + mn)
+    if mx == r:
+        h = (g - b) / d + (6.0 if g < b else 0.0)
+    elif mx == g:
+        h = (b - r) / d + 2.0
+    else:
+        h = (r - g) / d + 4.0
+    return (h * 60.0, s * 100.0, l * 100.0)
+
+
+def hsl_to_rgb(h, s, l):
+    """(h 0-360, s 0-100, l 0-100) -> (r,g,b) 0-255."""
+    h = (float(h) % 360.0) / 360.0
+    s = max(0.0, min(100.0, float(s))) / 100.0
+    l = max(0.0, min(100.0, float(l))) / 100.0
+    if s == 0:
+        v = int(round(l * 255))
+        return (v, v, v)
+
+    def hue2rgb(p, q, t):
+        t %= 1.0
+        if t < 1 / 6:
+            return p + (q - p) * 6 * t
+        if t < 1 / 2:
+            return q
+        if t < 2 / 3:
+            return p + (q - p) * (2 / 3 - t) * 6
+        return p
+
+    q = l * (1 + s) if l < 0.5 else l + s - l * s
+    p = 2 * l - q
+    return (int(round(hue2rgb(p, q, h + 1 / 3) * 255)),
+            int(round(hue2rgb(p, q, h) * 255)),
+            int(round(hue2rgb(p, q, h - 1 / 3) * 255)))
+
+
+# --- OKLCH (Björn Ottosson's OKLab, D65) ---
+def _srgb_to_linear(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _linear_to_srgb(c):
+    c = max(0.0, min(1.0, c))
+    return 12.92 * c if c <= 0.0031308 else 1.055 * (c ** (1 / 2.4)) - 0.055
+
+
+def rgb_to_oklch(rgb):
+    """(r,g,b) 0-255 -> (L 0-1, C, H 0-360)."""
+    r, g, b = [_srgb_to_linear(max(0.0, min(1.0, x / 255.0))) for x in rgb[:3]]
+    l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b
+    m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b
+    s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b
+    l_, m_, s_ = l ** (1 / 3), m ** (1 / 3), s ** (1 / 3)
+    L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
+    a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+    bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+    C = (a * a + bb * bb) ** 0.5
+    H = (__import__("math").degrees(__import__("math").atan2(bb, a))) % 360.0
+    return (L, C, H)
+
+
+def oklch_to_rgb(L, C, H):
+    """(L 0-1, C, H 0-360) -> (r,g,b) 0-255."""
+    import math
+    L = max(0.0, min(1.0, float(L)))
+    C = max(0.0, float(C))
+    h = math.radians(float(H) % 360.0)
+    a = C * math.cos(h)
+    bb = C * math.sin(h)
+    l_ = L + 0.3963377774 * a + 0.2158037573 * bb
+    m_ = L - 0.1055613458 * a - 0.0638541728 * bb
+    s_ = L - 0.0894841775 * a - 1.2914855480 * bb
+    l, m, s = l_ ** 3, m_ ** 3, s_ ** 3
+    r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+    g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+    b = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+    return tuple(int(round(_linear_to_srgb(c) * 255)) for c in (r, g, b))
+
+
+# --------------------------------------------------------------------------- #
+# 图元变换
+# --------------------------------------------------------------------------- #
+def tint_image(img, rgb, mode="tint"):
+    """给图像染色。
+
+    mode="tint":    乘色 —— 每像素 RGB 乘以目标色 / 255，alpha 不变（保留原图明暗）。
+    mode="replace": 平涂 —— 颜色替换为目标色，alpha 不变（保留 alpha 渐变）。
+    """
+    img = img.convert("RGBA")
+    tr, tg, tb = [max(0, min(255, int(round(x)))) for x in rgb[:3]]
+    if mode == "replace":
+        r, g, b, a = img.split()
+        r = r.point(lambda _: tr)
+        g = g.point(lambda _: tg)
+        b = b.point(lambda _: tb)
+        return Image.merge("RGBA", (r, g, b, a))
+    # 乘色
+    r, g, b, a = img.split()
+    r = r.point(lambda v: int(round(v * tr / 255.0)))
+    g = g.point(lambda v: int(round(v * tg / 255.0)))
+    b = b.point(lambda v: int(round(v * tb / 255.0)))
+    return Image.merge("RGBA", (r, g, b, a))
+
+
+def alpha_image(img, factor):
+    """透明度缩放：alpha × factor（0-1）。"""
+    factor = max(0.0, min(1.0, float(factor)))
+    img = img.convert("RGBA")
+    r, g, b, a = img.split()
+    a = a.point(lambda v: int(round(v * factor)))
+    return Image.merge("RGBA", (r, g, b, a))
+
+
+def scale_image(img, percent):
+    """尺寸缩放：percent 为百分比（100 = 原尺寸）。"""
+    pct = float(percent)
+    if abs(pct - 100.0) < 0.01:
+        return img
+    w, h = img.size
+    nw = max(1, int(round(w * pct / 100.0)))
+    nh = max(1, int(round(h * pct / 100.0)))
+    return img.resize((nw, nh), Image.LANCZOS)
+
+
+def apply_transform(img, rgb=None, alpha=1.0, scale=100.0, color_mode="tint"):
+    """依次：染色 → 透明度 → 缩放。纯函数，返回新图。"""
+    out = img
+    if rgb is not None:
+        out = tint_image(out, rgb, color_mode)
+    if abs(float(alpha) - 1.0) > 0.001:
+        out = alpha_image(out, alpha)
+    if abs(float(scale) - 100.0) > 0.01:
+        out = scale_image(out, scale)
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# tweaks.json
+# --------------------------------------------------------------------------- #
+def load_tweaks(root):
+    p = os.path.join(root, TWEAKS_JSON)
+    if os.path.isfile(p):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+
+def save_tweaks(root, data):
+    p = os.path.join(root, TWEAKS_JSON)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+# --------------------------------------------------------------------------- #
+# Custom/orig（Combo/Hit 的出厂快照）
+# --------------------------------------------------------------------------- #
+def ensure_orig(root, inputs):
+    """首次覆盖前把根目录原图存进 Custom/orig（只存一次，不覆盖已有快照）。
+
+    inputs: [(src_filename, group)]，group ∈ {"combo", "hit"}。
+    返回新存的文件列表。
+    """
+    saved = []
+    for fn, group in inputs:
+        src = os.path.join(root, fn)
+        if not os.path.isfile(src):
+            continue
+        dst_dir = os.path.join(root, ORIG_DIR, group)
+        os.makedirs(dst_dir, exist_ok=True)
+        dst = os.path.join(dst_dir, fn)
+        if not os.path.isfile(dst):
+            shutil.copy2(src, dst)
+            saved.append(fn)
+    return saved
+
+
+def restore_orig(root, group, backup_fn=None):
+    """把 Custom/orig/<group> 的出厂图拷回根目录（还原/重置）。返回恢复的文件列表。"""
+    d = os.path.join(root, ORIG_DIR, group)
+    if not os.path.isdir(d):
+        return []
+    restored = []
+    for fn in os.listdir(d):
+        src = os.path.join(d, fn)
+        if os.path.isfile(src):
+            dst = os.path.join(root, fn)
+            if backup_fn:
+                try:
+                    backup_fn(root, fn)
+                except Exception:
+                    pass
+            shutil.copy2(src, dst)
+            restored.append(fn)
+    return restored
