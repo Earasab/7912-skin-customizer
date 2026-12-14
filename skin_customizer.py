@@ -3907,7 +3907,11 @@ class SkinEditorTab(ttk.Frame):
         if want_mode == mode and want_four == ini_four:
             return None
         geom = geometry_for(want_mode, keys, want_four)
-        return {k: v for k, v in geom.items() if v is not None}
+        out = {k: v for k, v in geom.items() if v is not None}
+        if "ColumnSpacing" not in out:
+            # 取消 4+6K 时，ini 里遗留的负 ColumnSpacing 必须清掉，否则 10K 列会叠在一起
+            out["ColumnSpacing"] = ""
+        return out
 
     def _aspect(self):
         try:
