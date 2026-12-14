@@ -4172,7 +4172,7 @@ class TweaksTab(ttk.Frame):
         self._c_alpha = tk.DoubleVar(value=100.0)
         self._c_scale = tk.DoubleVar(value=100.0)
         self._c_lock = tk.BooleanVar(value=True)
-        self._c_scale2x = tk.StringVar(value="100")
+        self._c_scale2x = tk.DoubleVar(value=100.0)
         self._build_color_inputs(lf_c, "combo", self._c_rgb, self._c_mode)
 
         row = tk.Frame(lf_c)
@@ -4186,8 +4186,8 @@ class TweaksTab(ttk.Frame):
         tk.Checkbutton(row, text=t("@2x follows scale"), variable=self._c_lock,
                        command=lambda: self._refresh("combo")).pack(side="left", padx=(10, 0))
         tk.Label(row, text=t("@2x scale:")).pack(side="left")
-        tk.Entry(row, textvariable=self._c_scale2x, width=5).pack(side="left", padx=(2, 0))
-        self._c_scale2x.trace_add("write", lambda *a: self._refresh("combo"))
+        tk.Scale(row, from_=10, to=300, orient="horizontal", variable=self._c_scale2x,
+                 length=120, command=lambda *a: self._refresh("combo")).pack(side="left")
 
         prev = tk.Frame(lf_c)
         prev.pack(fill="x", padx=6, pady=(4, 0))
@@ -4265,7 +4265,7 @@ class TweaksTab(ttk.Frame):
         self._c_alpha.set(float(c.get("alpha", 1.0)) * 100.0)
         self._c_scale.set(float(c.get("scale", 100.0)))
         self._c_lock.set(bool(c.get("lock_2x", True)))
-        self._c_scale2x.set(str(c.get("scale_2x", 100.0)))
+        self._c_scale2x.set(float(c.get("scale_2x", 100.0)))
         self._sync_inputs("combo")
         self._load_hit_controls()
 
@@ -4410,8 +4410,8 @@ class TweaksTab(ttk.Frame):
         rgb = self._rgb(prefix)
         if prefix == "combo":
             try:
-                s2 = float(self._c_scale2x.get() or 100)
-            except ValueError:
+                s2 = float(self._c_scale2x.get())
+            except (ValueError, tk.TclError):
                 s2 = 100.0
             return {"color": _tw.rgb_to_hex(rgb), "alpha": float(self._c_alpha.get()) / 100.0,
                     "scale": float(self._c_scale.get()), "lock_2x": bool(self._c_lock.get()),

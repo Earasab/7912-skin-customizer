@@ -158,11 +158,19 @@ def tint_image(img, rgb, mode="tint"):
 
 
 def alpha_image(img, factor):
-    """透明度缩放：alpha × factor（0-1）。"""
+    """透明度缩放：factor 是「最大不透明度」目标（0-1）。
+
+    以图像当前最大 alpha 归一化：100% → 实色（max alpha = 255），50% → max alpha ≈ 128，
+    0% → 全透明。这样半透明素材（如原 combo 数字只有 ~20%）在 100% 时也会变成实色。
+    """
     factor = max(0.0, min(1.0, float(factor)))
     img = img.convert("RGBA")
     r, g, b, a = img.split()
-    a = a.point(lambda v: int(round(v * factor)))
+    amax = a.getextrema()[1] if a.getextrema() else 0
+    if amax <= 0:
+        return img
+    k = (factor * 255.0) / float(amax)
+    a = a.point(lambda v: min(255, int(round(v * k))))
     return Image.merge("RGBA", (r, g, b, a))
 
 
@@ -178,12 +186,11 @@ def scale_image(img, percent):
 
 
 def apply_transform(img, rgb=None, alpha=1.0, scale=100.0, color_mode="tint"):
-    """依次：染色 → 透明度 → 缩放。纯函数，返回新图。"""
+    """依次：染色 → 透明度（归一化到目标最大不透明度）→ 缩放。纯函数，返回新图。"""
     out = img
     if rgb is not None:
         out = tint_image(out, rgb, color_mode)
-    if abs(float(alpha) - 1.0) > 0.001:
-        out = alpha_image(out, alpha)
+    out = alpha_image(out, alpha)          # 100% = 实色（max alpha 255），始终归一化
     if abs(float(scale) - 100.0) > 0.01:
         out = scale_image(out, scale)
     return out
