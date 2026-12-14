@@ -63,6 +63,19 @@ from datetime import datetime
 
 from PIL import Image, ImageDraw, ImageTk
 
+# 新数据层（skin.ini 结构化模型 + 元素目录）与渲染器。缺失时新页签自动隐藏，
+# 不影响其余功能（打包漏带文件时也不会整程序起不来）。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+try:
+    from data.ini_model import SkinIni
+    from data.commands import NOTE_LAYOUT
+    from render.mania_preview import ManiaPreview
+    _HAS_SKIN_EDITOR = True
+except ImportError:
+    _HAS_SKIN_EDITOR = False
+
 
 # --------------------------------------------------------------------------- #
 # Paths / skin root detection
@@ -2002,6 +2015,9 @@ class App(tk.Tk):
         self.notebook.add(self.tab_notes, text="Notes")
         self.notebook.add(self.tab_sp, text="Score Percent")
         self.notebook.add(self.tab_sm, text="Selection Mod")
+        if _HAS_SKIN_EDITOR:
+            self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
+            self.notebook.add(self.tab_skin, text="Skin Editor")
 
         self.status = tk.StringVar(value="Ready.")
         self._status_bar = tk.Label(self, textvariable=self.status, anchor="w",
@@ -3404,7 +3420,7 @@ class ScorePercentTab(ttk.Frame):
         tk.Button(left, text="Apply Score Percent", command=self.apply,
                   bg="#ef6c00", fg="white").pack(pady=10, anchor="w")
 
-        right = tk.Frame(body)
+        right = tk.Frame(body, width=340)
         right.pack(side="right", fill="both", expand=True)
         tk.Label(right, text="Preview", font=("Segoe UI", 10, "italic")).pack(anchor="w")
         self.preview = tk.Label(right)
@@ -3465,7 +3481,7 @@ class SelectionModTab(ttk.Frame):
         tk.Button(left, text="Apply Selection Mod", command=self.apply,
                   bg="#00838f", fg="white").pack(pady=10, anchor="w")
 
-        right = tk.Frame(body)
+        right = tk.Frame(body, width=340)
         right.pack(side="right", fill="both", expand=True)
         tk.Label(right, text="Preview", font=("Segoe UI", 10, "italic")).pack(anchor="w")
         self.preview = tk.Label(right)
@@ -3677,6 +3693,148 @@ def selftest(model, root, presets_dir=None):
 
 
 # --------------------------------------------------------------------------- #
+# Skin Editor tab (experimental): live preview + parameter panel
+# --------------------------------------------------------------------------- #
+class SkinEditorTab(ttk.Frame):
+    """左侧实时预览 mania 面板，右侧列出当前皮肤的可调参数。
+
+    第一版只读：参数值来自 ROOT skin.ini，改键数/比例会立即重绘。
+    """
+
+    PARAM_GROUPS = [
+        ("轨道", ["ColumnStart", "ColumnWidth", "ColumnSpacing", "ColumnLineWidth",
+                   "SplitStages", "StageSeparation"]),
+        ("判定线", ["HitPosition", "LightPosition", "JudgementLine",
+                    "ColourJudgementLine", "StageHint"]),
+        ("光效", ["StageLight", "LightingN", "LightingL", "LightingNWidth",
+                  "LightingLWidth"]),
+        ("小节线", ["BarlineHeight", "ColourBarline"]),
+        ("位置", ["ScorePosition", "ComboPosition"]),
+        ("其他", ["NoteBodyStyle", "UpsideDown", "KeysUnderNotes",
+                  "WidthForNoteHeightScale", "SpecialStyle", "ComboBurstStyle"]),
+    ]
+
+    def __init__(self, parent, model, app):
+        super().__init__(parent)
+        self.model = model
+        self.app = app
+        self.preview = None
+        self._ini = None
+
+        top = tk.Frame(self)
+        top.pack(fill="x", padx=10, pady=(8, 4))
+        tk.Label(top, text="SKIN EDITOR", font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(top, text="  Keys:").pack(side="left")
+        self.keys_var = tk.StringVar(value="4")
+        ttk.Combobox(top, textvariable=self.keys_var, width=4, state="readonly",
+                     values=[str(i) for i in range(1, 19)]).pack(side="left")
+        tk.Label(top, text="  Aspect:").pack(side="left")
+        self.aspect_var = tk.StringVar(value="16:9")
+        ttk.Combobox(top, textvariable=self.aspect_var, width=6, state="readonly",
+                     values=["16:9", "16:10"]).pack(side="left")
+        self.mode_var = tk.StringVar(value="stable")
+        tk.Label(top, text="  Client:").pack(side="left")
+        ttk.Combobox(top, textvariable=self.mode_var, width=7, state="readonly",
+                     values=["stable", "lazer"]).pack(side="left")
+        tk.Button(top, text="Refresh", command=self.reload_ini).pack(side="right")
+
+        body = tk.Frame(self)
+        body.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+        body.rowconfigure(0, weight=1)
+        body.columnconfigure(0, weight=0)
+        body.columnconfigure(1, weight=0, minsize=340)
+
+        self.canvas = tk.Canvas(body, bg="#16181f", highlightthickness=0,
+                                width=520, height=420)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.preview = ManiaPreview(self.canvas)
+
+        right = tk.Frame(body, width=340)
+        right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        tk.Label(right, text="Parameters (read-only for now)",
+                 font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+        self.tree = ttk.Treeview(right, columns=("value",), show="tree headings",
+                                 height=24)
+        self.tree.heading("#0", text="Field")
+        self.tree.heading("value", text="Value")
+        self.tree.column("#0", width=190)
+        self.tree.column("value", width=130)
+        sb = ttk.Scrollbar(right, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+        self.keys_var.trace_add("write", lambda *a: self.render())
+        self.aspect_var.trace_add("write", lambda *a: self.render())
+        self.canvas.bind("<Configure>", lambda e: self.render_only())
+        self.after(250, self.reload_ini)
+
+    # -- 数据 --------------------------------------------------------------
+    def ini_path(self):
+        return os.path.join(self.app.output_root, "skin.ini")
+
+    def reload_ini(self):
+        p = self.ini_path()
+        self._ini = SkinIni.load(p) if os.path.isfile(p) else None
+        self.render()
+        self.fill_params()
+
+    def _aspect(self):
+        return 16 / 10 if self.aspect_var.get() == "16:10" else 16 / 9
+
+    def _keys(self):
+        try:
+            k = int(self.keys_var.get())
+        except ValueError:
+            k = 4
+        return max(1, min(18, k))
+
+    # -- 预览 --------------------------------------------------------------
+    def render(self):
+        if self._ini is None:
+            self.canvas.delete("all")
+            self.canvas.create_text(10, 10, anchor="nw", fill="#888",
+                                    text="skin.ini not found")
+            return
+        self.preview.draw(self._ini, keys=self._keys(), aspect=self._aspect())
+
+    def render_only(self):
+        if self._ini is not None:
+            self.preview.draw(self._ini, keys=self._keys(), aspect=self._aspect())
+
+    # -- 参数表 ------------------------------------------------------------
+    def _section(self):
+        if self._ini is None:
+            return None
+        return self._ini.mania_for(self._keys())
+
+    def fill_params(self):
+        self.tree.delete(*self.tree.get_children())
+        sec = self._section()
+        if sec is None:
+            self.tree.insert("", "end", text="(no [Mania] section for this key count)")
+            return
+        for group, fields in self.PARAM_GROUPS:
+            parent = self.tree.insert("", "end", text=group, open=True, values=("",))
+            for key in fields:
+                val = sec.get(key)
+                self.tree.insert(parent, "end", text=key,
+                                 values=(val if val is not None else "—",))
+            if group == "轨道":
+                for i in range(self._keys()):
+                    key = "Colour%d" % (i + 1)
+                    val = sec.get(key)
+                    self.tree.insert(parent, "end", text=key,
+                                     values=(val if val is not None else "—",))
+            if group == "光效":
+                for i in range(self._keys()):
+                    key = "ColourLight%d" % (i + 1)
+                    val = sec.get(key)
+                    self.tree.insert(parent, "end", text=key,
+                                     values=(val if val is not None else "—",))
+
+
+# --------------------------------------------------------------------------- #
 # Main
 # --------------------------------------------------------------------------- #
 def main():
@@ -3741,3 +3899,6 @@ def _show_relocated_notice(app, relocated):
 
 if __name__ == "__main__":
     main()
+
+
+
