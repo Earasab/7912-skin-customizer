@@ -223,7 +223,14 @@ class ManiaPreview:
         table = self._digit_images(prefix)
         ims = []
         for ch in str(text):
-            path = table.get(ch)
+            if ch.isdigit():
+                path = table.get(ch)
+            elif ch == ".":
+                path = self._resolve("score-dot")
+            elif ch == ",":
+                path = self._resolve("score-comma")
+            else:
+                path = None
             if not path:
                 continue
             try:
@@ -418,43 +425,43 @@ class ManiaPreview:
                                        X(x1) - 1, Y(ny) + note_h / 2,
                                        fill=_hex(light_colours[i]), outline="")
 
-        # ---- HUD ----
-        # 分数：皮肤的 score-0..9 拼字，右上角右对齐
-        score_h = max(8, int(28 * scale))
-        score_photo = self._digit_photo("1234567", "score-", score_h, 0)
+        # ---- HUD（按游戏内截图布局）----
+        # 分数：右上角，8 位补零
+        score_h = max(8, int(30 * scale))
+        score_photo = self._digit_photo("00028305", "score-", score_h, 0)
         if score_photo is not None:
             c.create_image(sx + screen_w - 14 * scale, sy + 10 * scale,
                            image=score_photo, anchor="ne")
         else:
             c.create_text(sx + screen_w - 12 * scale, sy + 14 * scale,
-                          text="1234567", anchor="ne", fill="#ffffff",
+                          text="00028305", anchor="ne", fill="#ffffff",
                           font=("Consolas", max(7, int(13 * scale))))
-        # 准确度：数字 + %
-        acc_h = max(7, int(18 * scale))
-        acc_photo = self._digit_photo("9823", "score-", acc_h, 0)
+        # 准确度：左上角（游戏内实际位置），数字 + 小数点
+        acc_h = max(7, int(20 * scale))
+        acc_photo = self._digit_photo("97.80", "score-", acc_h, 0)
         if acc_photo is not None:
-            acc_x = sx + screen_w - 14 * scale
-            acc_y = sy + 12 * scale + score_h
-            c.create_image(acc_x, acc_y, image=acc_photo, anchor="ne")
-            c.create_text(acc_x, acc_y + 2, text="%", anchor="ne", fill="#e0e0e0",
-                          font=("Consolas", max(6, int(12 * scale))))
+            c.create_image(sx + 14 * scale, sy + 12 * scale,
+                           image=acc_photo, anchor="nw")
         # combo：皮肤的 combo-0..9 拼字，屏幕水平居中
         combo_y = _num(get("ComboPosition"), 111)
-        combo_h = max(10, int(46 * scale))
-        combo_photo = self._digit_photo("123", "combo-", combo_h, 0)
+        combo_h = max(10, int(52 * scale))
+        combo_photo = self._digit_photo("229", "combo-", combo_h, 0)
         if combo_photo is not None:
             c.create_image(sx + screen_w / 2, Y(combo_y),
                            image=combo_photo, anchor="center")
         else:
-            c.create_text(sx + screen_w / 2, Y(combo_y), text="123",
+            c.create_text(sx + screen_w / 2, Y(combo_y), text="229",
                           fill="#ffffff",
                           font=("Segoe UI", max(10, int(30 * scale)), "bold"))
-        # 判定提示：本皮肤没有 hit300 贴图，回退文字
+        # 判定图：mania-hit300.png，位置由 ScorePosition 决定
         score_pos = _num(get("ScorePosition"), 300)
-        c.create_text(sx + screen_w / 2, Y(score_pos), text="300",
-                      fill="#ffd24a", font=("Segoe UI", max(8, int(16 * scale)), "bold"))
+        hit_path = self._resolve("mania-hit300")
+        hit_photo = self._photo(hit_path, max(8, int(72 * scale))) if hit_path else None
+        if hit_photo is not None:
+            c.create_image(sx + screen_w / 2, Y(score_pos),
+                           image=hit_photo, anchor="center")
+        else:
+            c.create_text(sx + screen_w / 2, Y(score_pos), text="300",
+                          fill="#ffd24a", font=("Segoe UI", max(8, int(16 * scale)), "bold"))
 
-        # 左上角信息
-        c.create_text(sx + 8, sy + 8, anchor="nw",
-                      text="%dK · hit %d · light %d" % (keys, int(hit_y), int(light_y)),
-                      fill="#8a94a6", font=("Consolas", 9))
+        # 左上角信息已移除（会与游戏内 HUD 的准确度重叠）
