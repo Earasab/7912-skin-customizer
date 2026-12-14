@@ -2018,7 +2018,7 @@ class App(tk.Tk):
         self.notebook.add(self.tab_sm, text="Selection Mod")
         if _HAS_SKIN_EDITOR:
             self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
-            self.notebook.add(self.tab_skin, text="Skin Editor")
+            self.notebook.add(self.tab_skin, text="高级编辑")
 
         self.status = tk.StringVar(value="Ready.")
         self._status_bar = tk.Label(self, textvariable=self.status, anchor="w",
@@ -3726,7 +3726,7 @@ class SkinEditorTab(ttk.Frame):
 
         top = tk.Frame(self)
         top.pack(fill="x", padx=10, pady=(8, 4))
-        tk.Label(top, text="SKIN EDITOR", font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(top, text="高级编辑", font=("Segoe UI", 10, "bold")).pack(side="left")
         tk.Label(top, text="  Keys:").pack(side="left")
         self.keys_var = tk.StringVar(value="4")
         ttk.Combobox(top, textvariable=self.keys_var, width=4, state="readonly",
@@ -3764,7 +3764,8 @@ class SkinEditorTab(ttk.Frame):
         self.canvas = tk.Canvas(left, bg="#16181f", highlightthickness=0,
                                 width=420, height=520)
         self.canvas.pack(fill="both", expand=True)
-        self.preview = SkinPreview(self.canvas, None, self.app.output_root, keys=4)
+        self.preview = SkinPreview(self.canvas, None, self.app.output_root, keys=4,
+                                   show_default=False)
         pw.add(left, weight=1)
 
         right_pw = ttk.PanedWindow(pw, orient="vertical")
@@ -3886,6 +3887,7 @@ class SkinEditorTab(ttk.Frame):
         self.preview.ini = self._ini
         self.preview.aspect = self._aspect()
         self.preview.aspect_label = self.aspect_var.get()
+        self.preview.client = self.mode_var.get()
         self.preview.draw(self._keys())
 
     def render_only(self):
@@ -3893,6 +3895,7 @@ class SkinEditorTab(ttk.Frame):
             self.preview.ini = self._ini
             self.preview.aspect = self._aspect()
             self.preview.aspect_label = self.aspect_var.get()
+            self.preview.client = self.mode_var.get()
             self.preview.draw(self._keys())
 
     # -- 参数表 ------------------------------------------------------------

@@ -153,7 +153,7 @@ class SkinPreview:
                  show_bg=False, show_warning=False, show_comboburst=False,
                  show_default=True, page="游玩界面",
                  score_text="00028305", acc_text="97.80", combo_text="229",
-                 hit_text="300"):
+                 hit_text="300", client="stable"):
         self.canvas = canvas
         self.ini = ini
         self.files = SkinFiles(skin_root)
@@ -164,6 +164,7 @@ class SkinPreview:
         self.show_default = show_default
         self.show_skip = False
         self.page = page
+        self.client = client
         self.aspect_label = "16:9" if abs(aspect - 16.0 / 9.0) < 0.01 else (
             "16:10" if abs(aspect - 16.0 / 10.0) < 0.01 else (
                 "4:3" if abs(aspect - 4.0 / 3.0) < 0.01 else (
@@ -544,7 +545,8 @@ class SkinPreview:
         self._digit_path_cache[key] = path
         return path
 
-    def _draw_number(self, text, prefix, cx, cy, anchor, digit_h, overlap=0, tag=None):
+    def _draw_number(self, text, prefix, cx, cy, anchor, digit_h, overlap=0, tag=None,
+                     tint_rgb=None):
         """用皮肤数字图渲染一串字符，缺失时回退为文字。
 
         cy 为数字顶部；anchor 取 'left' / 'center' / 'right'（cx 对应左/中/右边界）。
@@ -552,6 +554,7 @@ class SkinPreview:
         ScoreOverlap/ComboOverlap（lazer 中 Spacing = -Overlap，即步长 = 字宽 - Overlap），
         已换算到预览画布（÷1.6 再乘画布 scale）。
         tag：为该串数字的画布项打 pick:<tag> 标签（点击联动选中用）。
+        tint_rgb：可选 (r,g,b)，把数字贴图乘上该颜色（combo 数字用 ColourHold 着色）。
         """
         items = []
         for ch in text:
@@ -559,7 +562,24 @@ class SkinPreview:
             photo = None
             w = 0
             if path:
-                photo, w = self._load_photo_fit_height(path, digit_h)
+                if tint_rgb is not None:
+                    tkey = ("tint", path, int(digit_h), tuple(tint_rgb))
+                    if tkey in self._photo_cache:
+                        photo = self._photo_cache[tkey]
+                        w = photo.width()
+                    else:
+                        img = self._open_img_or_none(path)
+                        if img is not None and img.size[1] > 0:
+                            ratio = digit_h / float(img.size[1])
+                            im = img.resize(
+                                (max(1, int(img.size[0] * ratio)),
+                                 max(1, int(digit_h))), Image.LANCZOS)
+                            im = self._tint(im, tint_rgb)
+                            photo = ImageTk.PhotoImage(im)
+                            w = im.size[0]
+                            self._photo_cache[tkey] = photo
+                if photo is None:
+                    photo, w = self._load_photo_fit_height(path, digit_h)
             if photo is None:
                 w = max(int(digit_h * 0.6), 1)
             items.append((ch, photo, w))
@@ -983,7 +1003,8 @@ class SkinPreview:
         body_path = self._resolve_path(vals.get(f"NoteImage{ln}L"),
                                        f"mania-note{layout[ln]}L")
         if body_path:
-            hold_rgba = self._parse_rgba(vals.get("ColourHold"), (255, 255, 255, 255))
+            # 长条身体保持贴图原色（ColourHold 不作用于身体）
+            hold_rgba = (255, 255, 255, 255)
             body_img, body_src_w = self._build_hold_body(
                 body_path, note_body_style, ln_w, ln_len * scale,
                 note_ref_w, scale, hold_rgba)
@@ -1169,10 +1190,28 @@ class SkinPreview:
                           sx + screen_w - hud_right, sy + 10 / 1.6 * scale,
                           "right", score_h, score_overlap, tag="score-0")
 
+        # score-percent 长条：HUD 右侧的百分比底图，会占据横向空间。
+        # 真实布局是从右往左排：[acc 数字][score-percent 长条]，整体右对齐。
+        # 所以长条越宽，acc 数字被挤得越靠左（宽屏长条 + 窄分辨率时会到左上角）。
+        # 注意：这里必须取 score-percent.png（1320×50 的透明长条），不能走"@2x 优先"，
+        # 同目录的 score-percent@2x.png 是 96×100 的小图标、不是长条。
+        sp_path = self._img_path_exact("score-percent")
+        sp_img = self._open_img_or_none(sp_path) if sp_path else None
+        sp_w = 0.0
+        if sp_img is not None and sp_img.size[0] > 0:
+            sp_w = sp_img.size[0] / 1.6 * scale
+            sp_h = max(1, int(sp_img.size[1] / 1.6 * scale))
+            sp_photo = self._photo(sp_img, max(1, int(sp_w)), sp_h)
+            if sp_photo is not None:
+                self.canvas.create_image(sx + screen_w - hud_right,
+                                         sy + 45 / 1.6 * scale,
+                                         image=sp_photo, anchor="ne",
+                                         tags=("pick:score-percent",))
+
         acc_h = score_h * 0.6
+        acc_x = sx + screen_w - hud_right - sp_w - 4 / 1.6 * scale
         self._draw_number(self.acc_text, score_prefix,
-                          sx + screen_w - hud_right,
-                          sy + 45 / 1.6 * scale,
+                          acc_x, sy + 45 / 1.6 * scale,
                           "right", acc_h, score_overlap, tag="score-0")
 
         # 连击计数（场地水平居中，ComboPosition 为数字中心 Y）
@@ -1184,9 +1223,11 @@ class SkinPreview:
         combo_img = self._open_skin_image(self._digit_path(combo_prefix, "1"))
         combo_h = (combo_img.size[1] / 1.6 if combo_img else 44 / 1.6) * scale
         combo_overlap = _num(self.ini.get("Fonts", "ComboOverlap"), 0) / 1.6 * scale
+        # combo 数字按 ColourHold 着色（游戏内 229 显示为绿色，长条身体不变色）
+        hold_rgb = self._parse_rgba(vals.get("ColourHold"), (255, 255, 255, 255))[:3]
         self._draw_number(self.combo_text, combo_prefix, stage_cx,
                           Y(combo_y) - combo_h / 2, "center", combo_h, combo_overlap,
-                          tag="combo-0")
+                          tag="combo-0", tint_rgb=hold_rgb)
 
         # 判定评分 / hitburst（垂直 = ScorePosition；水平默认场地居中，
         # 分离舞台且 SeparateScore=1 时只显示在得分的那侧舞台，预览取右舞台）
