@@ -207,11 +207,17 @@ class SkinPreview:
                                          image=photo, anchor="se",
                                          tags=("pick:play-skip",))
 
-    def draw(self, keys=None):
-        """渲染当前键数。每次重绘都先清空画布，避免旧图层叠加。"""
+    def draw(self, keys=None, overrides=None):
+        """渲染当前键数。每次重绘都先清空画布，避免旧图层叠加。
+
+        overrides: 可选的字段覆盖（如未应用的 Layout 规则生成的几何），
+        只影响预览，不改 skin.ini。
+        """
         k = keys if keys is not None else self._keys
         self._keys = k
         vals = self._collect_values(k)
+        if overrides:
+            vals.update(overrides)
         self.canvas.delete("all")
         self.draw_values(vals)
 
@@ -1209,8 +1215,9 @@ class SkinPreview:
         acc_h = score_h * 0.6
         acc_y = sy + 45 / 1.6 * scale
         if is_middle:
-            # 长条与 ACC 都水平居中于屏幕中心
-            center_x = sx + screen_w / 2
+            # 长条与 ACC 都水平居中于「面板中轴」（与 combo 同一基准），
+            # 这样 16:9 下百分比正好落在面板中间
+            center_x = stage_cx
             if sp_photo is not None:
                 self.canvas.create_image(center_x, acc_y, image=sp_photo,
                                          anchor="n",

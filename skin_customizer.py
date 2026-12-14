@@ -2028,7 +2028,7 @@ class App(tk.Tk):
         self.notebook.add(self.tab_sm, text="Selection Mod")
         if _HAS_SKIN_EDITOR:
             self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
-            self.notebook.add(self.tab_skin, text="Skin Editor")
+            self.notebook.add(self.tab_skin, text="Senior Editor")
 
         self.status = tk.StringVar(value="Ready.")
         self._status_bar = tk.Label(self, textvariable=self.status, anchor="w",
@@ -3736,7 +3736,7 @@ class SkinEditorTab(ttk.Frame):
 
         top = tk.Frame(self)
         top.pack(fill="x", padx=10, pady=(8, 4))
-        tk.Label(top, text="SKIN EDITOR", font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(top, text="SENIOR EDITOR", font=("Segoe UI", 10, "bold")).pack(side="left")
         tk.Label(top, text="  Keys:").pack(side="left")
         self.keys_var = tk.StringVar(value="4")
         ttk.Combobox(top, textvariable=self.keys_var, width=4, state="readonly",
@@ -3836,6 +3836,8 @@ class SkinEditorTab(ttk.Frame):
         self.keys_var.trace_add("write", lambda *a: self.render())
         self.aspect_var.trace_add("write", lambda *a: self.render())
         self.mode_var.trace_add("write", lambda *a: self.render())
+        self.layout_var.trace_add("write", lambda *a: self.render())
+        self.four_six_var.trace_add("write", lambda *a: self.render())
         self.canvas.bind("<Configure>", self._on_canvas_configure)
         self.bind("<Map>", lambda e: self.after(50, self._place_sashes))
         self.after(300, self._place_sashes)
@@ -3870,8 +3872,42 @@ class SkinEditorTab(ttk.Frame):
     def reload_ini(self):
         p = self.ini_path()
         self._ini = SkinIni.load(p) if os.path.isfile(p) else None
+        self._sync_layout_from_ini()
         self.render()
         self.fill_params()
+
+    def _ini_layout(self):
+        """从根目录 ini 反推当前布局规则：(mode, four_six)。"""
+        if self._ini is None:
+            return None, False
+        sec = self._ini.mania_for(4)
+        cw = ""
+        if sec is not None:
+            cw = (sec.get("ColumnWidth") or "").split(",")[0].strip()
+        mode = "lane" if cw == "61" else "playfield"
+        sec10 = self._ini.mania_for(10)
+        four_six = bool(sec10 is not None and sec10.get("ColumnSpacing"))
+        return mode, four_six
+
+    def _sync_layout_from_ini(self):
+        mode, four_six = self._ini_layout()
+        label = "Fixed Lane" if mode == "lane" else "Fixed Playfield"
+        if self.layout_var.get() != label:
+            self.layout_var.set(label)
+        if bool(self.four_six_var.get()) != four_six:
+            self.four_six_var.set(four_six)
+
+    def _layout_overrides(self, keys):
+        """Layout 下拉与根目录 ini 不一致时，按规则生成预览几何（不写文件）。"""
+        mode, ini_four = self._ini_layout()
+        if mode is None:
+            return None
+        want_mode = "lane" if self.layout_var.get() == "Fixed Lane" else "playfield"
+        want_four = bool(self.four_six_var.get())
+        if want_mode == mode and want_four == ini_four:
+            return None
+        geom = geometry_for(want_mode, keys, want_four)
+        return {k: v for k, v in geom.items() if v is not None}
 
     def _aspect(self):
         try:
@@ -3898,7 +3934,8 @@ class SkinEditorTab(ttk.Frame):
         self.preview.aspect = self._aspect()
         self.preview.aspect_label = self.aspect_var.get()
         self.preview.client = self.mode_var.get()
-        self.preview.draw(self._keys())
+        self.preview.draw(self._keys(),
+                          overrides=self._layout_overrides(self._keys()))
 
     def render_only(self):
         if self._ini is not None:
@@ -3906,7 +3943,8 @@ class SkinEditorTab(ttk.Frame):
             self.preview.aspect = self._aspect()
             self.preview.aspect_label = self.aspect_var.get()
             self.preview.client = self.mode_var.get()
-            self.preview.draw(self._keys())
+            self.preview.draw(self._keys(),
+                              overrides=self._layout_overrides(self._keys()))
 
     def _on_canvas_configure(self, event):
         """窗口/分隔条拖动时防抖重绘：拖动过程只做最后一次重绘，避免卡顿。"""
@@ -4154,6 +4192,7 @@ def _show_relocated_notice(app, relocated):
 
 if __name__ == "__main__":
     main()
+
 
 
 
