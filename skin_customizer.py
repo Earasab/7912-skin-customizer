@@ -3,7 +3,7 @@
 """
 7912 Skin Customizer
 ====================
-A small, fool-proof GUI to swap customizable parts of the "7912 v1.4" osu!mania
+A small, fool-proof GUI to swap customizable parts of the "7912 v1.5" osu!mania
 skin without manually copying folders into the skin root.
 
 All UI text is in English. The program normally lives inside the skin folder
@@ -46,7 +46,7 @@ Key ideas
   contents unless a category is unticked (dropped) or newly ticked (then it
   captures the current tab selection).
 
-Author: built for skin "7912 v1.4" by 7912.
+Author: built for skin "7912 v1.5" by 7912.
 """
 
 import argparse
@@ -126,6 +126,23 @@ def _program_dir():
     if getattr(sys, "frozen", False):
         return os.path.dirname(os.path.abspath(sys.executable))
     return os.path.dirname(os.path.abspath(__file__))
+
+
+def _score_percent_preview(name):
+    """Bundled in-game screenshot used by the Score Percent tab preview.
+
+    Looks for previews/score-percent-<name>.png next to the program (script
+    case) or inside the PyInstaller bundle (one-file exe case). Returns None
+    when no screenshot is bundled, so the caller can fall back to rendering
+    the raw texture itself.
+    """
+    fn = "score-percent-%s.png" % name
+    for base in (getattr(sys, "_MEIPASS", None), _program_dir()):
+        if base:
+            path = os.path.join(base, "previews", fn)
+            if os.path.isfile(path):
+                return path
+    return None
 
 
 def _abspath_from_base(stored, base):
@@ -515,6 +532,256 @@ def apply_scheme(root, scheme, do_backup=True, backup_base=None, dry_run=False,
     return info
 
 
+def _column_colors(k):
+    """Column -> note colour index (1 / 2 / 'S'), symmetric left-to-right.
+
+    4K is the one key count the 1.4 skin overrides explicitly: columns 0/1 are
+    note1 (white) and columns 2/3 are note2 (blue) — not the default 1,2,2,1.
+    """
+    if k == 1:
+        return [1]
+    if k == 2:
+        return [1, 2]
+    if k == 3:
+        return [1, "S", 2]
+    if k == 4:
+        return [1, 1, 2, 2]
+    half = k // 2
+    left = [1 if i % 2 == 0 else 2 for i in range(half)]
+    return left + (["S"] if k % 2 else []) + left[::-1]
+
+
+_NOTE_NAMES = {1: "mania-note1", 2: "mania-note2", "S": "mania-noteS"}
+
+
+def _nearest_drawer(style_dir, want):
+    """Pick the L/<width> drawer closest to the requested width."""
+    ldir = os.path.join(style_dir, "L")
+    if not os.path.isdir(ldir):
+        return None
+    widths = sorted(int(d) for d in os.listdir(ldir) if d.isdigit())
+    if not widths:
+        return None
+    return min(widths, key=lambda w: abs(w - want))
+
+
+def _notes_block(k, column_width, palette, tap, ln, source_root):
+    """Build the NoteImage lines for one key count (v1.5 path form)."""
+    want = max(1, int(round(column_width * 1.6)))
+    style_dir = os.path.join(source_root, "Notes", palette, ln)
+    drawer = _nearest_drawer(style_dir, want)
+    lines = ["=======================", "// Notes //"]
+    for i, c in enumerate(_column_colors(k)):
+        n = _NOTE_NAMES[c]
+        lines.append("   NoteImage%d: Assets/Notes/%s/%s/%s" % (i, palette, tap, n))
+        lines.append("   NoteImage%dH: Assets/Notes/%s/%s/%sH" % (i, palette, tap, n))
+        if drawer is None:
+            lines.append("   NoteImage%dL: Assets/Notes/%s/%s/%sL" % (i, palette, ln, n))
+        else:
+            lines.append("   NoteImage%dL: Assets/Notes/%s/%s/L/%d/%sL" % (i, palette, ln, drawer, n))
+    return "\n".join(lines)
+
+
+def _read_ini(path):
+    raw = open(path, "rb").read()
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    text = raw.decode("utf-8-sig")
+    crlf = "\r\n" in text
+    return text.replace("\r\n", "\n"), bom, crlf
+
+
+def _write_ini(path, text, bom, crlf):
+    data = text.encode("utf-8")
+    if bom:
+        data = b"\xef\xbb\xbf" + data
+    if crlf:
+        data = data.replace(b"\n", b"\r\n")
+    open(path, "wb").write(data)
+
+
+def _section_key(block):
+    m = re.search(r"(?m)^\s*Keys:\s*(\d+)\s*$", block)
+    return int(m.group(1)) if m else None
+
+
+def _section_field(block, key):
+    m = re.search(r"(?im)^\s*%s:\s*(.+)$" % key, block)
+    return m.group(1).strip() if m else None
+
+
+def current_notes_selection(root):
+    """(palette, tap, ln) parsed from the ROOT ini's NoteImage lines, or None."""
+    ini = os.path.join(root, "skin.ini")
+    if not os.path.isfile(ini):
+        return None
+    text, _, _ = _read_ini(ini)
+    palette = tap = ln = None
+    for line in text.splitlines():
+        m = re.match(r"(?i)^\s*NoteImage0:\s*Assets/Notes/([^/]+)/([^/]+)/", line)
+        if m:
+            palette, tap = m.group(1), m.group(2)
+        m = re.match(r"(?i)^\s*NoteImage0L:\s*Assets/Notes/([^/]+)/([^/]+)/", line)
+        if m:
+            palette, ln = m.group(1), m.group(2)
+    if palette and tap and ln:
+        return palette, tap, ln
+    return None
+
+
+def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True,
+                  do_backup=True, backup_base=None, dry_run=False):
+    """Rewrite NoteImage lines in the ROOT skin.ini to point at the shared
+    texture library (no files are copied).  LN bodies use the L/<width> drawer
+    matching each key count's actual ColumnWidth x1.6."""
+    ini = os.path.join(root, "skin.ini")
+    if not os.path.isfile(ini):
+        return {"ok": False, "error": "skin.ini not found"}
+    if dry_run:
+        return {"ok": True, "dry_run": True, "palette": palette, "tap": tap, "ln": ln}
+    if do_backup and backup_base:
+        bdir = _prepare_latest_backup(backup_base)
+        shutil.copy2(ini, os.path.join(bdir, "skin.ini"))
+    text, bom, crlf = _read_ini(ini)
+    parts = re.split(r"(?m)(?=^\[Mania\]\s*$)", text)
+    head, sections = parts[0], parts[1:]
+    source_root = os.path.join(root, "Assets")
+    changed = 0
+    out = []
+    for b in sections:
+        k = _section_key(b)
+        cw = _section_field(b, "ColumnWidth")
+        if k is None or cw is None:
+            out.append(b)
+            continue
+        if skip_special and k == 10 and "ColumnSpacing" in b:
+            out.append(b)                       # 4+6K special 10K keeps its own mapping
+            continue
+        first = cw.split(",")[0].strip()
+        try:
+            column_width = float(first)
+        except ValueError:
+            out.append(b)
+            continue
+        cleaned = "\n".join(l for l in b.split("\n")
+                            if not re.match(r"(?i)^\s*NoteImage\d+", l))
+        block = _notes_block(k, column_width, palette, tap, ln, source_root)
+        if exclude_heads:
+            block = "\n".join(l for l in block.split("\n")
+                              if not re.match(r"(?i)^\s*NoteImage\d+H\s*:", l))
+        if "// Colours //" in cleaned:
+            cleaned = cleaned.replace("// Colours //", block + "\n// Colours //", 1)
+        else:
+            cleaned = cleaned.rstrip("\n") + "\n" + block
+        out.append(cleaned.strip("\n"))
+        changed += 1
+    new = head.rstrip("\n") + "\n\n" + "\n\n".join(out) + "\n"
+    _write_ini(ini, new, bom, crlf)
+    return {"ok": True, "sections": changed, "palette": palette, "tap": tap, "ln": ln,
+            "scheme": "notes/%s/%s/%s" % (palette, tap, ln),
+            "deleted": [], "written": ["skin.ini"],
+            "backed_up": 1 if (do_backup and backup_base) else 0}
+
+
+GEOM_FIELDS = ("ColumnWidth", "ColumnStart", "ColumnSpacing", "SplitStages",
+               "ColumnLineWidth")
+
+
+def apply_columnwidth_fields(root, template_path):
+    """Copy only the geometry fields from a ColumnWidth template into the ROOT
+    skin.ini, keeping the user's current NoteImage paths and colours."""
+    ini = os.path.join(root, "skin.ini")
+    if not os.path.isfile(ini) or not os.path.isfile(template_path):
+        return {"ok": False, "error": "skin.ini or template missing"}
+    tpl_text, _, _ = _read_ini(template_path)
+    tpl = {}
+    for b in re.split(r"(?m)(?=^\[Mania\]\s*$)", tpl_text)[1:]:
+        k = _section_key(b)
+        if k is not None:
+            tpl[k] = b
+    text, bom, crlf = _read_ini(ini)
+    parts = re.split(r"(?m)(?=^\[Mania\]\s*$)", text)
+    head, sections = parts[0], parts[1:]
+    out = []
+    for b in sections:
+        k = _section_key(b)
+        src = tpl.get(k)
+        if src is None:
+            out.append(b)
+            continue
+        lines = b.split("\n")
+        result = []
+        present = set()
+        for line in lines:
+            m = re.match(r"(?i)^\s*(%s)\s*:" % "|".join(GEOM_FIELDS), line)
+            if not m:
+                result.append(line)
+                continue
+            key = m.group(1)
+            val = _section_field(src, key)
+            present.add(key.lower())
+            if val is not None:
+                result.append("   %s: %s" % (key, val))
+        # fields the target did not have -> insert after ColumnWidth line
+        for key in GEOM_FIELDS:
+            if key.lower() in present:
+                continue
+            val = _section_field(src, key)
+            if val is None:
+                continue
+            idx = max(i for i, l in enumerate(result) if re.match(r"(?i)^\s*ColumnWidth\s*:", l))
+            result.insert(idx + 1, "   %s: %s" % (key, val))
+        out.append("\n".join(result).strip("\n"))
+    new = head.rstrip("\n") + "\n\n" + "\n\n".join(out) + "\n"
+    _write_ini(ini, new, bom, crlf)
+    return {"ok": True, "sections": len(out)}
+
+
+def rewrite_notes_from_ini(root, template_path, exclude_heads=False,
+                           do_backup=True, backup_base=None, dry_run=False):
+    """Copy the NoteImage block from a preset/template ini into the ROOT ini."""
+    ini = os.path.join(root, "skin.ini")
+    if not os.path.isfile(ini) or not os.path.isfile(template_path):
+        return {"ok": False, "error": "skin.ini or template missing"}
+    if dry_run:
+        return {"ok": True, "dry_run": True}
+    if do_backup and backup_base:
+        bdir = _prepare_latest_backup(backup_base)
+        shutil.copy2(ini, os.path.join(bdir, "skin.ini"))
+    tpl_text, _, _ = _read_ini(template_path)
+    tpl = {}
+    for b in re.split(r"(?m)(?=^\[Mania\]\s*$)", tpl_text)[1:]:
+        k = _section_key(b)
+        if k is not None:
+            tpl[k] = b
+    text, bom, crlf = _read_ini(ini)
+    parts = re.split(r"(?m)(?=^\[Mania\]\s*$)", text)
+    head, sections = parts[0], parts[1:]
+    out = []
+    for b in sections:
+        k = _section_key(b)
+        src = tpl.get(k)
+        if src is None:
+            out.append(b)
+            continue
+        wants = [l for l in src.split("\n") if re.match(r"(?i)^\s*NoteImage\d+", l)]
+        if exclude_heads:
+            wants = [l for l in wants if not re.match(r"(?i)^\s*NoteImage\d+H\s*:", l)]
+        cleaned = "\n".join(l for l in b.split("\n")
+                            if not re.match(r"(?i)^\s*NoteImage\d+", l))
+        block = "=======================\n// Notes //\n" + "\n".join(wants) if wants else ""
+        if block:
+            if "// Colours //" in cleaned:
+                cleaned = cleaned.replace("// Colours //", block + "\n// Colours //", 1)
+            else:
+                cleaned = cleaned.rstrip("\n") + "\n" + block
+        out.append(cleaned.strip("\n"))
+    new = head.rstrip("\n") + "\n\n" + "\n\n".join(out) + "\n"
+    _write_ini(ini, new, bom, crlf)
+    return {"ok": True, "sections": len(out), "scheme": "notes/from-preset",
+            "deleted": [], "written": ["skin.ini"],
+            "backed_up": 1 if (do_backup and backup_base) else 0}
+
+
 def apply_columnwidth(root, variant, do_backup=True, backup_base=None, dry_run=False):
     dest = os.path.join(root, "skin.ini")
     info = {"scheme": f"columnwidth/{variant['name']}", "deleted": [], "written": [],
@@ -529,12 +796,173 @@ def apply_columnwidth(root, variant, do_backup=True, backup_base=None, dry_run=F
         shutil.copy2(dest, os.path.join(bdir, "skin.ini"))
         info["backed_up"] = 1
         info["backup_dir"] = bdir
-    if os.path.isfile(dest):
-        os.remove(dest)
-        info["deleted"].append("skin.ini")
-    shutil.copy2(variant["file"], dest)
+    # v1.5: only the geometry fields are taken from the variant; the root ini's
+    # NoteImage paths and colours stay, then the LN drawers are re-pointed to
+    # whatever width the new ColumnWidth implies.
+    sel = current_notes_selection(root)
+    res = apply_columnwidth_fields(root, variant["file"])
+    if sel:
+        rewrite_notes(root, sel[0], sel[1], sel[2])
     info["written"].append("skin.ini")
+    info["sections"] = res.get("sections", 0)
     return info
+
+
+def apply_judgement(root, variant, do_backup=True, backup_base=None, dry_run=False):
+    """Copy only HitPosition / LightPosition from a preset ini into the root ini.
+    Used by preset application so a Bar/Circle preset also restores its lane
+    judgement line, while the Column Width tab itself leaves it alone."""
+    ini = os.path.join(root, "skin.ini")
+    if not os.path.isfile(ini) or not os.path.isfile(variant.get("file", "")):
+        return {"ok": False, "error": "skin.ini or template missing"}
+    if dry_run:
+        return {"ok": True, "dry_run": True, "deleted": [], "written": ["skin.ini"]}
+    if do_backup and backup_base:
+        bdir = _prepare_latest_backup(backup_base)
+        shutil.copy2(ini, os.path.join(bdir, "skin.ini"))
+    tpl_text, _, _ = _read_ini(variant["file"])
+    tpl = {}
+    for b in re.split(r"(?m)(?=^\[Mania\]\s*$)", tpl_text)[1:]:
+        k = _section_key(b)
+        if k is not None:
+            tpl[k] = b
+    text, bom, crlf = _read_ini(ini)
+    parts = re.split(r"(?m)(?=^\[Mania\]\s*$)", text)
+    head, sections = parts[0], parts[1:]
+    out = []
+    for b in sections:
+        k = _section_key(b)
+        src = tpl.get(k)
+        if src is None:
+            out.append(b)
+            continue
+        result = []
+        for line in b.split("\n"):
+            m = re.match(r"(?i)^\s*(HitPosition|LightPosition)\s*:", line)
+            if m:
+                val = _section_field(src, m.group(1))
+                if val is not None:
+                    result.append("   %s: %s" % (m.group(1), val))
+                    continue
+            result.append(line)
+        out.append("\n".join(result).strip("\n"))
+    new = head.rstrip("\n") + "\n\n" + "\n\n".join(out) + "\n"
+    _write_ini(ini, new, bom, crlf)
+    return {"ok": True, "scheme": "judgement-line", "deleted": [], "written": ["skin.ini"],
+            "backed_up": 1 if (do_backup and backup_base) else 0}
+
+
+COL_WIDTH_BASE = 456 * 0.618     # 281.808 logical units for a single playfield
+PLAYFIELD_CENTER = 326           # 0.382 x 480 x 16/9
+
+
+def _rnd(x):
+    return int(x + 0.5)
+
+
+def geometry_for(mode, k, four_six=False):
+    """Geometry fields for one key count, generated by rule instead of an ini.
+
+    mode = 'lane'      -> every lane is a fixed 61 units wide
+    mode = 'playfield' -> total width stays ~281.8 (single stage) or ~563.6
+                          (10K+, two stages), lanes narrow as keys increase
+    four_six           -> 10K becomes the 4+6 layout (100-wide overlapped lanes)
+    """
+    if four_six and k == 10:
+        return {
+            'ColumnWidth': ','.join(['100'] * 10),
+            'ColumnStart': '226',
+            'ColumnSpacing': '-100,-100,-100,-100,0,-100,-100,-100,-100',
+            'SplitStages': '0',
+            'ColumnLineWidth': ','.join(['0'] * 11),
+        }
+    if mode == 'lane':
+        w = 61
+    elif k <= 3:
+        w = _rnd(COL_WIDTH_BASE / 4)
+    elif k < 10:
+        w = _rnd(COL_WIDTH_BASE / k)
+    else:
+        w = _rnd(COL_WIDTH_BASE * 2 / k)
+    total = w * k
+    return {
+        'ColumnWidth': ','.join([str(w)] * k),
+        'ColumnStart': str(max(0, _rnd(PLAYFIELD_CENTER - total / 2))),
+        'SplitStages': '0' if k >= 10 else None,
+        'ColumnLineWidth': ','.join(['0'] * (k + 1)),
+    }
+
+
+def apply_width_rule(root, mode, four_six=False, do_backup=True, backup_base=None, dry_run=False):
+    """Rewrite the geometry of the ROOT skin.ini from the rule (no ini template)."""
+    ini = os.path.join(root, 'skin.ini')
+    if not os.path.isfile(ini):
+        return {'ok': False, 'error': 'skin.ini not found'}
+    if dry_run:
+        return {'ok': True, 'dry_run': True, 'deleted': [], 'written': ['skin.ini']}
+    if do_backup and backup_base:
+        bdir = _prepare_latest_backup(backup_base)
+        shutil.copy2(ini, os.path.join(bdir, 'skin.ini'))
+    text, bom, crlf = _read_ini(ini)
+    parts = re.split(r'(?m)(?=^\[Mania\]\s*$)', text)
+    head, sections = parts[0], parts[1:]
+    out = []
+    for b in sections:
+        k = _section_key(b)
+        if k is None:
+            out.append(b)
+            continue
+        geom = geometry_for(mode, k, four_six)
+        lines = b.split('\n')
+        result = []
+        written = set()
+        for line in lines:
+            m = re.match(r'(?i)^\s*(ColumnWidth|ColumnStart|ColumnSpacing|SplitStages|ColumnLineWidth)\s*:', line)
+            if not m:
+                result.append(line)
+                continue
+            key = m.group(1)
+            low = key.lower()
+            if low == 'columnspacing':
+                continue                     # dropped; re-inserted only when the rule wants it
+            val = geom.get(key)
+            written.add(low)
+            if val is None:
+                continue                     # rule has no such field -> drop the line
+            result.append('   %s: %s' % (key, val))
+        if 'ColumnWidth' not in geom:
+            geom['ColumnWidth'] = ''
+        idx = next((i for i, l in enumerate(result) if re.match(r'(?i)^\s*ColumnWidth\s*:', l)), None)
+        insert_at = (idx + 1) if idx is not None else len(result)
+        for key in ('ColumnSpacing',):
+            if geom.get(key):
+                result.insert(insert_at, '   %s: %s' % (key, geom[key]))
+        if four_six and k == 10:
+            # the 10K block also needs its five-colour 4+6K sprite mapping
+            sel = current_notes_selection(root)
+            pal = sel[0] if sel else 'Pastel Palette'
+            order = ['11', '12', '13', '21', '22', '21', '22', '11', '12', '13']
+            body = [l for l in result if not re.match(r'(?i)^\s*NoteImage\d+', l)]
+            block = ['// Notes //']
+            for i, code in enumerate(order):
+                block.append('   NoteImage%d: Assets/Notes/%s/4+6K/mania-note%s' % (i, pal, code))
+                block.append('   NoteImage%dH: Assets/Notes/%s/4+6K/mania-note%sH' % (i, pal, code))
+                block.append('   NoteImage%dL: Assets/Notes/%s/4+6K/mania-note%sL' % (i, pal, code))
+            if '// Colours //' in body:
+                at = body.index('// Colours //')
+                body[at:at] = block
+            else:
+                body.extend(block)
+            result = body
+        out.append('\n'.join(result).strip('\n'))
+    new = head.rstrip('\n') + '\n\n' + '\n\n'.join(out) + '\n'
+    _write_ini(ini, new, bom, crlf)
+    sel = current_notes_selection(root)
+    if sel:
+        rewrite_notes(root, sel[0], sel[1], sel[2], skip_special=True)
+    return {'ok': True, 'scheme': 'columnwidth/%s%s' % (mode, '+4&6K' if four_six else ''),
+            'deleted': [], 'written': ['skin.ini'],
+            'backed_up': 1 if (do_backup and backup_base) else 0}
 
 
 def apply_score_percent(root, variant, do_backup=True, backup_base=None, dry_run=False):
@@ -1545,7 +1973,7 @@ class App(tk.Tk):
         self.backup_base = backup_base
         self.settings = settings
         self.presets_dir = presets_dir      # preset library folder (user-changeable)
-        self.title("7912 Skin Customizer — v1.4")
+        self.title("7912 Skin Customizer — v1.5")
         self.geometry("1280x700")
         self._build()
 
@@ -1843,23 +2271,33 @@ class App(tk.Tk):
 
         # -- Notes (tap then ln, to avoid the long-note head being wiped) --
         notes = meta.get("notes")
+        preset_ini_paths = os.path.join(meta.get("dir", ""), PRESET_INI)
         if notes:
+            # v1.5: a preset ini already carries NoteImage paths -> copy the block
+            # instead of duplicating textures; fall back to the old copy engine
+            # only for legacy presets that still store bare filenames.
+            tpl_has_paths = (os.path.isfile(preset_ini_paths)
+                             and "Assets/Notes/" in _read_ini(preset_ini_paths)[0])
             pal = notes.get("palette")
             tap_name, ln_name = notes.get("tap"), notes.get("ln")
-            if tap_name:
-                s = self.model.scheme_by_name(pal, tap_name)
-                if s:
-                    ops.append((apply_scheme, (self.output_root, s)))
-                    applied.append(f"tap {pal}/{tap_name}")
-                else:
-                    skipped.append(f"tap {pal}/{tap_name} (not found in source)")
-            if ln_name:
-                s = self.model.scheme_by_name(pal, ln_name)
-                if s:
-                    ops.append((apply_scheme, (self.output_root, s)))
-                    applied.append(f"ln {pal}/{ln_name}")
-                else:
-                    skipped.append(f"ln {pal}/{ln_name} (not found in source)")
+            if tpl_has_paths:
+                ops.append((rewrite_notes_from_ini, (self.output_root, preset_ini_paths)))
+                applied.append("notes (paths from preset ini)")
+            else:
+                if tap_name:
+                    s = self.model.scheme_by_name(pal, tap_name)
+                    if s:
+                        ops.append((apply_scheme, (self.output_root, s)))
+                        applied.append(f"tap {pal}/{tap_name}")
+                    else:
+                        skipped.append(f"tap {pal}/{tap_name} (not found in source)")
+                if ln_name:
+                    s = self.model.scheme_by_name(pal, ln_name)
+                    if s:
+                        ops.append((apply_scheme, (self.output_root, s)))
+                        applied.append(f"ln {pal}/{ln_name}")
+                    else:
+                        skipped.append(f"ln {pal}/{ln_name} (not found in source)")
 
         # -- Column Width: copy the stored whole skin.ini back to root --
         cw = meta.get("columnwidth")
@@ -1868,6 +2306,7 @@ class App(tk.Tk):
             if os.path.isfile(cw_ini):
                 variant = {"name": f"preset:{meta.get('name','')}", "file": cw_ini}
                 ops.append((apply_columnwidth, (self.output_root, variant)))
+                ops.append((apply_judgement, (self.output_root, variant)))
                 applied.append("column width (skin.ini)")
             else:
                 skipped.append("column width (snapshot missing)")
@@ -2345,51 +2784,29 @@ class ColumnWidthTab(ttk.Frame):
 
         tk.Label(self.content, text="Column Width", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
 
-        # Description is derived from the CONTENT-DETECTED method, NOT from the
-        # folder name. Renaming a Column Width preset folder therefore has zero
-        # side effects on the text, the lane preview, the manual layout editor,
-        # or anything else.
-        desc_lines = []
-        for cw in model.columnwidths:
-            if cw.get("method") == "normal":
-                text = ("each single lane keeps a FIXED width, so the total playfield "
-                        "widens as more keys are added.")
-            elif cw["name"] == "Fixed Playfield (4+6K)":
-                text = ("same as Fixed Playfield, but the 10K block is changed to "
-                        "4+6K mode.")
-            else:
-                text = ("the TOTAL playfield width is kept roughly constant across key "
-                        "counts: ~297px (480×0.618, your design value) for 1–9K, and "
-                        "DOUBLED to ~594px for 10–18K (2-player / co-op mode), with minor "
-                        "rounding because each lane must be an integer pixel. Lanes narrow "
-                        "as keys increase.")
-            desc_lines.append(f"• {cw['name']}: {text}")
+        # v1.5: geometry is generated by rule, not copied from an ini template.
         desc = ("Choose how the playfield lanes are sized.\n"
-                + "\n".join(desc_lines))
-        tk.Label(self.content, text=desc, justify="left", wraplength=560, padx=12).pack(anchor="w")
+                "• Fixed Lane: every single lane keeps a FIXED width (61 units), so the "
+                "total playfield widens as more keys are added.\n"
+                "• Fixed Playfield: the TOTAL width is kept at ~281.8 units for 1–9K and "
+                "~563.6 for 10–18K (two stages); lanes narrow as keys increase.\n"
+                "• 4+6K mode: swaps the 10K block for the 4+6 layout (ten 100-wide lanes "
+                "overlapped with negative spacing). Applies on top of either rule.")
+        tk.Label(self.content, text=desc, justify="left", wraplength=620, padx=12).pack(anchor="w")
 
         body = tk.Frame(self.content)
         body.pack(fill="both", expand=True, padx=12, pady=8)
 
-        # --- left: variant radios + swap button (existing) ---
+        # --- left: rule radios + 4+6K switch + apply ---
         left = tk.Frame(body)
         left.pack(side="left", fill="y")
-        self.var = tk.StringVar()
-        self.buttons = []
-        for cw in model.columnwidths:
-            rb = tk.Radiobutton(left, text=cw["name"], variable=self.var, value=cw["name"],
-                                font=("Segoe UI", 11))
-            rb.pack(anchor="w", pady=3)
-            self.buttons.append(rb)
-        if model.columnwidths:
-            applied = detect_applied_columnwidth(self.app.output_root, model)
-            if not applied:
-                # ROOT was edited by Apply Layout, so its exact fingerprint
-                # matches nothing. Fall back to the preset it was BASED on,
-                # otherwise the first preset would silently impose the wrong
-                # method / label / editing base on the next launch.
-                applied = detect_columnwidth_base(self.app.output_root, model)
-            self.var.set(applied if applied else model.columnwidths[0]["name"])
+        self.var = tk.StringVar(value="playfield")
+        for val, label in (("lane", "Fixed Lane"), ("playfield", "Fixed Playfield")):
+            tk.Radiobutton(left, text=label, variable=self.var, value=val,
+                           font=("Segoe UI", 11)).pack(anchor="w", pady=3)
+        self.four_six = tk.BooleanVar(value=False)
+        tk.Checkbutton(left, text="4+6K mode (special 10K block)",
+                       variable=self.four_six, font=("Segoe UI", 10)).pack(anchor="w", pady=(8, 2))
         tk.Button(left, text="Apply Column Width", command=self.apply,
                   bg="#2e7d32", fg="white").pack(pady=10, anchor="w")
 
@@ -2470,11 +2887,10 @@ class ColumnWidthTab(ttk.Frame):
             self.base_label.configure(
                 text="Base: ROOT skin.ini — blank fields kept as-is", fg="#ffb74d")
 
-    # lane-layout preview (existing, untouched) ----------------------------- #
+    # lane-layout preview --------------------------------------------------- #
     def refresh_preview(self):
-        name = self.var.get()
-        cw = next((c for c in self.model.columnwidths if c["name"] == name), None)
-        method = cw["method"] if cw else "normal"
+        method = "normal" if self.var.get() == "lane" else "sum"
+        self.current_method = method
         im = render_columnwidth_schematic(method)
         if im:
             self._img = ImageTk.PhotoImage(im)
@@ -2489,27 +2905,11 @@ class ColumnWidthTab(ttk.Frame):
             return default
 
     def load_variant(self):
-        name = self.var.get()
-        cw = next((c for c in self.model.columnwidths if c["name"] == name), None)
-        self.current_variant = cw
-        if not cw:
-            self.current_method = "normal"
-            self.draw_preview()
-            return
-        # method is content-detected at scan time (see _detect_cw_method)
-        method = cw["method"]
-        self.current_method = method
-        vals = read_mania_values(cw["file"], PREVIEW_KEYS)
-        if vals and vals["cw"]:
-            col = sum(vals["cw"]) if method == "sum" else vals["cw"][0]
-            self.col_var.set(str(int(col)))
-        if vals and vals["score"] is not None:
-            self.score_var.set(str(vals["score"]))
-        if vals and vals["combo"] is not None:
-            self.combo_var.set(str(vals["combo"]))
-        if vals and vals["hit"] is not None:
-            self.hit_var.set(str(vals["hit"]))
-        self.col_label.configure(text=f"ColumnWidth ({'sum' if method == 'sum' else 'per-lane'})")
+        """Rule switch: only the active method changes; the four value inputs are
+        left alone so a manual edit is never silently reverted."""
+        self.current_method = "normal" if self.var.get() == "lane" else "sum"
+        self.col_label.configure(
+            text=f"ColumnWidth ({'sum' if self.current_method == 'sum' else 'per-lane'})")
         self.draw_preview()
 
     def _overlay_live_values(self):
@@ -2691,12 +3091,10 @@ class ColumnWidthTab(ttk.Frame):
                                     f"(method={self.current_method}) into ROOT. "
                                     f"The 3 ColumnWidth presets are unchanged.")
 
-    # existing swap --------------------------------------------------------- #
+    # v1.5: geometry comes from the rule, not from a ColumnWidth ini --------- #
     def apply(self):
-        cw = next((c for c in self.model.columnwidths if c["name"] == self.var.get()), None)
-        if not cw:
-            return
-        info = self.app.run_apply(apply_columnwidth, self.app.output_root, cw)
+        info = self.app.run_apply(apply_width_rule, self.app.output_root,
+                                  self.var.get(), self.four_six.get())
         if info:
             self.app.state.data.pop("last_tap", None)
             self.app.state.data.pop("last_ln", None)
@@ -2913,11 +3311,18 @@ class NotesTab(ttk.Frame):
         else:
             self.pv_ln_body.configure(image="", text="", bg="#181a20")
 
+    def _apply_notes(self, palette, tap, ln, exclude_heads=False):
+        """v1.5: rewrite the ROOT ini's NoteImage paths (no texture copying)."""
+        self.app.run_apply(rewrite_notes, self.app.output_root, palette, tap, ln,
+                           exclude_heads=exclude_heads)
+
     def apply_tap(self):
         tap = self._selected(self.tap_lb)
         if not tap:
             messagebox.showinfo("Notes", "Select a tap-note style first.")
             return
+        cur = current_notes_selection(self.app.output_root)
+        ln = cur[2] if cur else "LN- nail"
         # Case 1: a sticky ln- head is still active -> applying a tap-type scheme
         # would overwrite it. (combined schemes already include their own head,
         # so they never conflict the same way.)
@@ -2928,14 +3333,12 @@ class NotesTab(ttk.Frame):
             if choice == "cancel":
                 return
             if choice == "tap_only":
-                # copy tap files but leave the sticky head images untouched
-                self.app.run_apply(apply_scheme, self.app.output_root, tap,
-                                   exclude_heads=True)
+                self._apply_notes(tap.palette, tap.name, ln, exclude_heads=True)
                 self.app.state.set_tap(f"{tap.palette}/{tap.name}")
                 self.app.state.save()
                 return
             # "tap_ln_head" -> full overwrite, fall through
-        self.app.run_apply(apply_scheme, self.app.output_root, tap)
+        self._apply_notes(tap.palette, tap.name, ln)
         self.app.state.set_tap(f"{tap.palette}/{tap.name}")
         self.app.state.save()
 
@@ -2944,6 +3347,8 @@ class NotesTab(ttk.Frame):
         if not ln:
             messagebox.showinfo("Notes", "Select a long-note style first.")
             return
+        cur = current_notes_selection(self.app.output_root)
+        tap = cur[1] if cur else "Tap- bold"
         # Case 2: a sticky ln- head is still active (no tap-type since) and the
         # new ln- is non-sticky -> the sticky head lingers with a new body.
         last_ln = self.app.state.last_ln
@@ -2953,7 +3358,7 @@ class NotesTab(ttk.Frame):
             if choice == "cancel":
                 return
             # "ln_only" -> full apply, fall through
-        self.app.run_apply(apply_scheme, self.app.output_root, ln)
+        self._apply_notes(ln.palette, tap, ln.name)
         self.app.state.set_ln(f"{ln.palette}/{ln.name}")
         self.app.state.save()
 
@@ -3011,7 +3416,10 @@ class ScorePercentTab(ttk.Frame):
         sp = next((s for s in self.model.score_percent if s["name"] == self.var.get()), None)
         if not sp:
             return
-        im = render_image_thumb(sp["file"])
+        shot = _score_percent_preview(sp["name"])
+        im = render_image_thumb(shot, max_w=360, max_h=203) if shot else None
+        if im is None:
+            im = render_image_thumb(sp["file"])
         if im:
             self._img = ImageTk.PhotoImage(im)
             self.preview.configure(image=self._img)
