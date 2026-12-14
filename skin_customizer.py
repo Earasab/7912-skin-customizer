@@ -3710,6 +3710,8 @@ class SkinEditorTab(ttk.Frame):
                     "ColourJudgementLine", "StageHint"]),
         ("光效", ["StageLight", "LightingN", "LightingL", "LightingNWidth",
                   "LightingLWidth"]),
+        ("音符贴图", []),
+        ("按键贴图", []),
         ("小节线", ["BarlineHeight", "ColourBarline"]),
         ("位置", ["ScorePosition", "ComboPosition"]),
         ("其他", ["NoteBodyStyle", "UpsideDown", "KeysUnderNotes",
@@ -3779,6 +3781,7 @@ class SkinEditorTab(ttk.Frame):
         self.tree.column("value", width=140)
         sb = ttk.Scrollbar(right, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
+        self.tree.tag_configure("missing", foreground="#c62828")
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_select())
@@ -3847,6 +3850,35 @@ class SkinEditorTab(ttk.Frame):
             return None
         return self._ini.mania_for(self._keys())
 
+    IMAGE_FIELDS = ("NoteImage", "KeyImage", "StageHint", "StageLight",
+                    "LightingN", "LightingL", "WarningArrow",
+                    "StageLeft", "StageRight", "StageBottom")
+
+    def _value_exists(self, key, value) -> bool:
+        """贴图类字段的值指向的文件是否存在（不存在 -> 该行标红）。"""
+        if value in (None, "", "—"):
+            return True
+        base = re.sub(r"\d+", "", key)
+        if not any(base.startswith(f) for f in self.IMAGE_FIELDS):
+            return True
+        rel = str(value).strip().replace("/", os.sep)
+        path = os.path.join(self.app.output_root, rel)
+        if os.path.isfile(path):
+            return True
+        if not os.path.splitext(path)[1]:
+            for ext in (".png", "@2x.png"):
+                if os.path.isfile(path + ext):
+                    return True
+        return False
+
+    def _insert_param(self, parent, key, value):
+        exists = self._value_exists(key, value)
+        text = value if value is not None else "—"
+        tags = () if exists else ("missing",)
+        iid = self.tree.insert(parent, "end", text=key, values=(text,), tags=tags)
+        self._item_keys[iid] = key
+        return iid
+
     def fill_params(self):
         self.tree.delete(*self.tree.get_children())
         self._item_keys = {}
@@ -3857,24 +3889,25 @@ class SkinEditorTab(ttk.Frame):
         for group, fields in self.PARAM_GROUPS:
             parent = self.tree.insert("", "end", text=group, open=True, values=("",))
             for key in fields:
-                val = sec.get(key)
-                iid = self.tree.insert(parent, "end", text=key,
-                                       values=(val if val is not None else "—",))
-                self._item_keys[iid] = key
+                self._insert_param(parent, key, sec.get(key))
             if group == "轨道":
                 for i in range(self._keys()):
                     key = "Colour%d" % (i + 1)
-                    val = sec.get(key)
-                    iid = self.tree.insert(parent, "end", text=key,
-                                           values=(val if val is not None else "—",))
-                    self._item_keys[iid] = key
+                    self._insert_param(parent, key, sec.get(key))
             if group == "光效":
                 for i in range(self._keys()):
                     key = "ColourLight%d" % (i + 1)
-                    val = sec.get(key)
-                    iid = self.tree.insert(parent, "end", text=key,
-                                           values=(val if val is not None else "—",))
-                    self._item_keys[iid] = key
+                    self._insert_param(parent, key, sec.get(key))
+            if group == "音符贴图":
+                for i in range(self._keys()):
+                    for suffix in ("", "H", "L", "T"):
+                        key = "NoteImage%d%s" % (i, suffix)
+                        self._insert_param(parent, key, sec.get(key))
+            if group == "按键贴图":
+                for i in range(self._keys()):
+                    for suffix in ("", "D"):
+                        key = "KeyImage%d%s" % (i, suffix)
+                        self._insert_param(parent, key, sec.get(key))
 
     # -- 参数编辑 ----------------------------------------------------------
     def _edit_dialog(self):
