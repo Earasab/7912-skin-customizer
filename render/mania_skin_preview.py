@@ -1046,15 +1046,25 @@ class SkinPreview:
                             (cols[half][0], cols[-1][1])]
         else:
             stage_ranges = [(stage_left, stage_right)]
+        # 判定线贴图按原尺寸**水平平铺**（不随舞台宽度拉伸），
+        # 这样 1K 和 18K 的判定线粗细一致（官方 mania-stage-hint 是 RepeatX 平铺）
+        hint_photo = None
+        hint_tw = 0
+        if hint_path:
+            h_img = self._open_img_or_none(hint_path)
+            if h_img is not None and h_img.size[0] > 0 and h_img.size[1] > 0:
+                hint_tw = max(1, int(h_img.size[0] * scale))
+                hint_th = max(1, int(h_img.size[1] * scale))
+                hint_photo = self._photo(h_img, hint_tw, hint_th)
         for sl, sr in stage_ranges:
-            sw = sr - sl
-            photo = None
-            if hint_path:
-                photo, _ = self._load_photo_fit_width(hint_path, sw * scale)
-            if photo:
-                self.canvas.create_image(X((sl + sr) / 2), Y(hit_y),
-                                         image=photo, anchor="center",
-                                         tags=("pick:mania-stage-hint",))
+            x = X(sl)
+            x_end = X(sr)
+            if hint_photo is not None:
+                while x < x_end - 0.5:
+                    self.canvas.create_image(x, Y(hit_y), image=hint_photo,
+                                             anchor="w",
+                                             tags=("pick:mania-stage-hint",))
+                    x += hint_tw
             else:
                 self.canvas.create_line(X(sl), Y(hit_y), X(sr), Y(hit_y),
                                         fill=judge_line_color, width=2)

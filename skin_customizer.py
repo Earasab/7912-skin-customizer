@@ -2012,6 +2012,10 @@ class App(tk.Tk):
             if w:
                 w.destroy()
 
+        if not hasattr(self, "aspect_var"):
+            # 画面比例是全局设置：Score Percent 页签编辑，.ini editor 预览共用
+            self.aspect_var = tk.StringVar(value="16:9")
+
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
 
@@ -3401,6 +3405,16 @@ class ScorePercentTab(ttk.Frame):
         self.model = model
         self.app = app
         tk.Label(self, text="Score Percent", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+
+        # 画面比例（全局设置）：影响 score-percent 长条在屏幕上的定位与预览
+        asp_row = tk.Frame(self)
+        asp_row.pack(anchor="w", padx=12, pady=(4, 0))
+        tk.Label(asp_row, text="Aspect:").pack(side="left")
+        ttk.Combobox(asp_row, textvariable=self.app.aspect_var, width=9, state="normal",
+                     values=["16:9", "16:10", "4:3", "5:4", "5:3", "25:16"]).pack(
+            side="left", padx=(4, 0))
+        tk.Label(asp_row, text="（可输入 1600x1024；.ini editor 的预览共用此比例）",
+                 fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(6, 0))
         # Dynamic description: prefix = label (matches the radio buttons),
         # suffix = static text kept as-is. Same pattern as Selection Mod.
         sp_desc = {
@@ -3741,10 +3755,8 @@ class SkinEditorTab(ttk.Frame):
         self.keys_var = tk.StringVar(value="4")
         ttk.Combobox(top, textvariable=self.keys_var, width=4, state="readonly",
                      values=[str(i) for i in range(1, 19)]).pack(side="left")
-        tk.Label(top, text="  Aspect:").pack(side="left")
-        self.aspect_var = tk.StringVar(value="16:9")
-        ttk.Combobox(top, textvariable=self.aspect_var, width=9, state="normal",
-                     values=["16:9", "16:10", "4:3", "5:4", "5:3", "25:16"]).pack(side="left")
+        # Aspect 是全局画面比例（在 Score Percent 页签编辑），这里共用同一个变量
+        self.aspect_var = app.aspect_var
         self.mode_var = tk.StringVar(value="stable")
         tk.Label(top, text="  Client:").pack(side="left")
         ttk.Combobox(top, textvariable=self.mode_var, width=7, state="readonly",
