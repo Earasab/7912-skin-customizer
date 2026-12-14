@@ -3906,6 +3906,9 @@ class SkinEditorTab(ttk.Frame):
         self.app = app
         self.preview = None
         self._ini = None
+        # 参数编辑暂存（key -> 输入值）：改完未 Apply 时先反映到预览，Apply 才写 ini
+        self._pending = {}
+        self._suppress_edit = False
 
         top = tk.Frame(self)
         top.pack(fill="x", padx=10, pady=(8, 4))
@@ -3966,6 +3969,7 @@ class SkinEditorTab(ttk.Frame):
         row = tk.Frame(edit)
         row.pack(fill="x", pady=(2, 0))
         self.edit_var = tk.StringVar()
+        self.edit_var.trace_add("write", self._on_edit_text)
         self.edit_entry = tk.Entry(row, textvariable=self.edit_var)
         self.edit_entry.pack(side="left", fill="x", expand=True)
         self.edit_entry.bind("<Return>", lambda e: self.apply_edit())
@@ -4042,6 +4046,7 @@ class SkinEditorTab(ttk.Frame):
 
     def _on_keys_changed(self):
         """切换 K 数：重绘预览并刷新参数表（清掉上一 K 的选中/编辑态）。"""
+        self._pending.clear()
         self._edit_key = None
         self.edit_var.set("")
         self.edit_label.configure(text=t("Edit the selected parameter above"), fg="#666")
@@ -4050,6 +4055,7 @@ class SkinEditorTab(ttk.Frame):
 
     def _on_layout_changed(self):
         """切换 Layout / 4+6K：预览和参数表一起按新规则刷新。"""
+        self._pending.clear()
         self._edit_key = None
         self.edit_var.set("")
         self.edit_label.configure(text=t("Edit the selected parameter above"), fg="#666")
@@ -4057,6 +4063,7 @@ class SkinEditorTab(ttk.Frame):
         self.fill_params()
 
     def reload_ini(self):
+        self._pending.clear()
         p = self.ini_path()
         self._ini = SkinIni.load(p) if os.path.isfile(p) else None
         self._sync_layout_from_ini()
@@ -4173,8 +4180,17 @@ class SkinEditorTab(ttk.Frame):
         self.preview.aspect = self._aspect()
         self.preview.aspect_label = self.aspect_var.get()
         self.preview.client = self.mode_var.get()
-        self.preview.draw(self._keys(),
-                          overrides=self._layout_overrides(self._keys()))
+        self.preview.draw(self._keys(), overrides=self._overrides())
+
+    def _overrides(self):
+        """预览覆盖值：布局规则（下拉 != ini 时）+ 参数编辑暂存。"""
+        ov = {}
+        lo = self._layout_overrides(self._keys())
+        if lo:
+            ov.update(lo)
+        if self._pending:
+            ov.update(self._pending)
+        return ov or None
 
     def render_only(self):
         if self._ini is not None:
@@ -4182,8 +4198,7 @@ class SkinEditorTab(ttk.Frame):
             self.preview.aspect = self._aspect()
             self.preview.aspect_label = self.aspect_var.get()
             self.preview.client = self.mode_var.get()
-            self.preview.draw(self._keys(),
-                              overrides=self._layout_overrides(self._keys()))
+            self.preview.draw(self._keys(), overrides=self._overrides())
 
     def _on_canvas_configure(self, event):
         """窗口/分隔条拖动时防抖重绘：拖动过程只做最后一次重绘，避免卡顿。"""
@@ -4251,6 +4266,8 @@ class SkinEditorTab(ttk.Frame):
         ov = self._layout_overrides(self._keys()) or {}
 
         def _val(k):
+            if k in self._pending:
+                return self._pending[k]
             if k in ov:
                 return "" if ov[k] is None else ov[k]
             return sec.get(k)
@@ -4309,7 +4326,13 @@ class SkinEditorTab(ttk.Frame):
         sec = self._section()
         val = sec.get(key) if sec is not None else None
         self.edit_label.configure(text=key, fg="#1a1a1a")
-        self.edit_var.set(val if val is not None else "")
+        if key in self._pending:
+            val = self._pending[key]
+        self._suppress_edit = True
+        try:
+            self.edit_var.set(val if val is not None else "")
+        finally:
+            self._suppress_edit = False
         self.edit_entry.focus_set()
         self._show_help(key)
 
@@ -4348,6 +4371,20 @@ class SkinEditorTab(ttk.Frame):
             return self._catalog.default_for(key)
         except Exception:
             return None
+
+    def _on_edit_text(self, *a):
+        """编辑框内容变化：暂存到 pending 并立即反映到预览（不写 ini）。"""
+        if self._suppress_edit or not self._edit_key:
+            return
+        self._pending[self._edit_key] = self.edit_var.get().strip()
+        self._set_tree_value(self._edit_key, self._pending[self._edit_key])
+        self.render_only()
+
+    def _set_tree_value(self, key, value):
+        for iid, k in self._item_keys.items():
+            if k == key:
+                self.tree.set(iid, "value", value or "—")
+                break
 
     def apply_edit(self):
         key = self._edit_key
