@@ -2077,6 +2077,7 @@ class App(tk.Tk):
 
     def _build_global_bar(self):
         bar = tk.Frame(self)
+        self._global_bar = bar        # 让 _build() 重建时能销毁旧栏，避免叠加/丢按钮
         bar.pack(side="bottom", fill="x")
         tk.Button(bar, text=t("Restore last backup"), command=self.restore_last).pack(side="right", padx=8, pady=4)
         tk.Button(bar, text=t("Settings…"), command=self.open_settings).pack(side="right", padx=8, pady=4)
