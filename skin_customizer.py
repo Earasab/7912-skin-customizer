@@ -2018,7 +2018,7 @@ class App(tk.Tk):
         self.notebook.add(self.tab_sm, text="Selection Mod")
         if _HAS_SKIN_EDITOR:
             self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
-            self.notebook.add(self.tab_skin, text="高级编辑")
+            self.notebook.add(self.tab_skin, text="Skin Editor")
 
         self.status = tk.StringVar(value="Ready.")
         self._status_bar = tk.Label(self, textvariable=self.status, anchor="w",
@@ -3726,7 +3726,7 @@ class SkinEditorTab(ttk.Frame):
 
         top = tk.Frame(self)
         top.pack(fill="x", padx=10, pady=(8, 4))
-        tk.Label(top, text="高级编辑", font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(top, text="SKIN EDITOR", font=("Segoe UI", 10, "bold")).pack(side="left")
         tk.Label(top, text="  Keys:").pack(side="left")
         self.keys_var = tk.StringVar(value="4")
         ttk.Combobox(top, textvariable=self.keys_var, width=4, state="readonly",
@@ -3826,7 +3826,7 @@ class SkinEditorTab(ttk.Frame):
         self.keys_var.trace_add("write", lambda *a: self.render())
         self.aspect_var.trace_add("write", lambda *a: self.render())
         self.mode_var.trace_add("write", lambda *a: self.render())
-        self.canvas.bind("<Configure>", lambda e: self.render_only())
+        self.canvas.bind("<Configure>", self._on_canvas_configure)
         self.bind("<Map>", lambda e: self.after(50, self._place_sashes))
         self.after(300, self._place_sashes)
         self.after(250, self.reload_ini)
@@ -3897,6 +3897,25 @@ class SkinEditorTab(ttk.Frame):
             self.preview.aspect_label = self.aspect_var.get()
             self.preview.client = self.mode_var.get()
             self.preview.draw(self._keys())
+
+    def _on_canvas_configure(self, event):
+        """窗口/分隔条拖动时防抖重绘：拖动过程只做最后一次重绘，避免卡顿。"""
+        if getattr(self, "_resize_timer", None):
+            try:
+                self.after_cancel(self._resize_timer)
+            except tk.TclError:
+                pass
+        self._resize_timer = self.after(120, self._resize_redraw)
+
+    def _resize_redraw(self):
+        self._resize_timer = None
+        # 尺寸变了以后旧的 PhotoImage 缓存全部失效，清掉防止越拖越大
+        try:
+            self.preview._photo_cache.clear()
+            self.preview._hold_body_cache.clear()
+        except AttributeError:
+            pass
+        self.render_only()
 
     # -- 参数表 ------------------------------------------------------------
     def _section(self):
@@ -4125,6 +4144,7 @@ def _show_relocated_notice(app, relocated):
 
 if __name__ == "__main__":
     main()
+
 
 
 

@@ -208,10 +208,11 @@ class SkinPreview:
                                          tags=("pick:play-skip",))
 
     def draw(self, keys=None):
-        """渲染当前键数。"""
+        """渲染当前键数。每次重绘都先清空画布，避免旧图层叠加。"""
         k = keys if keys is not None else self._keys
         self._keys = k
         vals = self._collect_values(k)
+        self.canvas.delete("all")
         self.draw_values(vals)
 
     # 以下为从 OsuSkinMaker 移植的方法
@@ -1190,29 +1191,41 @@ class SkinPreview:
                           sx + screen_w - hud_right, sy + 10 / 1.6 * scale,
                           "right", score_h, score_overlap, tag="score-0")
 
-        # score-percent 长条：HUD 右侧的百分比底图，会占据横向空间。
-        # 真实布局是从右往左排：[acc 数字][score-percent 长条]，整体右对齐。
-        # 所以长条越宽，acc 数字被挤得越靠左（宽屏长条 + 窄分辨率时会到左上角）。
-        # 注意：这里必须取 score-percent.png（1320×50 的透明长条），不能走"@2x 优先"，
-        # 同目录的 score-percent@2x.png 是 96×100 的小图标、不是长条。
+        # score-percent：
+        #   - default（48×50 白色 % 图标）：放在 acc 数字右侧，整体右对齐；
+        #   - middle（1320×50 透明长条）：长条水平居中于屏幕，ACC 数字也居中
+        #     （官方做法：长条把百分比数字顶到画面中间区域）。
+        # 判断依据是原版 score-percent.png 的宽度（>500 视为 middle）。
         sp_path = self._img_path_exact("score-percent")
         sp_img = self._open_img_or_none(sp_path) if sp_path else None
         sp_w = 0.0
+        sp_photo = None
         if sp_img is not None and sp_img.size[0] > 0:
             sp_w = sp_img.size[0] / 1.6 * scale
             sp_h = max(1, int(sp_img.size[1] / 1.6 * scale))
             sp_photo = self._photo(sp_img, max(1, int(sp_w)), sp_h)
-            if sp_photo is not None:
-                self.canvas.create_image(sx + screen_w - hud_right,
-                                         sy + 45 / 1.6 * scale,
-                                         image=sp_photo, anchor="ne",
-                                         tags=("pick:score-percent",))
+        is_middle = sp_img is not None and sp_img.size[0] > 500
 
         acc_h = score_h * 0.6
-        acc_x = sx + screen_w - hud_right - sp_w - 4 / 1.6 * scale
-        self._draw_number(self.acc_text, score_prefix,
-                          acc_x, sy + 45 / 1.6 * scale,
-                          "right", acc_h, score_overlap, tag="score-0")
+        acc_y = sy + 45 / 1.6 * scale
+        if is_middle:
+            # 长条与 ACC 都水平居中于屏幕中心
+            center_x = sx + screen_w / 2
+            if sp_photo is not None:
+                self.canvas.create_image(center_x, acc_y, image=sp_photo,
+                                         anchor="n",
+                                         tags=("pick:score-percent",))
+            self._draw_number(self.acc_text, score_prefix, center_x,
+                              acc_y, "center", acc_h, score_overlap, tag="score-0")
+        else:
+            # default：% 图标右对齐，ACC 数字在图标左侧
+            if sp_photo is not None:
+                self.canvas.create_image(sx + screen_w - hud_right, acc_y,
+                                         image=sp_photo, anchor="ne",
+                                         tags=("pick:score-percent",))
+            acc_x = sx + screen_w - hud_right - sp_w - 4 / 1.6 * scale
+            self._draw_number(self.acc_text, score_prefix, acc_x, acc_y,
+                              "right", acc_h, score_overlap, tag="score-0")
 
         # 连击计数（场地水平居中，ComboPosition 为数字中心 Y）
         # 官方规则：游戏内 mania 连击数字会被缩小（skin.ini v2.4 "Downscale combo
