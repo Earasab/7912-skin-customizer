@@ -152,6 +152,25 @@ _ZH = {
     "Applied: %s": "已应用：%s",
     "Restored default note path.": "已还原为默认 note 路径。",
     "Nothing to restore.": "没有可还原的内容。",
+    # ---- Tweaks tab ----
+    "Tweaks": "贴图调整",
+    "Texture tweaks": "贴图调整",
+    "Combo numbers and mania hit textures: tint, opacity and size. "
+    "Apply overwrites the skin root files (originals are kept in Custom/orig).":
+        "Combo 数字与 mania hit 贴图：颜色（染色）、透明度、尺寸。"
+        "应用会覆盖皮肤根目录文件（原图保存在 Custom/orig）。",
+    "Combo numbers (one group)": "Combo 数字（一组）",
+    "@2x follows scale": "@2x 跟随缩放",
+    "@2x scale:": "@2x 缩放：",
+    "Scale:": "缩放：",
+    "Apply Combo": "应用 Combo",
+    "Restore Combo": "还原 Combo",
+    "Mania hit textures (per image)": "Mania hit 贴图（逐个）",
+    "Hit image:": "Hit 贴图：",
+    "Apply Hit": "应用 Hit",
+    "Restore Hit": "还原 Hit",
+    "Applied: %d file(s)": "已应用：%d 个文件",
+    "Restored %d file(s)": "已还原 %d 个文件",
     # ---- parameter groups ----
     "Tracks": "轨道",
     "Judgement line": "判定线",

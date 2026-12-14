@@ -253,6 +253,113 @@ def restore_orig(root, group, backup_fn=None):
 
 
 # --------------------------------------------------------------------------- #
+# Combo / Hit：覆盖根目录（源 = Custom/orig 出厂快照，保证幂等）
+# --------------------------------------------------------------------------- #
+COMBO_FILES = ["combo-%d.png" % i for i in range(10)]
+HIT_FILES = {
+    "300": "mania-hit300.png",
+    "200": "mania-hit200.png",
+    "100": "mania-hit100.png",
+    "50": "mania-hit50.png",
+    "0": "mania-hit0.png",
+    "300g": "mania-hit300g-0.png",
+}
+
+
+def _file_list(root, group):
+    """根目录里属于该组的当前文件（含 @2x 派生）。"""
+    if group == "combo":
+        out = []
+        for base in ("combo-%d" % i for i in range(10)):
+            for suf in ("", "@2x"):
+                fn = base + suf + ".png"
+                if os.path.isfile(os.path.join(root, fn)):
+                    out.append(fn)
+        return out
+    return list(HIT_FILES.values())
+
+
+def ensure_group_orig(root, group):
+    """首次覆盖前把根目录当前图存 Custom/orig/<group>/（只存一次）。"""
+    files = _file_list(root, group)
+    return ensure_orig(root, [(fn, group) for fn in files])
+
+
+def _orig_dir(root, group):
+    return os.path.join(root, *ORIG_DIR.split("/"), group)
+
+
+def _load_orig(root, group, fn):
+    p = os.path.join(_orig_dir(root, group), fn)
+    if not os.path.isfile(p):
+        p = os.path.join(root, fn)
+    return Image.open(p)
+
+
+def _rgb_from_params(params):
+    """params['color'] 为 '#rrggbb'；纯白/缺省 = 不改色（乘白 = 原色）。"""
+    color = (params or {}).get("color") or "#ffffff"
+    rgb = hex_to_rgb(color)
+    return rgb if rgb != (255, 255, 255) else None
+
+
+def apply_combo(root, params):
+    """按参数（从 Custom/orig 源重新生成，幂等）覆盖根目录 combo 图。返回写文件数。"""
+    ensure_group_orig(root, "combo")
+    rgb = _rgb_from_params(params)
+    alpha = float((params or {}).get("alpha", 1.0))
+    scale = float((params or {}).get("scale", 100.0))
+    lock2x = bool((params or {}).get("lock_2x", True))
+    scale2x = float((params or {}).get("scale_2x", scale))
+    n = 0
+    for fn in _file_list(root, "combo"):
+        im = _load_orig(root, "combo", fn).convert("RGBA")
+        sc = scale if (lock2x or "@2x" not in fn) else scale2x
+        out = apply_transform(im, rgb=rgb, alpha=alpha, scale=sc)
+        out.save(os.path.join(root, fn))
+        n += 1
+    return n
+
+
+def apply_hit(root, key, params):
+    """按参数（从 Custom/orig 源）覆盖某个 hit 图。key ∈ HIT_FILES。返回写文件数。"""
+    fn = HIT_FILES.get(key)
+    if not fn:
+        return 0
+    ensure_group_orig(root, "hit")
+    rgb = _rgb_from_params(params)
+    alpha = float((params or {}).get("alpha", 1.0))
+    scale = float((params or {}).get("scale", 100.0))
+    im = _load_orig(root, "hit", fn).convert("RGBA")
+    out = apply_transform(im, rgb=rgb, alpha=alpha, scale=scale)
+    out.save(os.path.join(root, fn))
+    return 1
+
+
+def restore_group(root, group):
+    """从 Custom/orig/<group>/ 拷回根目录。返回恢复的文件数。"""
+    return len(restore_orig(root, group))
+
+
+def preview_image(root, group, fn=None, params=None):
+    """生成某张图的调整后预览（不写盘）。fn 缺省取该组第一张。"""
+    if fn is None:
+        files = _file_list(root, group)
+        if not files:
+            return None
+        fn = files[0]
+    if group == "combo":
+        scale = float((params or {}).get("scale", 100.0))
+        if "@2x" in fn and not (params or {}).get("lock_2x", True):
+            scale = float((params or {}).get("scale_2x", scale))
+    else:
+        scale = float((params or {}).get("scale", 100.0))
+    im = _load_orig(root, group, fn).convert("RGBA")
+    return apply_transform(im, rgb=_rgb_from_params(params),
+                           alpha=float((params or {}).get("alpha", 1.0)), scale=scale)
+
+
+# --------------------------------------------------------------------------- #
 # Note 自定义配色方案（派生图 + ini 路径改写）
 # --------------------------------------------------------------------------- #
 def _slug(s):

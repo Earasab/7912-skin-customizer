@@ -2197,6 +2197,8 @@ class App(tk.Tk):
         if _HAS_SKIN_EDITOR:
             self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
             self.notebook.add(self.tab_skin, text=t(".ini editor"))
+        self.tab_tweaks = TweaksTab(self.notebook, self.model, self)
+        self.notebook.add(self.tab_tweaks, text=t("Tweaks"))
 
     def _build_global_bar(self):
         bar = tk.Frame(self)
@@ -4135,6 +4137,395 @@ def selftest(model, root, presets_dir=None):
 # --------------------------------------------------------------------------- #
 # Skin Editor tab (experimental): live preview + parameter panel
 # --------------------------------------------------------------------------- #
+# ---- Tweaks tab: combo / mania hit texture adjustments --------------------- #
+class TweaksTab(ttk.Frame):
+    """Combo 数字（一组）与 mania hit 贴图（逐个）：颜色（乘色）/ 透明度 / 缩放。
+
+    Combo 的 @2x 可连锁跟随缩放（默认），取消后可单独调 @2x 缩放。
+    应用会覆盖根目录文件（源 = Custom/orig 出厂快照，保证幂等）；可还原为默认。
+    """
+
+    MODES = (("rgb", "RGB"), ("hsl", "HSL"), ("oklch", "OKLCH"))
+
+    def __init__(self, parent, model, app):
+        super().__init__(parent)
+        self.model = model
+        self.app = app
+        self._busy = True
+        self._imgs = {}
+        self._tp = self._load_params()
+
+        tk.Label(self, text=t("Texture tweaks"), font=("Segoe UI", 14, "bold")).pack(
+            anchor="w", padx=12, pady=(10, 2))
+        tk.Label(self, text=t("Combo numbers and mania hit textures: tint, opacity and size. "
+                              "Apply overwrites the skin root files (originals are kept in Custom/orig)."),
+                 justify="left", wraplength=900, fg="#555").pack(anchor="w", padx=12)
+
+        body = tk.Frame(self)
+        body.pack(fill="both", expand=True, padx=12, pady=8)
+
+        # ---------------- Combo ----------------
+        lf_c = tk.LabelFrame(body, text=t("Combo numbers (one group)"))
+        lf_c.pack(fill="x", pady=(0, 10))
+        self._c_mode = tk.StringVar(value="rgb")
+        self._c_rgb = [255, 255, 255]
+        self._c_alpha = tk.DoubleVar(value=100.0)
+        self._c_scale = tk.DoubleVar(value=100.0)
+        self._c_lock = tk.BooleanVar(value=True)
+        self._c_scale2x = tk.StringVar(value="100")
+        self._build_color_inputs(lf_c, "combo", self._c_rgb, self._c_mode)
+
+        row = tk.Frame(lf_c)
+        row.pack(fill="x", padx=6, pady=(4, 0))
+        tk.Label(row, text=t("Opacity:")).pack(side="left")
+        tk.Scale(row, from_=0, to=100, orient="horizontal", variable=self._c_alpha,
+                 length=130, command=lambda *a: self._refresh("combo")).pack(side="left")
+        tk.Label(row, text=t("Scale:")).pack(side="left")
+        tk.Scale(row, from_=10, to=300, orient="horizontal", variable=self._c_scale,
+                 length=150, command=lambda *a: self._refresh("combo")).pack(side="left")
+        tk.Checkbutton(row, text=t("@2x follows scale"), variable=self._c_lock,
+                       command=lambda: self._refresh("combo")).pack(side="left", padx=(10, 0))
+        tk.Label(row, text=t("@2x scale:")).pack(side="left")
+        tk.Entry(row, textvariable=self._c_scale2x, width=5).pack(side="left", padx=(2, 0))
+        self._c_scale2x.trace_add("write", lambda *a: self._refresh("combo"))
+
+        prev = tk.Frame(lf_c)
+        prev.pack(fill="x", padx=6, pady=(4, 0))
+        self._c_prev = tk.Label(prev, bg="#181a20")
+        self._c_prev.pack(side="left")
+        btns = tk.Frame(prev)
+        btns.pack(side="left", padx=(10, 0))
+        tk.Button(btns, text=t("Apply Combo"), command=self.apply_combo,
+                  bg="#2e7d32", fg="white").pack(anchor="w")
+        tk.Button(btns, text=t("Restore Combo"), command=self.restore_combo).pack(anchor="w", pady=(4, 0))
+        self._c_status = tk.Label(btns, text="", fg="#666", font=("Segoe UI", 8))
+        self._c_status.pack(anchor="w")
+
+        # ---------------- Hit ----------------
+        lf_h = tk.LabelFrame(body, text=t("Mania hit textures (per image)"))
+        lf_h.pack(fill="x")
+        top = tk.Frame(lf_h)
+        top.pack(fill="x", padx=6, pady=(4, 0))
+        tk.Label(top, text=t("Hit image:")).pack(side="left")
+        self._h_key = tk.StringVar(value="300")
+        self._h_keys = list(_tw.HIT_FILES.keys())
+        ttk.Combobox(top, textvariable=self._h_key, values=self._h_keys, width=6,
+                     state="readonly").pack(side="left", padx=(4, 0))
+        self._h_key.trace_add("write", lambda *a: self._on_hit_key())
+        self._h_mode = tk.StringVar(value="rgb")
+        self._h_rgb = [255, 255, 255]
+        self._h_alpha = tk.DoubleVar(value=100.0)
+        self._h_scale = tk.DoubleVar(value=100.0)
+        self._build_color_inputs(lf_h, "hit", self._h_rgb, self._h_mode)
+
+        row = tk.Frame(lf_h)
+        row.pack(fill="x", padx=6, pady=(4, 0))
+        tk.Label(row, text=t("Opacity:")).pack(side="left")
+        tk.Scale(row, from_=0, to=100, orient="horizontal", variable=self._h_alpha,
+                 length=130, command=lambda *a: self._refresh("hit")).pack(side="left")
+        tk.Label(row, text=t("Scale:")).pack(side="left")
+        tk.Scale(row, from_=10, to=300, orient="horizontal", variable=self._h_scale,
+                 length=150, command=lambda *a: self._refresh("hit")).pack(side="left")
+
+        prev = tk.Frame(lf_h)
+        prev.pack(fill="x", padx=6, pady=(4, 0))
+        self._h_prev = tk.Label(prev, bg="#181a20")
+        self._h_prev.pack(side="left")
+        btns = tk.Frame(prev)
+        btns.pack(side="left", padx=(10, 0))
+        tk.Button(btns, text=t("Apply Hit"), command=self.apply_hit,
+                  bg="#2e7d32", fg="white").pack(anchor="w")
+        tk.Button(btns, text=t("Restore Hit"), command=self.restore_hit).pack(anchor="w", pady=(4, 0))
+        self._h_status = tk.Label(btns, text="", fg="#666", font=("Segoe UI", 8))
+        self._h_status.pack(anchor="w")
+
+        self._busy = False
+        self._load_controls()
+        self._on_hit_key()
+        self._refresh("combo")
+        self._refresh("hit")
+
+    # -- 参数 -------------------------------------------------------------- #
+    def _load_params(self):
+        d = _tw.load_tweaks(self.app.output_root)
+        return {"combo": dict({"color": "#ffffff", "alpha": 1.0, "scale": 100.0,
+                               "lock_2x": True, "scale_2x": 100.0}, **(d.get("combo") or {})),
+                "hit": {k: dict({"color": "#ffffff", "alpha": 1.0, "scale": 100.0},
+                                **((d.get("hit") or {}).get(k) or {})) for k in _tw.HIT_FILES}}
+
+    def _save_params(self):
+        d = _tw.load_tweaks(self.app.output_root)
+        d["combo"] = self._tp["combo"]
+        d["hit"] = self._tp["hit"]
+        _tw.save_tweaks(self.app.output_root, d)
+
+    def _load_controls(self):
+        c = self._tp["combo"]
+        self._c_rgb = list(_tw.hex_to_rgb(c.get("color", "#ffffff")))
+        self._c_alpha.set(float(c.get("alpha", 1.0)) * 100.0)
+        self._c_scale.set(float(c.get("scale", 100.0)))
+        self._c_lock.set(bool(c.get("lock_2x", True)))
+        self._c_scale2x.set(str(c.get("scale_2x", 100.0)))
+        self._sync_inputs("combo")
+        self._load_hit_controls()
+
+    def _load_hit_controls(self):
+        h = self._tp["hit"].get(self._h_key.get()) or {}
+        self._h_rgb = list(_tw.hex_to_rgb(h.get("color", "#ffffff")))
+        self._h_alpha.set(float(h.get("alpha", 1.0)) * 100.0)
+        self._h_scale.set(float(h.get("scale", 100.0)))
+        self._sync_inputs("hit")
+
+    def _on_hit_key(self):
+        if self._busy:
+            return
+        self._load_hit_controls()
+        self._refresh("hit")
+
+    # -- 颜色输入（RGB / HSL / OKLCH） ------------------------------------- #
+    def _build_color_inputs(self, parent, prefix, rgb, mode):
+        self._ctrls = getattr(self, "_ctrls", {})
+        ctl = {"frames": {}, "vars": {}}
+        self._ctrls[prefix] = ctl
+
+        top = tk.Frame(parent)
+        top.pack(fill="x", padx=6, pady=(4, 0))
+        tk.Label(top, text=t("Color mode:")).pack(side="left")
+        for m, lab in self.MODES:
+            tk.Radiobutton(top, text=lab, value=m, variable=mode,
+                           command=lambda p=prefix: self._on_mode(p)).pack(side="left", padx=(6, 0))
+
+        # RGB
+        fr = tk.Frame(parent)
+        ctl["frames"]["rgb"] = fr
+        v = ctl["vars"]
+        v["hex"] = tk.StringVar(value="#ffffff")
+        v["r"] = tk.StringVar(value="255")
+        v["g"] = tk.StringVar(value="255")
+        v["b"] = tk.StringVar(value="255")
+        tk.Label(fr, text="Hex:").pack(side="left")
+        tk.Entry(fr, textvariable=v["hex"], width=9).pack(side="left", padx=(2, 6))
+        for lab, key in (("R", "r"), ("G", "g"), ("B", "b")):
+            tk.Label(fr, text=lab).pack(side="left")
+            tk.Entry(fr, textvariable=v[key], width=4).pack(side="left", padx=(2, 4))
+        tk.Button(fr, text=t("Pick…"), command=lambda p=prefix: self._pick(p)).pack(side="left", padx=(4, 0))
+        for key in ("hex", "r", "g", "b"):
+            v[key].trace_add("write", lambda *a, p=prefix: self._on_input(p))
+
+        # HSL
+        fr = tk.Frame(parent)
+        ctl["frames"]["hsl"] = fr
+        for lab, key, default in (("H°", "h", "0"), ("S%", "s", "0"), ("L%", "l", "100")):
+            v[key] = tk.StringVar(value=default)
+            tk.Label(fr, text=lab).pack(side="left")
+            tk.Entry(fr, textvariable=v[key], width=5).pack(side="left", padx=(2, 6))
+            v[key].trace_add("write", lambda *a, p=prefix: self._on_input(p))
+
+        # OKLCH
+        fr = tk.Frame(parent)
+        ctl["frames"]["oklch"] = fr
+        for lab, key, default in (("L", "ok_l", "1.0"), ("C", "ok_c", "0.0"), ("H°", "ok_h", "0")):
+            v[key] = tk.StringVar(value=default)
+            tk.Label(fr, text=lab).pack(side="left")
+            tk.Entry(fr, textvariable=v[key], width=5).pack(side="left", padx=(2, 6))
+            v[key].trace_add("write", lambda *a, p=prefix: self._on_input(p))
+
+        ctl["frames"]["rgb"].pack(fill="x", padx=6, pady=(4, 0))
+
+    def _rgb(self, prefix):
+        return self._c_rgb if prefix == "combo" else self._h_rgb
+
+    def _mode(self, prefix):
+        return self._c_mode if prefix == "combo" else self._h_mode
+
+    def _sync_inputs(self, prefix):
+        rgb = self._rgb(prefix)
+        mode = self._mode(prefix).get()
+        ctl = self._ctrls[prefix]
+        prev = self._busy
+        self._busy = True
+        try:
+            v = ctl["vars"]
+            if mode == "rgb":
+                v["hex"].set(_tw.rgb_to_hex(rgb))
+                v["r"].set(str(rgb[0])); v["g"].set(str(rgb[1])); v["b"].set(str(rgb[2]))
+            elif mode == "hsl":
+                h, s, l = _tw.rgb_to_hsl(rgb)
+                v["h"].set("%.0f" % h); v["s"].set("%.0f" % s); v["l"].set("%.0f" % l)
+            else:
+                L, C, H = _tw.rgb_to_oklch(rgb)
+                v["ok_l"].set("%.2f" % L); v["ok_c"].set("%.3f" % C); v["ok_h"].set("%.0f" % H)
+        finally:
+            self._busy = prev
+
+    def _on_mode(self, prefix):
+        mode = self._mode(prefix).get()
+        ctl = self._ctrls[prefix]
+        for f in ctl["frames"].values():
+            f.pack_forget()
+        ctl["frames"].get(mode, ctl["frames"]["rgb"]).pack(fill="x", padx=6, pady=(4, 0))
+        self._sync_inputs(prefix)
+        self._refresh(prefix)
+
+    def _on_input(self, prefix):
+        if self._busy:
+            return
+        mode = self._mode(prefix).get()
+        v = self._ctrls[prefix]["vars"]
+        rgb = self._rgb(prefix)
+        try:
+            if mode == "rgb":
+                vals = [max(0, min(255, int(float(v[k].get() or 0)))) for k in ("r", "g", "b")]
+                rgb[:] = vals
+                self._busy = True
+                try:
+                    v["hex"].set(_tw.rgb_to_hex(rgb))
+                finally:
+                    self._busy = False
+            elif mode == "hsl":
+                rgb[:] = list(_tw.hsl_to_rgb(float(v["h"].get() or 0),
+                                             float(v["s"].get() or 0),
+                                             float(v["l"].get() or 0)))
+            else:
+                rgb[:] = list(_tw.oklch_to_rgb(float(v["ok_l"].get() or 0),
+                                                float(v["ok_c"].get() or 0),
+                                                float(v["ok_h"].get() or 0)))
+        except ValueError:
+            return
+        self._refresh(prefix)
+
+    def _pick(self, prefix):
+        try:
+            from tkinter import colorchooser
+            rgb, _h = colorchooser.askcolor(color=_tw.rgb_to_hex(self._rgb(prefix)), parent=self)
+        except Exception:
+            rgb = None
+        if rgb:
+            self._rgb(prefix)[:] = [int(round(c)) for c in rgb]
+            self._sync_inputs(prefix)
+            self._refresh(prefix)
+
+    # -- 预览 -------------------------------------------------------------- #
+    def _params(self, prefix):
+        rgb = self._rgb(prefix)
+        if prefix == "combo":
+            try:
+                s2 = float(self._c_scale2x.get() or 100)
+            except ValueError:
+                s2 = 100.0
+            return {"color": _tw.rgb_to_hex(rgb), "alpha": float(self._c_alpha.get()) / 100.0,
+                    "scale": float(self._c_scale.get()), "lock_2x": bool(self._c_lock.get()),
+                    "scale_2x": s2}
+        return {"color": _tw.rgb_to_hex(rgb), "alpha": float(self._h_alpha.get()) / 100.0,
+                "scale": float(self._h_scale.get())}
+
+    def _refresh(self, prefix):
+        if self._busy:
+            return
+        root = self.app.output_root
+        params = self._params(prefix)
+        im = None
+        try:
+            if prefix == "combo":
+                im = self._combo_preview(root, params)
+            else:
+                im = _tw.preview_image(root, "hit", _tw.HIT_FILES.get(self._h_key.get()), params)
+        except Exception:
+            im = None
+        label = self._c_prev if prefix == "combo" else self._h_prev
+        if im is not None:
+            if im.height > 90:
+                w = max(1, int(round(im.width * 90 / im.height)))
+                im = im.resize((w, 90), Image.LANCZOS)
+            photo = ImageTk.PhotoImage(im)
+            self._imgs[prefix] = photo
+            label.configure(image=photo, text="", bg="#181a20")
+        else:
+            label.configure(image="", text="—", bg="#181a20", fg="#666")
+
+    def _combo_preview(self, root, params):
+        """预览：combo 0/1/2/3 染色+缩放后的并排缩略图。"""
+        imgs = []
+        for base in ("combo-0.png", "combo-1.png", "combo-2.png", "combo-3.png"):
+            im = _tw.preview_image(root, "combo", base, params)
+            if im is not None:
+                imgs.append(im)
+        if not imgs:
+            return None
+        th = 48
+        scaled = [im.resize((max(1, int(round(im.width * th / max(1, im.height)))), th)) for im in imgs]
+        pad = 8
+        total_w = sum(i.width for i in scaled) + pad * (len(scaled) + 1)
+        out = Image.new("RGBA", (total_w, th + pad * 2), (24, 26, 32, 255))
+        x = pad
+        for im in scaled:
+            out.alpha_composite(im, (x, pad))
+            x += im.width + pad
+        return out
+
+    # -- 应用 / 还原 -------------------------------------------------------- #
+    def _backup(self, root, names):
+        try:
+            _prepare_latest_backup(self.app.backup_base)
+            backup_files(root, names, os.path.join(self.app.backup_base, BACKUP_LATEST))
+        except Exception:
+            pass
+
+    def apply_combo(self):
+        root = self.app.output_root
+        params = self._params("combo")
+        names = _tw._file_list(root, "combo")
+        self._backup(root, names)
+        n = _tw.apply_combo(root, params)
+        self._tp["combo"] = params
+        self._save_params()
+        self._c_status.configure(text=t("Applied: %d file(s)") % n)
+        self.app.set_status("Tweaks: combo applied (%d file(s))" % n)
+        self._reload_preview()
+
+    def restore_combo(self):
+        root = self.app.output_root
+        n = _tw.restore_group(root, "combo")
+        self._tp["combo"] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0,
+                             "lock_2x": True, "scale_2x": 100.0}
+        self._save_params()
+        self._load_controls()
+        self._refresh("combo")
+        self._c_status.configure(text=t("Restored %d file(s)") % n)
+        self._reload_preview()
+
+    def apply_hit(self):
+        root = self.app.output_root
+        key = self._h_key.get()
+        params = self._params("hit")
+        fn = _tw.HIT_FILES.get(key)
+        if not fn:
+            return
+        self._backup(root, [fn])
+        n = _tw.apply_hit(root, key, params)
+        self._tp["hit"][key] = params
+        self._save_params()
+        self._h_status.configure(text=t("Applied: %d file(s)") % n)
+        self.app.set_status("Tweaks: hit %s applied" % key)
+        self._reload_preview()
+
+    def restore_hit(self):
+        root = self.app.output_root
+        key = self._h_key.get()
+        n = _tw.restore_group(root, "hit")
+        self._tp["hit"][key] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0}
+        self._save_params()
+        self._load_controls()
+        self._refresh("hit")
+        self._h_status.configure(text=t("Restored %d file(s)") % n)
+        self._reload_preview()
+
+    def _reload_preview(self):
+        tab = getattr(self.app, "tab_skin", None)
+        if tab is not None:
+            tab.reload_ini()
+
+
 class SkinEditorTab(ttk.Frame):
     """左侧实时预览 mania 面板，右侧列出当前皮肤的可调参数。
 
