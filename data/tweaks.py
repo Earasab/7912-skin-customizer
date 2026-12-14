@@ -343,9 +343,27 @@ def apply_hit(root, key, params):
     return 1
 
 
-def restore_group(root, group):
-    """从 Custom/orig/<group>/ 拷回根目录。返回恢复的文件数。"""
-    return len(restore_orig(root, group))
+def restore_group(root, group, backup_dir=None):
+    """从 Custom/orig/<group>/ 拷回根目录。返回恢复的文件数。
+
+    orig 缺失时（例如被误删）回退到程序的 backup/latest（Apply 前的一步备份），
+    再没有则返回 0（UI 应提示无出厂快照）。
+    """
+    d = _orig_dir(root, group)
+    if os.path.isdir(d) and os.listdir(d):
+        return len(restore_orig(root, group))
+    if backup_dir and os.path.isdir(backup_dir):
+        n = 0
+        for fn in os.listdir(backup_dir):
+            if group == "combo":
+                ok = fn.startswith("combo-") and fn.endswith(".png")
+            else:
+                ok = fn.startswith("mania-hit") and fn.endswith(".png")
+            if ok:
+                shutil.copy2(os.path.join(backup_dir, fn), os.path.join(root, fn))
+                n += 1
+        return n
+    return 0
 
 
 def preview_image(root, group, fn=None, params=None):

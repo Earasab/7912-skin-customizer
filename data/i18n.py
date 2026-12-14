@@ -173,6 +173,7 @@ _ZH = {
     "Restore Hit": "还原 Hit",
     "Applied: %d file(s)": "已应用：%d 个文件",
     "Restored %d file(s)": "已还原 %d 个文件",
+    "No originals to restore (Custom/orig missing).": "没有可还原的出厂图（Custom/orig 缺失）。",
     # ---- parameter groups ----
     "Tracks": "轨道",
     "Judgement line": "判定线",

@@ -4601,7 +4601,11 @@ class TweaksTab(ttk.Frame):
 
     def restore_combo(self):
         root = self.app.output_root
-        n = _tw.restore_group(root, "combo")
+        bdir = os.path.join(self.app.backup_base, BACKUP_LATEST)
+        n = _tw.restore_group(root, "combo", bdir)
+        if not n:
+            self._c_status.configure(text=t("No originals to restore (Custom/orig missing)."))
+            return
         self._tp["combo"] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0,
                              "lock_2x": True, "scale_2x": 100.0}
         self._save_params()
@@ -4628,7 +4632,11 @@ class TweaksTab(ttk.Frame):
     def restore_hit(self):
         root = self.app.output_root
         key = self._h_key.get()
-        n = _tw.restore_group(root, "hit")
+        bdir = os.path.join(self.app.backup_base, BACKUP_LATEST)
+        n = _tw.restore_group(root, "hit", bdir)
+        if not n:
+            self._h_status.configure(text=t("No originals to restore (Custom/orig missing)."))
+            return
         self._tp["hit"][key] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0}
         self._save_params()
         self._load_controls()
