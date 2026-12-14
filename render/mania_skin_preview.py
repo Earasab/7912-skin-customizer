@@ -1224,8 +1224,10 @@ class SkinPreview:
             sp_photo = self._photo(sp_img, max(1, int(sp_w)), sp_h)
         is_middle = sp_img is not None and sp_img.size[0] > 500
 
-        acc_h = score_h * 0.6
-        acc_y = sy + 45 / 1.6 * scale
+        # ACC 数字：比官方 0.6 略大（0.75）并下移，避免与上方分数挤在一起；
+        # 百分比符号/长条跟着 acc_y 走，保持同一行。
+        acc_h = score_h * 0.75
+        acc_y = sy + 60 / 1.6 * scale
         if is_middle:
             # 真实布局：HUD 以屏幕右侧为渲染原点；middle 长条占据 [ACC 右缘, 屏幕右缘]，
             # 把 ACC 顶到面板中轴。长条宽度按当前分辨率动态计算（不是固定素材宽），
