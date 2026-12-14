@@ -12,8 +12,20 @@ ColumnStart / ColumnWidth 等横向数值都以这套 480 高坐标系为准。
 
 from __future__ import annotations
 
+import os
 import tkinter as tk
 from typing import Optional
+
+from PIL import Image, ImageTk
+
+try:
+    from data.commands import NOTE_LAYOUT as NOTE_LAYOUT_FALLBACK
+except ImportError:                       # render 单独使用时也能跑
+    NOTE_LAYOUT_FALLBACK = {
+        4: ["1", "1", "2", "2"],
+        5: ["1", "2", "S", "2", "1"],
+        7: ["1", "2", "1", "S", "1", "2", "1"],
+    }
 
 STAGE_HEIGHT = 480.0
 
@@ -81,10 +93,45 @@ def _pick(*values):
 class ManiaPreview:
     """把一段 [Mania] 配置画到 tkinter Canvas 上。"""
 
-    def __init__(self, canvas: tk.Canvas, margin: int = 20):
+    def __init__(self, canvas: tk.Canvas, margin: int = 20, skin_root: Optional[str] = None):
         self.canvas = canvas
         self.margin = margin
+        self.skin_root = skin_root
         self._last_box = None
+        self._photos = {}
+
+    # -- 贴图加载 ----------------------------------------------------------
+    def _resolve(self, value) -> Optional[str]:
+        """把 ini 里的贴图值解析成真实文件（支持相对路径 / 裸文件名）。"""
+        if not value or not self.skin_root:
+            return None
+        rel = str(value).strip().replace("/", os.sep)
+        path = os.path.join(self.skin_root, rel)
+        if os.path.isfile(path):
+            return path
+        if not os.path.splitext(path)[1]:
+            for ext in (".png", "@2x.png"):
+                if os.path.isfile(path + ext):
+                    return path + ext
+        return None
+
+    def _photo(self, path: Optional[str], width_px: int):
+        """按目标宽度等比缩放并缓存 PhotoImage。"""
+        if not path or width_px <= 0:
+            return None
+        key = (path, int(width_px))
+        if key in self._photos:
+            return self._photos[key]
+        try:
+            im = Image.open(path).convert("RGBA")
+            ratio = width_px / float(im.width)
+            im = im.resize((max(1, int(width_px)), max(1, int(im.height * ratio))),
+                           Image.NEAREST)
+            photo = ImageTk.PhotoImage(im)
+        except (OSError, ValueError):
+            photo = None
+        self._photos[key] = photo
+        return photo
 
     # -- 屏幕框 ------------------------------------------------------------
     def _screen_box(self, aspect: float):
@@ -186,16 +233,38 @@ class ManiaPreview:
             c.create_rectangle(X(x0), Y(light_y) - glow_h, X(x1), Y(light_y),
                                fill=_hex(light_colours[i]), stipple="gray25", outline="")
 
-        # 示例音符：从顶部到判定线均匀分布，示意 note 颜色
-        note_h = 24 * scale
+        # 每列的音符 / 按键贴图路径
+        note_paths = [self._resolve(get("NoteImage%d" % i)) for i in range(keys)]
+        layout = NOTE_LAYOUT_FALLBACK.get(keys) or NOTE_LAYOUT_FALLBACK[4]
+        key_paths = []
+        for i in range(keys):
+            p = self._resolve(get("KeyImage%d" % i))
+            if p is None:
+                p = self._resolve("mania-key%s" % layout[i])
+            key_paths.append(p)
+
+        # 按键图：贴底绘制（倒置时贴顶）
+        for i, (x0, x1) in enumerate(cols):
+            photo = self._photo(key_paths[i], int((x1 - x0) * scale))
+            if photo is None:
+                continue
+            anchor_y = Y(STAGE_HEIGHT) if not upside else Y(0)
+            c.create_image(X(x0), anchor_y, image=photo, anchor="sw" if not upside else "nw")
+
+        # 示例音符：从顶部到判定线均匀分布；有贴图用贴图，否则回退色块
         for n in range(sample_notes):
             frac = (n + 1) / (sample_notes + 1)
             ny = hit_y * (1.0 - frac * 0.85)
             for i, (x0, x1) in enumerate(cols):
-                top = Y(ny) - note_h / 2
-                lc = light_colours[i]
-                c.create_rectangle(X(x0) + 1, top, X(x1) - 1, top + note_h,
-                                   fill=_hex(lc), outline="")
+                cx = (X(x0) + X(x1)) / 2
+                photo = self._photo(note_paths[i], int((x1 - x0) * scale))
+                if photo is not None:
+                    c.create_image(cx, Y(ny), image=photo, anchor="center")
+                else:
+                    note_h = 24 * scale
+                    c.create_rectangle(X(x0) + 1, Y(ny) - note_h / 2,
+                                       X(x1) - 1, Y(ny) + note_h / 2,
+                                       fill=_hex(light_colours[i]), outline="")
 
         # 左上角信息
         c.create_text(sx + 8, sy + 8, anchor="nw",

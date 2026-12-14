@@ -3750,7 +3750,7 @@ class SkinEditorTab(ttk.Frame):
         self.canvas = tk.Canvas(body, bg="#16181f", highlightthickness=0,
                                 width=330, height=480)
         self.canvas.grid(row=0, column=0, sticky="nsew")
-        self.preview = ManiaPreview(self.canvas)
+        self.preview = ManiaPreview(self.canvas, skin_root=self.app.output_root)
 
         right = tk.Frame(body, width=340)
         right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
@@ -3786,20 +3786,20 @@ class SkinEditorTab(ttk.Frame):
         self._item_keys = {}
         self._edit_key = None
 
-        # 第三列：参数说明
-        doc = tk.Frame(body, bg="#111318")
-        doc.grid(row=0, column=2, sticky="nsew", padx=(10, 0))
+        # 第三列：参数说明（直接排在底色上，不用深色块）
+        doc = tk.Frame(body)
+        doc.grid(row=0, column=2, sticky="nsew", padx=(14, 0))
         self.doc_title = tk.Label(doc, text="参数说明", anchor="w",
-                                  font=("Segoe UI", 11, "bold"),
-                                  bg="#111318", fg="#e6e6e6")
+                                  font=("Segoe UI", 12, "bold"), fg="#111111")
         self.doc_title.pack(fill="x", pady=(0, 2))
         self.doc_sub = tk.Label(doc, text="在上方参数表中选中一项",
                                 anchor="w", justify="left", wraplength=250,
-                                font=("Segoe UI", 9), bg="#111318", fg="#8a94a6")
+                                font=("Segoe UI", 9), fg="#555555")
         self.doc_sub.pack(fill="x")
         self.doc_text = tk.Text(doc, wrap="word", relief="flat", borderwidth=0,
-                                bg="#111318", fg="#c8cdd6", font=("Segoe UI", 9),
-                                padx=0, pady=6, height=16, highlightthickness=0)
+                                font=("Segoe UI", 9), padx=0, pady=8,
+                                height=16, highlightthickness=0,
+                                bg=doc.cget("bg"), fg="#333333")
         self.doc_text.pack(fill="both", expand=True)
         self.doc_text.configure(state="disabled")
 
