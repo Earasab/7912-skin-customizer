@@ -164,6 +164,47 @@ PARAM_HELP = {
 
 WIKI_URL = "https://osu.ppy.sh/wiki/en/Skinning/skin.ini/Mania"
 
+# stable 与 lazer 行为不同的字段（来源：osu-skin-skills 的 stable-vs-lazer.md）
+CLIENT_DIFF = {
+    "NoteBodyStyle": (
+        "stable：0 = 拉伸，1 = 从顶平铺，2 = 从底平铺（默认 1）。\n"
+        "lazer：0 = 拉伸；其它值一律按从顶平铺处理（独立实现）。\n"
+        "未配置时 lazer 在 Version < 2.5 用拉伸，>= 2.5 用非 0 分支。"
+    ),
+    "JudgementLine": (
+        "lazer 未配置时默认显示判定线；stable 未配置时不显示。\n"
+        "想两个客户端一致，就显式写 1 或 0。"
+    ),
+    "LightFramePerSecond": (
+        "lazer 未配置时按 60 处理；配置 <= 0 时按 24 处理。stable 无此默认。"
+    ),
+    "ScorePosition": (
+        "stable 未配置默认 325；lazer 未配置默认 300。\n"
+        "lazer 的判定图片实际读取这个值。"
+    ),
+    "ColourHold": (
+        "lazer 能解析并保留这个字段，但当前渲染不使用它——按 stable 专属处理。"
+    ),
+    "SpecialStyle": (
+        "lazer 只为导入/导出稳定性保存这个字段，当前不实现对应的 mania 渲染。"
+    ),
+    "ColumnStart": (
+        "lazer 对部分 stable 专属布局字段（ColumnStart / ColumnRight / "
+        "SplitStages / SpecialStyle）没有等价实现，切到 lazer 可能看到位置差异。"
+    ),
+}
+
+
+def client_diff_for(key: str):
+    """返回字段的 stable/lazer 差异说明（没有则 None）。"""
+    if key in CLIENT_DIFF:
+        return CLIENT_DIFF[key]
+    import re
+    base = re.sub(r"\d+", "", key)
+    if base in CLIENT_DIFF:
+        return CLIENT_DIFF[base]
+    return None
+
 
 def help_for(key: str):
     """按字段名查说明，自动去掉列号后缀（NoteImage3H -> NoteImageH）。"""

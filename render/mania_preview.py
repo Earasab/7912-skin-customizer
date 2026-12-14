@@ -99,6 +99,7 @@ class ManiaPreview:
         self.skin_root = skin_root
         self._last_box = None
         self._photos = {}
+        self.client = "stable"
 
     # -- 贴图加载 ----------------------------------------------------------
     def _resolve(self, value) -> Optional[str]:
@@ -152,8 +153,69 @@ class ManiaPreview:
         self._last_box = (sx, sy, screen_w, screen_h)
         return sx, sy, screen_w, screen_h
 
-    # -- 主绘制 ------------------------------------------------------------
-    def draw(self, ini, keys: int = 4, aspect: float = 16 / 9, sample_notes: int = 3):
+    def _photo_sized(self, path: Optional[str], width_px: int, height_px: int):
+        """非等比缩放到指定尺寸（长按身体拉伸用）。"""
+        if not path or width_px <= 0 or height_px <= 0:
+            return None
+        key = ("sized", path, int(width_px), int(height_px))
+        if key in self._photos:
+            return self._photos[key]
+        try:
+            im = Image.open(path).convert("RGBA")
+            im = im.resize((max(1, int(width_px)), max(1, int(height_px))),
+                           Image.NEAREST)
+            photo = ImageTk.PhotoImage(im)
+        except (OSError, ValueError):
+            photo = None
+        self._photos[key] = photo
+        return photo
+
+    # -- 长按音符 ----------------------------------------------------------
+    def _body_style(self, sec, client):
+        """返回 'stretch' / 'top' / 'bottom'（长条身体的绘制方式）。
+
+        stable：0=拉伸、1=从顶平铺、2=从底平铺（默认 1）。
+        lazer ：0=拉伸，任何非 0 值都按"从顶平铺"处理。
+        """
+        raw = (sec.get("NoteBodyStyle") if sec is not None else None) or ""
+        raw = str(raw).strip()
+        if raw == "":
+            # stable 未配置默认 1（从顶平铺）；lazer 在 Version>=2.5 时也走
+            # 非 0 分支，本皮肤的 Version 是 latest，所以两端都是"从顶"。
+            return "top"
+        if raw == "0":
+            return "stretch"
+        if client == "lazer":
+            return "top"
+        return "bottom" if raw == "2" else "top"
+
+    def _draw_hold(self, c, sec, col, x0, x1, y_top, y_bottom, scale, upside):
+        """画一段长按音符：头 + 身体（按 NoteBodyStyle）+ 尾。"""
+        w_px = max(1, int((x1 - x0) * scale))
+        height = abs(y_bottom - y_top)
+        if height < 2:
+            return
+        top = min(y_top, y_bottom)
+        body_p = self._resolve(sec.get("NoteImage%dL" % col) if sec is not None else None)
+        head_p = self._resolve(sec.get("NoteImage%dH" % col) if sec is not None else None)
+        tail_p = self._resolve(sec.get("NoteImage%dT" % col) if sec is not None else None)
+        style = self._body_style(sec, self.client)
+
+        body_photo = self._photo_sized(body_p, w_px, max(1, int(height)))
+        if body_photo is not None:
+            c.create_image(x0, top, image=body_photo, anchor="nw")
+        head_photo = self._photo(head_p, w_px)
+        if head_photo is not None:
+            if upside:
+                c.create_image(x0, top + height, image=head_photo, anchor="sw")
+            else:
+                c.create_image(x0, top, image=head_photo, anchor="nw")
+        tail_photo = self._photo(tail_p, w_px)
+        if tail_photo is not None and not upside:
+            c.create_image(x0, top + height, image=tail_photo, anchor="sw")
+    def draw(self, ini, keys: int = 4, aspect: float = 16 / 9,
+             sample_notes: int = 3, client: str = "stable"):
+        self.client = client
         c = self.canvas
         c.delete("all")
         box = self._screen_box(aspect)
@@ -257,6 +319,11 @@ class ManiaPreview:
             ny = hit_y * (1.0 - frac * 0.85)
             for i, (x0, x1) in enumerate(cols):
                 cx = (X(x0) + X(x1)) / 2
+                if n == sample_notes - 1 and i == 0:
+                    # 第一列最后一颗画成长按音符，展示 NoteBodyStyle 的差异
+                    self._draw_hold(c, sec, i, X(x0), X(x1), Y(ny), Y(ny + 110),
+                                    scale, upside)
+                    continue
                 photo = self._photo(note_paths[i], int((x1 - x0) * scale))
                 if photo is not None:
                     c.create_image(cx, Y(ny), image=photo, anchor="center")

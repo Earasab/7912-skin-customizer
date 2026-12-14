@@ -71,7 +71,7 @@ if _HERE not in sys.path:
 try:
     from data.ini_model import SkinIni
     from data.commands import NOTE_LAYOUT
-    from data.param_help import WIKI_URL, help_for
+    from data.param_help import WIKI_URL, help_for, client_diff_for
     from data.catalog import Catalog
     from render.mania_preview import ManiaPreview
     _HAS_SKIN_EDITOR = True
@@ -3808,6 +3808,7 @@ class SkinEditorTab(ttk.Frame):
 
         self.keys_var.trace_add("write", lambda *a: self.render())
         self.aspect_var.trace_add("write", lambda *a: self.render())
+        self.mode_var.trace_add("write", lambda *a: self.render())
         self.canvas.bind("<Configure>", lambda e: self.render_only())
         self.after(250, self.reload_ini)
 
@@ -3838,11 +3839,13 @@ class SkinEditorTab(ttk.Frame):
             self.canvas.create_text(10, 10, anchor="nw", fill="#888",
                                     text="skin.ini not found")
             return
-        self.preview.draw(self._ini, keys=self._keys(), aspect=self._aspect())
+        self.preview.draw(self._ini, keys=self._keys(), aspect=self._aspect(),
+                          client=self.mode_var.get())
 
     def render_only(self):
         if self._ini is not None:
-            self.preview.draw(self._ini, keys=self._keys(), aspect=self._aspect())
+            self.preview.draw(self._ini, keys=self._keys(), aspect=self._aspect(),
+                              client=self.mode_var.get())
 
     # -- 参数表 ------------------------------------------------------------
     def _section(self):
@@ -3955,6 +3958,11 @@ class SkinEditorTab(ttk.Frame):
             if default:
                 parts.append("")
                 parts.append("osu 官方默认值：%s" % default)
+            diff = client_diff_for(key)
+            if diff:
+                parts.append("")
+                parts.append("【stable / lazer 差异】")
+                parts.append(diff)
             parts.append("")
             parts.append("参考：%s" % WIKI_URL)
             content = "\n".join(parts)
