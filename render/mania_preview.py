@@ -170,6 +170,31 @@ class ManiaPreview:
         self._photos[key] = photo
         return photo
 
+    def _photo_hold_body(self, path: Optional[str], width_px: int, height_px: int):
+        """长按身体：只取 L 贴图顶部一段再缩放。
+
+        L 贴图是"无限高"的设计稿（本皮肤为 32768 高），整图压扁会把顶部
+        cap 挤成几像素、中间透明区占满。osu 只显示贴图从顶部开始的那一段，
+        所以这里按"目标高度 ÷ 缩放比例"裁剪出需要的行数再缩放。
+        """
+        if not path or width_px <= 0 or height_px <= 0:
+            return None
+        key = ("hold", path, int(width_px), int(height_px))
+        if key in self._photos:
+            return self._photos[key]
+        try:
+            im = Image.open(path).convert("RGBA")
+            ratio = width_px / float(im.width)
+            rows = max(1, min(im.height, int(round(height_px / ratio))))
+            im = im.crop((0, 0, im.width, rows))
+            im = im.resize((max(1, int(width_px)), max(1, int(height_px))),
+                           Image.NEAREST)
+            photo = ImageTk.PhotoImage(im)
+        except (OSError, ValueError):
+            photo = None
+        self._photos[key] = photo
+        return photo
+
     # -- 长按音符 ----------------------------------------------------------
     def _body_style(self, sec, client):
         """返回 'stretch' / 'top' / 'bottom'（长条身体的绘制方式）。
@@ -201,7 +226,14 @@ class ManiaPreview:
         tail_p = self._resolve(sec.get("NoteImage%dT" % col) if sec is not None else None)
         style = self._body_style(sec, self.client)
 
-        body_photo = self._photo_sized(body_p, w_px, max(1, int(height)))
+        # 身体：lazer 源码中 Stretch 用 ClampToEdge（整图拉伸），
+        # 其它模式用 WrapMode.Repeat + Scale=32800/DrawHeight（按 32800 高平铺）。
+        # 本皮肤的 L 贴图本身就是 32768 高的"抽屉"，平铺一块即覆盖整条，
+        # 所以非 Stretch 取贴图顶部一段，Stretch 整图拉伸——两者视觉不同。
+        if style == "stretch":
+            body_photo = self._photo_sized(body_p, w_px, max(1, int(height)))
+        else:
+            body_photo = self._photo_hold_body(body_p, w_px, max(1, int(height)))
         if body_photo is not None:
             c.create_image(x0, top, image=body_photo, anchor="nw")
         head_photo = self._photo(head_p, w_px)

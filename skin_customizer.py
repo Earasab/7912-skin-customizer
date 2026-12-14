@@ -2004,7 +2004,6 @@ class App(tk.Tk):
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
 
-        self.tab_cw = ColumnWidthTab(self.notebook, self.model, self)
         self.tab_notes = NotesTab(self.notebook, self.model, self)
         self.tab_sp = ScorePercentTab(self.notebook, self.model, self)
         self.tab_sm = SelectionModTab(self.notebook, self.model, self)
@@ -2013,7 +2012,6 @@ class App(tk.Tk):
         self.tab_preset = PresetTab(self.notebook, self.model, self)
 
         self.notebook.add(self.tab_preset, text="Preset")
-        self.notebook.add(self.tab_cw, text="Column Width")
         self.notebook.add(self.tab_notes, text="Notes")
         self.notebook.add(self.tab_sp, text="Score Percent")
         self.notebook.add(self.tab_sm, text="Selection Mod")
@@ -3740,27 +3738,44 @@ class SkinEditorTab(ttk.Frame):
         tk.Label(top, text="  Client:").pack(side="left")
         ttk.Combobox(top, textvariable=self.mode_var, width=7, state="readonly",
                      values=["stable", "lazer"]).pack(side="left")
+
+        # 布局规则（原 Column Width 页签的核心功能搬到此处）
+        tk.Label(top, text="  Layout:").pack(side="left")
+        self.layout_var = tk.StringVar(value="Fixed Playfield")
+        ttk.Combobox(top, textvariable=self.layout_var, width=14, state="readonly",
+                     values=["Fixed Lane", "Fixed Playfield"]).pack(side="left")
+        self.four_six_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(top, text="4+6K", variable=self.four_six_var).pack(
+            side="left", padx=(6, 0))
+        tk.Button(top, text="Apply Layout", command=self.apply_layout_rule,
+                  bg="#2e7d32", fg="white").pack(side="left", padx=(8, 0))
         tk.Button(top, text="Refresh", command=self.reload_ini).pack(side="right")
 
         body = tk.Frame(self)
         body.pack(fill="both", expand=True, padx=10, pady=(0, 8))
-        body.rowconfigure(0, weight=1)
-        body.columnconfigure(0, weight=0)
-        body.columnconfigure(1, weight=0, minsize=280)
-        body.columnconfigure(2, weight=1, minsize=240)
 
-        self.canvas = tk.Canvas(body, bg="#16181f", highlightthickness=0,
-                                width=330, height=480)
-        self.canvas.grid(row=0, column=0, sticky="nsew")
+        # 左：预览 | 右：上=参数表，下=说明（两条分隔条都能拖动）
+        pw = ttk.PanedWindow(body, orient="horizontal")
+        pw.pack(fill="both", expand=True)
+        self._pw = pw
+
+        left = tk.Frame(pw)
+        self.canvas = tk.Canvas(left, bg="#16181f", highlightthickness=0,
+                                width=420, height=520)
+        self.canvas.pack(fill="both", expand=True)
         self.preview = ManiaPreview(self.canvas, skin_root=self.app.output_root)
+        pw.add(left, weight=1)
 
-        right = tk.Frame(body, width=340)
-        right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
-        tk.Label(right, text="Parameters", font=("Segoe UI", 9, "bold"),
+        right_pw = ttk.PanedWindow(pw, orient="vertical")
+        pw.add(right_pw, weight=1)
+
+        tree_frame = tk.Frame(right_pw)
+        right_pw.add(tree_frame, weight=3)
+        tk.Label(tree_frame, text="Parameters", font=("Segoe UI", 9, "bold"),
                  anchor="w").pack(fill="x")
 
         # 底部编辑区（先 pack，占住底部）
-        edit = tk.Frame(right)
+        edit = tk.Frame(tree_frame)
         edit.pack(side="bottom", fill="x", pady=(6, 0))
         self.edit_label = tk.Label(edit, text="选中上方参数后可编辑", anchor="w",
                                    font=("Segoe UI", 9), fg="#666")
@@ -3773,13 +3788,13 @@ class SkinEditorTab(ttk.Frame):
         self.edit_entry.bind("<Return>", lambda e: self.apply_edit())
         tk.Button(row, text="Apply", command=self.apply_edit).pack(side="left", padx=(4, 0))
 
-        self.tree = ttk.Treeview(right, columns=("value",), show="tree headings",
+        self.tree = ttk.Treeview(tree_frame, columns=("value",), show="tree headings",
                                  height=20)
         self.tree.heading("#0", text="Field")
         self.tree.heading("value", text="Value")
         self.tree.column("#0", width=180)
         self.tree.column("value", width=140)
-        sb = ttk.Scrollbar(right, orient="vertical", command=self.tree.yview)
+        sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.tag_configure("missing", foreground="#c62828")
         self.tree.pack(side="left", fill="both", expand=True)
@@ -3789,19 +3804,19 @@ class SkinEditorTab(ttk.Frame):
         self._item_keys = {}
         self._edit_key = None
 
-        # 第三列：参数说明（直接排在底色上，不用深色块）
-        doc = tk.Frame(body)
-        doc.grid(row=0, column=2, sticky="nsew", padx=(14, 0))
+        # 右下：参数说明（直接排在底色上，不用深色块）
+        doc = tk.Frame(right_pw)
+        right_pw.add(doc, weight=2)
         self.doc_title = tk.Label(doc, text="参数说明", anchor="w",
                                   font=("Segoe UI", 12, "bold"), fg="#111111")
         self.doc_title.pack(fill="x", pady=(0, 2))
         self.doc_sub = tk.Label(doc, text="在上方参数表中选中一项",
-                                anchor="w", justify="left", wraplength=250,
+                                anchor="w", justify="left", wraplength=420,
                                 font=("Segoe UI", 9), fg="#555555")
         self.doc_sub.pack(fill="x")
         self.doc_text = tk.Text(doc, wrap="word", relief="flat", borderwidth=0,
                                 font=("Segoe UI", 9), padx=0, pady=8,
-                                height=16, highlightthickness=0,
+                                height=8, highlightthickness=0,
                                 bg=doc.cget("bg"), fg="#333333")
         self.doc_text.pack(fill="both", expand=True)
         self.doc_text.configure(state="disabled")
@@ -3810,7 +3825,31 @@ class SkinEditorTab(ttk.Frame):
         self.aspect_var.trace_add("write", lambda *a: self.render())
         self.mode_var.trace_add("write", lambda *a: self.render())
         self.canvas.bind("<Configure>", lambda e: self.render_only())
+        self.bind("<Map>", lambda e: self.after(50, self._place_sashes))
+        self.after(300, self._place_sashes)
         self.after(250, self.reload_ini)
+
+    def _place_sashes(self):
+        """左预览 ~55%、右栏 ~45%。布局还没完成时自动重试。"""
+        try:
+            width = self._pw.winfo_width()
+            if width > 200:
+                self._pw.sashpos(0, int(width * 0.55))
+            else:
+                self.after(300, self._place_sashes)
+        except tk.TclError:
+            self.after(300, self._place_sashes)
+
+    # -- 布局规则 ----------------------------------------------------------
+    def apply_layout_rule(self):
+        mode = "lane" if self.layout_var.get() == "Fixed Lane" else "playfield"
+        info = self.app.run_apply(apply_width_rule, self.app.output_root,
+                                  mode, self.four_six_var.get())
+        if info:
+            self.app.set_status("Layout applied: %s%s" %
+                                (self.layout_var.get(),
+                                 " + 4+6K" if self.four_six_var.get() else ""))
+            self.reload_ini()
 
     # -- 数据 --------------------------------------------------------------
     def ini_path(self):
@@ -4074,6 +4113,11 @@ def _show_relocated_notice(app, relocated):
 
 if __name__ == "__main__":
     main()
+
+
+
+
+
 
 
 
