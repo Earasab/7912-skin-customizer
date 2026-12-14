@@ -2051,6 +2051,14 @@ class App(tk.Tk):
             self.aspect_var = tk.StringVar(value="16:9")
 
         self.notebook = ttk.Notebook(self)
+
+        # 先占住底部栏（状态栏 + 全局按钮），再让 notebook 填剩余空间：
+        # 否则 notebook 先 pack 会把底部栏挤出窗口（高 DPI / 小屏时完全看不见）。
+        self.status = tk.StringVar(value=t("Ready."))
+        self._status_bar = tk.Label(self, textvariable=self.status, anchor="w",
+                                    relief="sunken")
+        self._status_bar.pack(side="bottom", fill="x")
+        self._build_global_bar()
         self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
 
         self.tab_notes = NotesTab(self.notebook, self.model, self)
@@ -2067,13 +2075,6 @@ class App(tk.Tk):
         if _HAS_SKIN_EDITOR:
             self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
             self.notebook.add(self.tab_skin, text=t(".ini editor"))
-
-        self.status = tk.StringVar(value=t("Ready."))
-        self._status_bar = tk.Label(self, textvariable=self.status, anchor="w",
-                                    relief="sunken")
-        self._status_bar.pack(side="bottom", fill="x")
-
-        self._build_global_bar()
 
     def _build_global_bar(self):
         bar = tk.Frame(self)
