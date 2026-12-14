@@ -1,193 +1,256 @@
-# 7912 Skin Customizer — User Guide (v1.4)
+# 7912 Skin Customizer — User Guide
 
-A small graphical tool that lets you swap customizable parts of the **7912 v1.4** osu!mania skin **without manually copying files** — key sprites, lane width, accuracy-icon position, and song-select mod icons — and save a combination as a **preset** you can re-apply with one click.
+A small graphical tool: swap customizable parts of the **7912** osu!mania skin **without manually copying files** — key sprites, accuracy icon position, song-select mod icons, custom tint / opacity, Combo / hit texture tweaks — edit `skin.ini` directly with a live preview, and save a whole combination as a **preset** you can re-apply in one click.
 
 ---
 
-## 1. How to launch
-
-There are two ways, with identical results:
+## 1. Launch
 
 | Method | File | Python required? |
 |--------|------|------------------|
 | **Recommended** | `SkinCustomizer.exe` (single file, pre-built) | No |
 | Alternative | `skin_customizer.py` | Yes — Python 3.10+ (with `tkinter`) and `Pillow` |
 
-**Placement (important):** put this whole folder inside the skin root, i.e.:
+**Where to put it:**
 
-```
-osu!/Skins/7912 v1.4/
-  └─ Skin Customizer/        ← the program goes here
-       ├─ SkinCustomizer.exe
-       ├─ skin_customizer.py
-       └─ README.md
-```
+- **Standalone**: the program can live anywhere. On first launch it **finds osu!** (stable or lazer) automatically and uses the `Skins/` folder under it, looking for a skin whose name contains `7912` and whose version is ≥ 1.5.
+- **Inside the skin folder**: put `7912 Skin Customizer/` back inside the skin root; the program treats its parent as the skin root.
+- If auto-detection fails you get a **folder picker** for the skin root, and the choice is remembered.
 
-The program automatically treats **the parent folder of this one** as the skin root (it should contain `Notes/`, `skin.ini`, etc.).
-
-> **If you run the program from somewhere else:** on first launch it will pop up a window asking you to pick the skin root folder. That choice is saved in `settings.json`, so you won't be asked again.
+> The bottom-left shows the three current paths: **Output (skin root)**, **Source (assets)**, **Presets**. To change them: `Settings…` → `Change…` on each row. If osu! or the skin moved: `Settings…` → `Relocate / re-detect all paths`.
 >
-> **Portable paths:** the skin root, assets folder and preset folder recorded in `settings.json` are always stored **relative to the program's own folder** (e.g. `..`, `..\Assets`, `presets`). Copy the whole skin folder to another computer — even with osu! installed at a completely different path — and everything works on first launch, built-in presets included. Only if you point the preset folder to another drive is an absolute path stored.
+> Language: `Settings…` → **Language** (English / 中文) at the top; it takes effect immediately.
+
+---
+
+## 2. Window overview
+
+- **Top**: six tabs (left to right): **Preset**, **Notes**, **Score Percent**, **Selection Mod**, **.ini editor**, **Tweaks**
+- **Bottom**: status bar + `Settings…` / `Restore last backup` buttons
+
+> **Press Apply to write.** Selecting without pressing Apply changes nothing.
 >
-> **Auto-relocate on stale paths:** on every launch the three remembered folders are re-validated (the skin root must really look like a skin — it holds a `skin.ini`, the material categories, or any `mania-*.png` — so a folder that merely happens to exist is never mistaken for one). If the skin or the program folder was moved and a remembered path no longer checks out, the program **re-locates it automatically from its current position** and shows a one-time dialog stating old → new; only when auto-detection fails does it ask you to pick a folder. You can also force a re-scan any time via **Settings → "Relocate / re-detect all paths"**. The bar at the bottom of the window always shows the three resolved absolute paths, so it is never a guess where files get written.
-
-After launch the window is about 1280×700: five tabs on the left, and a **Restore last backup** button at the bottom-right.
+> Preview ≠ write: editing parameters, dragging sliders or switching dropdowns only updates the live preview; the corresponding button writes the files.
 
 ---
 
-## 2. The five tabs at a glance
+## 3. Preset
 
-Left-to-right order:
+A preset bundles the current choices from the other tabs (plus modified textures) into a named combo that can be re-applied in one click.
 
-1. **Preset** — bundles the current choices of the other four tabs into one named combo
-2. **Column Width**
-3. **Notes** (key sprites: tap + long)
-4. **Score Percent** (accuracy-icon position)
-5. **Selection Mod** (song-select mod icons)
+The preset folder (`presets/{id}/`) stores:
 
-> Changing a selection in a tab does **nothing** until you click that tab's **Apply** button.
+- `skin.ini`: full snapshot (including texture paths)
+- modified textures in `tweaks/` (custom note scheme, modified combo/hit images) — unmodified ones are only referenced by path
 
----
+**Buttons:**
 
-## 3. Recommended operation order
+| Button | What it does |
+|---|---|
+| **New preset** | Opens a dialog: name, note, tick the categories to store → Save |
+| **Apply** | Applies the selected preset to the skin (auto-backup first) |
+| **Delete** | Deletes the selected preset (not recoverable) |
+| **Edit** | Change name / note / cover; untick a category to drop it |
+| **Refresh** | Re-reads the presets folder |
 
-### Scenario A — build a combo from scratch, then save it
-1. Open **Column Width**, pick a lane-width scheme → click **Apply Column Width**.
-2. Open **Notes**, first pick a **Palette** (Monochrome / Pastel / Vivid), then a tap-note style → click **Apply Tap**, then a long-note style → click **Apply Long**.
-3. Open **Score Percent**, pick a position → click **Apply Score Percent**.
-4. Open **Selection Mod**, pick a version → click **Apply Selection Mod**.
-5. Switch to the **Preset** tab → click **New preset**, give it a name and note, tick the categories to include → **Save**. Re-apply anytime with one click.
+**New preset dialog:**
 
-### Scenario B — use an existing preset
-1. Open the **Preset** tab and select a preset from the list on the left.
-2. The **Details** panel on the right shows its cover, note, and the exact choices per category.
-3. Click **Apply** to push that whole combo onto the skin.
+- **Preset name**: required
+- **Preset description / note**: free text
+- **Include categories**: `Notes` / `skin.ini` / `Score Percent` / `Selection Mod` (Combo/hit tweaks are stored automatically when present)
+  - ticked = stored, unticked = skipped
+  - at least one category must be ticked
+- **Cover image**: optional; `Choose…` to pick one
 
-### Scenario C — tweak just one item
-Use that tab's **Apply** button directly; it won't affect the other parts you've already applied.
+**Edit preset:**
 
----
-
-## 4. Presets — detailed
-
-A preset is just a named bundle of "the current choices in the four tabs."
-
-### New preset
-The dialog fields:
-- **Preset name** (required; blank falls back to a default name).
-- **Preset description / note** (free text).
-- **Include categories** — four checkboxes: Notes / Column Width / Score Percent / Selection Mod.
-  - Next to each is shown the **current tab selection**.
-  - **Checked** = save this category; **unchecked** = don't save it.
-  - At least one category must be checked to save.
-- **Cover image** (optional) — click **Choose…** to pick an image shown in the Details panel.
-
-### Apply
-Select it in the list → click **Apply**. Each category is written to the skin (and auto-backed-up).
-
-### Edit
-The dialog is almost the same as New, but shows the **stored values**:
-- To **rename / re-note**: just edit and click Save — the category choices are left untouched.
-- To **drop a category**: uncheck it → Save.
-- To **make a category use the CURRENT tab selection**: uncheck then re-check it; its label changes to "current tab selection" → Save.
-- **Cover**: by default the old cover is kept; only if you click **Choose…** and pick a new image is it replaced.
-
-### Delete
-Select → click **Delete** (not recoverable — be careful).
-
-### Refresh
-If preset files were changed outside the program, click **Refresh** to re-read the list.
-
-> Presets are stored in the `presets/` folder next to the program. You can point the preset folder elsewhere via Settings (see §7).
+- change name / note: edit → `Save`
+- drop a category: untick → `Save`
+- make a category use the *current* tab selection: untick then re-tick → `Save`
 
 ---
 
-## 5. Notes per tab
+## 4. Notes
 
-### Column Width
-Three schemes (the folder names can be renamed freely — see the note below):
-- **Fixed Playfield**: total width stays roughly constant by key count — ~480×0.618≈297px for 1–9K (lanes narrow as keys increase); for 10–18K it is the 2-PLAYER / CO-OP mode and DOUBLES to ~594px (10K lane ≈ 5K lane, 12K lane ≈ 6K lane…), with minor rounding because each lane must be an integer pixel.
-- **Fixed Lane**: each single lane keeps a FIXED width, so more keys = wider total playfield.
-- **Fixed Playfield (4+6K)**: based on Fixed Playfield (same width rule); only its 10K uses a special 4+6 layout predefined in the asset folder, applied as-is by the program with no extra handling.
+### Swap key sprites
 
-> 💡 You can rename these three folders (under `Assets/ColumnWidth/`) **however you like** — the program decides "which width logic" and "which one is currently applied" from the `skin.ini` CONTENT, not the folder name. After renaming, functionality, preview, restore, and presets all keep working; the description sentence is simply regenerated from content, with no side effects.
+1. Pick a **Palette**
+2. Left list: **tap-note style** → **Apply Tap**
+3. Right list: **long-note style** → **Apply Long**
+4. Preview shows: tap notes (1/2/S), long-note heads (1H/2H/SH), long-note bodies (1L/2L/SL)
 
-After picking one, **Apply Column Width** replaces `skin.ini` in the skin root.
+> Recommended order: **Apply Tap first, then Apply Long** (hold heads have priority; wrong order triggers a confirmation dialog).
 
-**Advanced — manual layout (Apply Layout):**
-The right side has a gameplay preview canvas you can drag directly, or type four values:
-- `ColumnWidth`, `ScorePosition`, `ComboPosition`, `Hit/Light Position`
-- Click **Apply Layout** to write the root `skin.ini` **directly, taking effect immediately**, without touching the three Column Width source preset folders.
+### Custom color (tint)
 
-**Which file is the editing base?** Decided by whether all four boxes are filled (a live orange / green indicator sits under the inputs):
-- **Any box left blank** → the **root `skin.ini` itself** is the base (incremental edit): blanks keep root's current value, and preset-specific logic (e.g. the 4+6K 10K force-write) does not apply.
-- **All four filled** → the **left-selected preset** is the base (full layout): the preset's `skin.ini` values are applied first, then your typed values overlay on top and are written into root.
+Tint a chosen part and adjust its opacity:
 
-> ⚠️ See Caution 2 below: **Apply Column Width overwrites any manual layout done via Apply Layout.**
+1. **Target**: pick what to tint — `note 1` / `note 2` / `note S` / `LN 1H` / `LN 2H` / `LN SH` / `LN 1L` / `LN 2L` / `LN SL`
+2. **Color mode**: `RGB` (Hex + R/G/B + `Pick…`) / `HSL` (H°/S%/L%) / `OKLCH` (L/C/H°)
+3. **Opacity**: 0–100 (100% = fully opaque)
+4. Preview: the selected target after tinting
+5. Press **Apply color** / **Restore default**
 
-### Notes
-1. Pick a **Palette** first.
-2. Left list = **tap-note style** → click **Apply Tap** (blue).
-3. Right list = **long-note style** → click **Apply Long** (purple).
-4. The preview on the right updates live: tap notes (1/2/S), long-note heads (1H/2H/SH), long-note bodies.
+| Button | What it does |
+|---|---|
+| **Apply color** | Tints the target → writes derived textures to `Custom/notes/{id}/` → points that target's paths in `skin.ini` at them → refreshes the `.ini editor` preview |
+| **Restore default** | Points the paths back at `Assets/Notes/...` and clears the custom color parameters |
 
-> ⚠️ See Caution 1 below: long-note heads have higher priority than tap heads; wrong order triggers a warning.
-
-### Score Percent
-- **Default**: default top-right corner.
-- **Middle**: centered (horizontally centered under 16:9 widescreen, same vertical height).
-Pick one → click **Apply Score Percent**.
-
-### Selection Mod
-- **Full version**: icons with full mod-name captions.
-- **Simple version**: compact icons.
-Pick one → click **Apply Selection Mod**.
+> Tinting is **multiplicative** (source color × target color, alpha preserved): solid sprites become the target color; the alpha gradient of hold bodies is kept.
+> Only the chosen target is changed; everything else stays as-is. `T` (tail cap) is a transparent placeholder and is not tinted.
+> The originals in `Assets/` are never modified.
 
 ---
 
-## 6. Safety nets (against slip-ups)
+## 5. Score Percent
 
-- **Every Apply auto-backs-up**: files about to be replaced are copied into `backup/` with a timestamp.
-- **One-click restore**: the **Restore last backup** button (bottom-right) undoes the **most recent** Apply.
-- **Delete-then-write**: when switching long-note styles, old long-note body images (including o2jam's animated L-0~L-11 frames) are deleted before the new ones are written, so no stale animation frames linger.
+- **Aspect**: `16:9` `16:10` `4:3` `5:4` `5:3` `25:16`, or type e.g. `1600x1024` / `1.5625`. Affects the percentage placement and is shared with the `.ini editor` preview.
+- **Default (top-right)**: percentage at the top-right, under the score
+- **Middle (16:9 centered)**: a transparent bar pushes the percentage to the playfield's horizontal axis (16:9 golden ratio)
 
----
-
-## 7. Cautions (please read first)
-
-1. **Long-note heads have top priority.** If you apply a long note first and then a tap note, the tap head may not cover the long-note head, and the program warns you. Recommended order: **Apply Tap first, then Apply Long**. When a conflict dialog appears:
-   - "Apply tap only" = swap tap only, keep the old long-note head;
-   - "Tap + LN head" = swap both tap and long-note head (recommended);
-   - "Apply LN only" = swap long-note body only, keep the old long-note head (appears when the new long-note style has no head images of its own);
-   - "Cancel" = do nothing.
-
-2. **Apply Column Width overwrites manual layout.** If you used Apply Layout to tweak `skin.ini` by hand, then click Apply Column Width, your manual tweak is replaced by the preset version. Want "preset width + custom layout"? **Apply Column Width first, then do Apply Layout** (or just use Apply Layout and skip the preset).
-
-3. **Restore last backup only undoes the MOST RECENT Apply.** It does not roll back across multiple applies. To recover an earlier state, go into `backup/`, find the timestamped folder, and restore those files manually.
-
-4. **Don't run two instances at once.** Two instances would write `skin.ini` and `backup/` simultaneously and could conflict or corrupt backups.
-
-5. **Restart / switch skins to see changes.** osu! caches skin assets; after applying, switch to another skin and back, or restart osu!, for the new sprites to refresh.
-
-6. **Move the program together with `presets/`.** Presets live in `presets/` next to the program. If you copy `SkinCustomizer.exe` elsewhere, the presets won't follow (unless you point the preset folder to the original location in Settings). `settings.json` (skin root + preset folder) also sits next to the program; those paths are stored **relative to the program folder**, so as long as you copy the whole skin folder together, it works on any machine and any drive letter.
-
-7. **Always click Apply after changing a tab.** Selecting in a list or radio without clicking Apply leaves the skin files unchanged.
+| Button | What it does |
+|---|---|
+| **Apply Score Percent** | Copies the selected assets to the skin root (vanilla + @2x together) |
 
 ---
 
-## 8. File structure (inside this folder)
+## 6. Selection Mod
+
+- **Full version**: icons with full mod-name captions
+- **Simple version**: compact icons
+
+| Button | What it does |
+|---|---|
+| **Apply Selection Mod** | Applies the selected mod icon set |
+
+---
+
+## 7. .ini editor
+
+Left: **live preview**. Right: **parameter table** and **parameter help**.
+
+### Top controls
+
+| Control / button | What it does |
+|---|---|
+| **Keys** | 1–18K; switching updates the preview and the parameter table to that key count's `[Mania]` section |
+| **Client** | `stable` / `lazer` (affects some help texts and hints) |
+| **Layout** | `Fixed Lane` / `Fixed Playfield` (rules below) |
+| **4+6K** | 10K only: switches to the 4+6 layout (ten 100-wide lanes with negative spacing) |
+| **Apply Layout** | Writes the current layout rule into the root `skin.ini` (all key-count sections) |
+| **Refresh** | Re-reads the root `skin.ini` and syncs the dropdown to the actual layout |
+
+**Layout rules (default values — do not edit lightly):**
+
+| Layout | Rule |
+|---|---|
+| **Fixed Lane** | all key counts: `ColumnStart = 85`, lane width **57** (9K total 513, right edge 598); 10–18K also 57, overflow is left to osu's scaling |
+| **Fixed Playfield** | total width = `456 × 0.618` (1–9K) / doubled (10–18K); lane = total ÷ keys (rounded); `ColumnStart = 326 − total/2` (326 is the 16:9 golden-ratio point, 61.8% from the right); 4K = width 70 / start 186 |
+
+> The dropdown is only the **preview/edit target**: selecting Fixed Lane while the file is still Fixed Playfield shows the Fixed-Lane rule values in the table and preview — **without writing anything**. Press **Apply Layout** to write it.
+> **Refresh** or a restart syncs the dropdown back to the file's actual layout.
+
+### Parameter table
+
+- **Click a row**: edit box + help appear below (including the osu default and stable/lazer differences)
+- **Edit the value**: the preview updates instantly (pending), **but nothing is written**
+- **Press Apply (or Enter)**: writes that value into the current key-count section of the root `skin.ini` (only that line changes; the rest keeps its formatting)
+- **Changing Keys / Layout / Refresh**: clears un-applied pending edits
+
+| Button | What it does |
+|---|---|
+| **Apply** (parameter area) | Writes the one parameter being edited into the current key-count section |
+| **Apply Layout** | Writes the whole layout geometry (ColumnStart/ColumnWidth/ColumnSpacing/ColumnLineWidth, …) into all key-count sections |
+| **Refresh** | Re-reads `skin.ini`; discards un-applied edits |
+
+> ⚠️ Press `Apply` after editing a parameter, or it stays a preview; switching away clears it.
+
+---
+
+## 8. Tweaks
+
+Adjust the root's **Combo numbers** and **mania hit textures**: color, opacity, size.
+
+### Combo numbers (one group)
+
+- **Color mode**: RGB / HSL / OKLCH
+- **Opacity**: 0–100
+- **Scale**: 10–300%
+- **`@2x follows scale`**: ticked = @2x uses the same scale; unticked = a separate `@2x scale` slider
+- Preview: 0/1/2/3 thumbnails
+
+### Mania hit textures (per image)
+
+- **Hit image**: dropdown `300 / 200 / 100 / 50 / 0 / 300g`
+- Each image independently: color / opacity / scale
+- Preview: the current hit image
+
+| Button | What it does |
+|---|---|
+| **Apply Combo** | Overwrites the root `combo-*.png` (including @2x) with the Combo adjustments |
+| **Restore Combo** | Restores Combo to the factory images (from `Custom/orig/combo/`) |
+| **Apply Hit** | Overwrites the current hit image with its adjustments |
+| **Restore Hit** | Restores the hit images to the factory ones (from `Custom/orig/hit/`) |
+
+**How it works:**
+
+- Before the first apply, the root originals are saved to **`Custom/orig/`** (factory snapshot)
+- Apply regenerates from the factory snapshot and overwrites the root files (repeated edits never stack)
+- **Opacity 100% = fully opaque**: the original combo digits are only ~20% opaque and hits ~75%; 100% makes them fully opaque
+- After applying, the `.ini editor` preview is refreshed
+
+> ⚠️ Do not delete `Custom/orig/` — it is the factory reference for Restore. If it is missing, Restore falls back to `backup/latest`; if neither exists it reports that nothing can be restored.
+
+---
+
+## 9. Backup & restore
+
+| Feature | What it does |
+|---|---|
+| **Auto backup** | Before every Apply, replaced files are saved to `backup/latest` |
+| **Restore last backup** (bottom-right) | Undoes the **most recent** Apply |
+| **`Custom/orig/`** | Factory snapshot of Combo / Hit, used by `Restore Combo` / `Restore Hit` |
+| **Notes → Restore default** | Points note paths back at `Assets/...` (originals were never modified) |
+
+> Presets are backed up before applying as well. `backup/latest` keeps only the latest step; for earlier states look in `backup/` manually.
+
+---
+
+## 10. Things to watch out for
+
+1. **Press Apply after changing things**: selecting/editing without pressing the button writes nothing; switching away clears pending edits.
+2. **Apply Layout ≠ parameter Apply**: the former writes the whole layout (all key counts); the latter writes one field of the current key count.
+3. **Apply Tap first, then Apply Long** (wrong order triggers a confirmation dialog).
+4. **Don't run two instances at once** (both would write `skin.ini` and backups).
+5. **Switch skins or restart osu! after applying**: osu! caches textures.
+6. **Moving the program**: `presets/`, `settings.json`, `state.json` live next to the program; copying only the exe won't bring presets. In standalone mode the skin path is absolute — if osu! moves, use `Settings…` → `Relocate / re-detect all paths`.
+7. **Don't delete `Custom/orig/`**; `Custom/notes/` may be removed (Restore default clears the parameters).
+8. **Presets get bigger**: modified textures are copied into the preset folder (modified only).
+9. To go back to the default textures: `Restore` for Combo/Hit; `Restore default` for Notes.
+
+---
+
+## 11. File layout
 
 ```
-Skin Customizer/
-  SkinCustomizer.exe   # the built program (double-click to run, no Python)
-  skin_customizer.py   # the same source (run with Python; edit this to change features)
-  README.md            # this guide
-  presets/             # auto-created; your saved presets
-  backup/              # auto-created; timestamped backups of every Apply
-  settings.json        # auto-created; remembers skin root and preset folder (relative paths, portable)
-  state.json           # auto-created; remembers last-applied tap/long choices
+7912 Skin Customizer/
+  SkinCustomizer.exe    # packaged program
+  skin_customizer.py    # source
+  README-zh.md / README-eg.md
+  presets/              # presets (travel with the program)
+  backup/               # backup of the most recent Apply
+  settings.json         # paths + language
+  state.json            # last applied tap/LN styles
 ```
 
----
+Skin root (`7912 v1.5/`):
 
-Made for the **7912 v1.4** osu!mania skin.
+```
+skin.ini                # root config (written by the .ini editor)
+tweaks.json             # texture tweak parameters
+Custom/                 # player customizations (can be backed up / removed as a whole)
+  notes/{id}/…          # custom note color scheme
+  orig/combo/           # Combo factory snapshot
+  orig/hit/             # Hit factory snapshot
+Assets/                 # read-only materials (never modified)
+```
