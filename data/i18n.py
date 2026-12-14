@@ -141,6 +141,17 @@ _ZH = {
     "Full version": "完整版",
     "Simple version": "简洁版",
     "Apply Selection Mod": "应用选择模组",
+    # ---- Notes custom color ----
+    "Custom color (tint)": "自定义颜色（染色）",
+    "Color mode:": "颜色模式：",
+    "Pick…": "取色…",
+    "Opacity:": "透明度：",
+    "Apply color": "应用颜色",
+    "Restore default": "还原默认",
+    "Select a tap or long-note style first.": "请先选择单点或长条样式。",
+    "Applied: %s": "已应用：%s",
+    "Restored default note path.": "已还原为默认 note 路径。",
+    "Nothing to restore.": "没有可还原的内容。",
     # ---- parameter groups ----
     "Tracks": "轨道",
     "Judgement line": "判定线",

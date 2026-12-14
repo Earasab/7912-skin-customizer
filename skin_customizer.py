@@ -74,6 +74,7 @@ try:
     from data.ini_model import SkinIni
     from data.commands import NOTE_LAYOUT
     from data.param_help import WIKI_URL, help_for, client_diff_for
+    from data import tweaks as _tw
     from data.catalog import Catalog
     from render.mania_preview import ManiaPreview
     from render.mania_skin_preview import SkinPreview
@@ -3362,6 +3363,7 @@ class NotesTab(ttk.Frame):
         self.sel_ln = None       # remembered long-note Scheme (persists across clicks)
         self.active_list = "tap"
         self.refresh_lists(restore_palette=True)
+        self._build_tw_area()
 
     def _fill(self, lb, schemes):
         lb.delete(0, tk.END)
@@ -3454,6 +3456,260 @@ class NotesTab(ttk.Frame):
         other = self.ln_lb if which == "tap" else self.tap_lb
         other.selection_clear(0, tk.END)
         self.refresh_preview()
+
+    # -- 自定义颜色（note 染色 + 透明度） ---------------------------------- #
+    def _build_tw_area(self):
+        lf = tk.LabelFrame(self, text=t("Custom color (tint)"))
+        lf.pack(fill="x", padx=12, pady=(0, 8))
+        self._tw_mode = tk.StringVar(value="rgb")
+        self._tw_rgb = [255, 255, 255]
+        self._tw_alpha = tk.DoubleVar(value=100.0)
+        self._tw_busy = True
+        self._tw_img = None
+
+        top = tk.Frame(lf)
+        top.pack(fill="x", padx=6, pady=(4, 0))
+        tk.Label(top, text=t("Color mode:")).pack(side="left")
+        for m, label in (("rgb", "RGB"), ("hsl", "HSL"), ("oklch", "OKLCH")):
+            tk.Radiobutton(top, text=label, value=m, variable=self._tw_mode,
+                           command=self._on_tw_mode).pack(side="left", padx=(6, 0))
+
+        self._tw_rgb_frame = tk.Frame(lf)
+        self._tw_hsl_frame = tk.Frame(lf)
+        self._tw_oklch_frame = tk.Frame(lf)
+        self._tw_hex = tk.StringVar(value="#ffffff")
+        self._tw_r = tk.StringVar(value="255")
+        self._tw_g = tk.StringVar(value="255")
+        self._tw_b = tk.StringVar(value="255")
+        tk.Label(self._tw_rgb_frame, text="Hex:").pack(side="left")
+        tk.Entry(self._tw_rgb_frame, textvariable=self._tw_hex, width=9).pack(side="left", padx=(2, 6))
+        for lab, var in (("R", self._tw_r), ("G", self._tw_g), ("B", self._tw_b)):
+            tk.Label(self._tw_rgb_frame, text=lab).pack(side="left")
+            tk.Entry(self._tw_rgb_frame, textvariable=var, width=4).pack(side="left", padx=(2, 4))
+        tk.Button(self._tw_rgb_frame, text=t("Pick…"), command=self._tw_pick).pack(side="left", padx=(4, 0))
+        for var in (self._tw_hex, self._tw_r, self._tw_g, self._tw_b):
+            var.trace_add("write", lambda *a: self._on_tw_input("rgb"))
+
+        self._tw_h = tk.StringVar(value="0")
+        self._tw_s = tk.StringVar(value="0")
+        self._tw_l = tk.StringVar(value="100")
+        for lab, var in (("H°", self._tw_h), ("S%", self._tw_s), ("L%", self._tw_l)):
+            tk.Label(self._tw_hsl_frame, text=lab).pack(side="left")
+            tk.Entry(self._tw_hsl_frame, textvariable=var, width=5).pack(side="left", padx=(2, 6))
+        for var in (self._tw_h, self._tw_s, self._tw_l):
+            var.trace_add("write", lambda *a: self._on_tw_input("hsl"))
+
+        self._tw_ok_l = tk.StringVar(value="1.0")
+        self._tw_ok_c = tk.StringVar(value="0.0")
+        self._tw_ok_h = tk.StringVar(value="0")
+        for lab, var in (("L", self._tw_ok_l), ("C", self._tw_ok_c), ("H°", self._tw_ok_h)):
+            tk.Label(self._tw_oklch_frame, text=lab).pack(side="left")
+            tk.Entry(self._tw_oklch_frame, textvariable=var, width=5).pack(side="left", padx=(2, 6))
+        for var in (self._tw_ok_l, self._tw_ok_c, self._tw_ok_h):
+            var.trace_add("write", lambda *a: self._on_tw_input("oklch"))
+
+        self._tw_rgb_frame.pack(fill="x", padx=6, pady=(4, 0))
+
+        row = tk.Frame(lf)
+        row.pack(fill="x", padx=6, pady=(4, 0))
+        tk.Label(row, text=t("Opacity:")).pack(side="left")
+        tk.Scale(row, from_=0, to=100, orient="horizontal", variable=self._tw_alpha,
+                 length=160, command=lambda *a: self._tw_refresh()).pack(side="left")
+        self._tw_alpha_lbl = tk.Label(row, text="100%")
+        self._tw_alpha_lbl.pack(side="left", padx=(4, 0))
+
+        row2 = tk.Frame(lf)
+        row2.pack(fill="x", padx=6, pady=(4, 0))
+        self._tw_preview = tk.Label(row2, bg="#181a20")
+        self._tw_preview.pack(side="left")
+        btns = tk.Frame(row2)
+        btns.pack(side="left", padx=(10, 0))
+        tk.Button(btns, text=t("Apply color"), command=self.apply_tw_color,
+                  bg="#2e7d32", fg="white").pack(anchor="w")
+        tk.Button(btns, text=t("Restore default"), command=self.restore_tw_color).pack(anchor="w", pady=(4, 0))
+        self._tw_status = tk.Label(btns, text="", fg="#666", font=("Segoe UI", 8))
+        self._tw_status.pack(anchor="w")
+        self._tw_busy = False
+        self._tw_refresh()
+
+    def _on_tw_mode(self):
+        mode = self._tw_mode.get()
+        for f in (self._tw_rgb_frame, self._tw_hsl_frame, self._tw_oklch_frame):
+            f.pack_forget()
+        frame = {"rgb": self._tw_rgb_frame, "hsl": self._tw_hsl_frame,
+                 "oklch": self._tw_oklch_frame}.get(mode, self._tw_rgb_frame)
+        frame.pack(fill="x", padx=6, pady=(4, 0))
+        self._tw_sync_inputs(mode)
+        self._tw_refresh()
+
+    def _tw_sync_inputs(self, mode):
+        self._tw_busy = True
+        try:
+            if mode == "rgb":
+                self._tw_hex.set(_tw.rgb_to_hex(self._tw_rgb))
+                self._tw_r.set(str(self._tw_rgb[0]))
+                self._tw_g.set(str(self._tw_rgb[1]))
+                self._tw_b.set(str(self._tw_rgb[2]))
+            elif mode == "hsl":
+                h, s, l = _tw.rgb_to_hsl(self._tw_rgb)
+                self._tw_h.set("%.0f" % h)
+                self._tw_s.set("%.0f" % s)
+                self._tw_l.set("%.0f" % l)
+            else:
+                L, C, H = _tw.rgb_to_oklch(self._tw_rgb)
+                self._tw_ok_l.set("%.2f" % L)
+                self._tw_ok_c.set("%.3f" % C)
+                self._tw_ok_h.set("%.0f" % H)
+        finally:
+            self._tw_busy = False
+
+    def _on_tw_input(self, mode):
+        if self._tw_busy:
+            return
+        try:
+            if mode == "rgb":
+                try:
+                    hexv = self._tw_hex.get().strip()
+                    if hexv and not self._tw_r.get().strip().isdigit():
+                        self._tw_rgb = list(_tw.hex_to_rgb(hexv))
+                    else:
+                        self._tw_rgb = [max(0, min(255, int(float(self._tw_r.get() or 0)))),
+                                        max(0, min(255, int(float(self._tw_g.get() or 0)))),
+                                        max(0, min(255, int(float(self._tw_b.get() or 0))))]
+                except ValueError:
+                    return
+                self._tw_busy = True
+                try:
+                    self._tw_hex.set(_tw.rgb_to_hex(self._tw_rgb))
+                finally:
+                    self._tw_busy = False
+            elif mode == "hsl":
+                self._tw_rgb = list(_tw.hsl_to_rgb(float(self._tw_h.get() or 0),
+                                                   float(self._tw_s.get() or 0),
+                                                   float(self._tw_l.get() or 0)))
+            else:
+                self._tw_rgb = list(_tw.oklch_to_rgb(float(self._tw_ok_l.get() or 0),
+                                                     float(self._tw_ok_c.get() or 0),
+                                                     float(self._tw_ok_h.get() or 0)))
+        except ValueError:
+            return
+        self._tw_refresh()
+
+    def _tw_pick(self):
+        try:
+            from tkinter import colorchooser
+            rgb, _hex = colorchooser.askcolor(color=_tw.rgb_to_hex(self._tw_rgb), parent=self)
+        except Exception:
+            rgb = None
+        if rgb:
+            self._tw_rgb = [int(round(c)) for c in rgb]
+            self._tw_sync_inputs(self._tw_mode.get())
+            self._tw_refresh()
+
+    def _tw_refresh(self):
+        if getattr(self, "_tw_busy", False):
+            return
+        self._tw_alpha_lbl.configure(text="%d%%" % int(round(self._tw_alpha.get())))
+        scheme = self.sel_tap if self.active_list == "tap" else self.sel_ln
+        im = self._tw_preview_image(scheme) if scheme else None
+        self._tw_img = None
+        if im is not None:
+            self._tw_img = ImageTk.PhotoImage(im)
+            self._tw_preview.configure(image=self._tw_img, text="", bg="#181a20")
+        else:
+            self._tw_preview.configure(image="", text="—", bg="#181a20", fg="#666")
+
+    def _tw_preview_image(self, scheme):
+        items = []
+        for base in ("mania-note1", "mania-note2", "mania-noteS",
+                     "mania-note1H", "mania-note2H", "mania-noteSH"):
+            p = os.path.join(scheme.path, base + ".png")
+            if not os.path.isfile(p):
+                continue
+            try:
+                im = Image.open(p).convert("RGBA")
+            except Exception:
+                continue
+            im = _tw.apply_transform(im, rgb=self._tw_rgb,
+                                     alpha=float(self._tw_alpha.get()) / 100.0)
+            items.append(im)
+        if not items:
+            return None
+        th = 40
+        scaled = []
+        for im in items:
+            w, h = im.size
+            nw = max(1, int(round(w * th / max(1, h))))
+            scaled.append(im.resize((nw, th)))
+        pad = 8
+        total_w = sum(im.width for im in scaled) + pad * (len(scaled) + 1)
+        out = Image.new("RGBA", (total_w, th + pad * 2), (24, 26, 32, 255))
+        x = pad
+        for im in scaled:
+            out.alpha_composite(im, (x, pad))
+            x += im.width + pad
+        return out
+
+    def _tw_build(self):
+        root = self.app.output_root
+        ip = os.path.join(root, "skin.ini")
+        if not os.path.isfile(ip):
+            return None, None
+        return SkinIni.load(ip), ip
+
+    def apply_tw_color(self):
+        pal = self.pal_var.get()
+        tap, ln = self.sel_tap, self.sel_ln
+        if not (tap or ln):
+            self._tw_status.configure(text=t("Select a tap or long-note style first."))
+            return
+        root = self.app.output_root
+        ini, ip = self._tw_build()
+        if ini is None:
+            return
+        try:
+            _prepare_latest_backup(self.app.backup_base)
+            backup_files(root, ["skin.ini"], os.path.join(self.app.backup_base, BACKUP_LATEST))
+        except Exception:
+            pass
+        info = _tw.build_note_scheme(root, ini, pal, tap.name if tap else "",
+                                     ln.name if ln else "", self._tw_rgb,
+                                     float(self._tw_alpha.get()) / 100.0)
+        ini.save(ip)
+        data = _tw.load_tweaks(root)
+        data["notes"] = {
+            "scheme": info["id"], "palette": pal,
+            "tap": tap.name if tap else "", "ln": ln.name if ln else "",
+            "color": _tw.rgb_to_hex(self._tw_rgb),
+            "alpha": float(self._tw_alpha.get()) / 100.0,
+        }
+        _tw.save_tweaks(root, data)
+        self._tw_status.configure(text=t("Applied: %s") % info["id"])
+        self.app.set_status("Tweaks: note color applied (%s)" % info["id"])
+        tab = getattr(self.app, "tab_skin", None)
+        if tab is not None:
+            tab.reload_ini()
+
+    def restore_tw_color(self):
+        root = self.app.output_root
+        ini, ip = self._tw_build()
+        if ini is None:
+            return
+        n = _tw.restore_note_scheme(root, ini)
+        if n:
+            try:
+                _prepare_latest_backup(self.app.backup_base)
+                backup_files(root, ["skin.ini"], os.path.join(self.app.backup_base, BACKUP_LATEST))
+            except Exception:
+                pass
+            ini.save(ip)
+        data = _tw.load_tweaks(root)
+        data.pop("notes", None)
+        _tw.save_tweaks(root, data)
+        self._tw_status.configure(text=t("Restored default note path.") if n else t("Nothing to restore."))
+        tab = getattr(self.app, "tab_skin", None)
+        if tab is not None:
+            tab.reload_ini()
 
     def refresh_preview(self):
         # One "active" scheme (whichever list the user last clicked) drives all
