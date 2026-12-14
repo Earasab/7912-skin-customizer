@@ -74,6 +74,7 @@ try:
     from data.param_help import WIKI_URL, help_for, client_diff_for
     from data.catalog import Catalog
     from render.mania_preview import ManiaPreview
+    from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
 except ImportError:
     _HAS_SKIN_EDITOR = False
@@ -3763,7 +3764,7 @@ class SkinEditorTab(ttk.Frame):
         self.canvas = tk.Canvas(left, bg="#16181f", highlightthickness=0,
                                 width=420, height=520)
         self.canvas.pack(fill="both", expand=True)
-        self.preview = ManiaPreview(self.canvas, skin_root=self.app.output_root)
+        self.preview = SkinPreview(self.canvas, None, self.app.output_root, keys=4)
         pw.add(left, weight=1)
 
         right_pw = ttk.PanedWindow(pw, orient="vertical")
@@ -3882,13 +3883,17 @@ class SkinEditorTab(ttk.Frame):
             self.canvas.create_text(10, 10, anchor="nw", fill="#888",
                                     text="skin.ini not found")
             return
-        self.preview.draw(self._ini, keys=self._keys(), aspect=self._aspect(),
-                          client=self.mode_var.get())
+        self.preview.ini = self._ini
+        self.preview.aspect = self._aspect()
+        self.preview.aspect_label = self.aspect_var.get()
+        self.preview.draw(self._keys())
 
     def render_only(self):
         if self._ini is not None:
-            self.preview.draw(self._ini, keys=self._keys(), aspect=self._aspect(),
-                              client=self.mode_var.get())
+            self.preview.ini = self._ini
+            self.preview.aspect = self._aspect()
+            self.preview.aspect_label = self.aspect_var.get()
+            self.preview.draw(self._keys())
 
     # -- 参数表 ------------------------------------------------------------
     def _section(self):
