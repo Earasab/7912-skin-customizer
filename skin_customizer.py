@@ -58,7 +58,7 @@ import shutil
 import sys
 import uuid
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox, filedialog, simpledialog
 from datetime import datetime
 
 from PIL import Image, ImageDraw, ImageTk
@@ -3751,18 +3751,37 @@ class SkinEditorTab(ttk.Frame):
 
         right = tk.Frame(body, width=340)
         right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
-        tk.Label(right, text="Parameters (read-only for now)",
-                 font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+        tk.Label(right, text="Parameters", font=("Segoe UI", 9, "bold"),
+                 anchor="w").pack(fill="x")
+
+        # 底部编辑区（先 pack，占住底部）
+        edit = tk.Frame(right)
+        edit.pack(side="bottom", fill="x", pady=(6, 0))
+        self.edit_label = tk.Label(edit, text="选中上方参数后可编辑", anchor="w",
+                                   font=("Segoe UI", 9), fg="#666")
+        self.edit_label.pack(fill="x")
+        row = tk.Frame(edit)
+        row.pack(fill="x", pady=(2, 0))
+        self.edit_var = tk.StringVar()
+        self.edit_entry = tk.Entry(row, textvariable=self.edit_var)
+        self.edit_entry.pack(side="left", fill="x", expand=True)
+        self.edit_entry.bind("<Return>", lambda e: self.apply_edit())
+        tk.Button(row, text="Apply", command=self.apply_edit).pack(side="left", padx=(4, 0))
+
         self.tree = ttk.Treeview(right, columns=("value",), show="tree headings",
-                                 height=24)
+                                 height=20)
         self.tree.heading("#0", text="Field")
         self.tree.heading("value", text="Value")
-        self.tree.column("#0", width=190)
-        self.tree.column("value", width=130)
+        self.tree.column("#0", width=180)
+        self.tree.column("value", width=140)
         sb = ttk.Scrollbar(right, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_select())
+        self.tree.bind("<Double-1>", lambda e: self._edit_dialog())
+        self._item_keys = {}
+        self._edit_key = None
 
         self.keys_var.trace_add("write", lambda *a: self.render())
         self.aspect_var.trace_add("write", lambda *a: self.render())
@@ -3810,6 +3829,7 @@ class SkinEditorTab(ttk.Frame):
 
     def fill_params(self):
         self.tree.delete(*self.tree.get_children())
+        self._item_keys = {}
         sec = self._section()
         if sec is None:
             self.tree.insert("", "end", text="(no [Mania] section for this key count)")
@@ -3818,20 +3838,81 @@ class SkinEditorTab(ttk.Frame):
             parent = self.tree.insert("", "end", text=group, open=True, values=("",))
             for key in fields:
                 val = sec.get(key)
-                self.tree.insert(parent, "end", text=key,
-                                 values=(val if val is not None else "—",))
+                iid = self.tree.insert(parent, "end", text=key,
+                                       values=(val if val is not None else "—",))
+                self._item_keys[iid] = key
             if group == "轨道":
                 for i in range(self._keys()):
                     key = "Colour%d" % (i + 1)
                     val = sec.get(key)
-                    self.tree.insert(parent, "end", text=key,
-                                     values=(val if val is not None else "—",))
+                    iid = self.tree.insert(parent, "end", text=key,
+                                           values=(val if val is not None else "—",))
+                    self._item_keys[iid] = key
             if group == "光效":
                 for i in range(self._keys()):
                     key = "ColourLight%d" % (i + 1)
                     val = sec.get(key)
-                    self.tree.insert(parent, "end", text=key,
-                                     values=(val if val is not None else "—",))
+                    iid = self.tree.insert(parent, "end", text=key,
+                                           values=(val if val is not None else "—",))
+                    self._item_keys[iid] = key
+
+    # -- 参数编辑 ----------------------------------------------------------
+    def _edit_dialog(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        key = self._item_keys.get(sel[0])
+        if not key:
+            return
+        sec = self._section()
+        cur = (sec.get(key) if sec is not None else None) or ""
+        val = simpledialog.askstring(
+            "编辑 %s" % key,
+            "新值（留空 = 删除该行，回到 osu 默认）",
+            initialvalue=cur, parent=self)
+        if val is None:
+            return
+        self._edit_key = key
+        self.edit_var.set(val)
+        self.apply_edit()
+
+    def _on_select(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        key = self._item_keys.get(sel[0])
+        if not key:
+            return
+        self._edit_key = key
+        sec = self._section()
+        val = sec.get(key) if sec is not None else None
+        self.edit_label.configure(text=key, fg="#1a1a1a")
+        self.edit_var.set(val if val is not None else "")
+        self.edit_entry.focus_set()
+
+    def apply_edit(self):
+        key = self._edit_key
+        if not key or self._ini is None:
+            return
+        sec = self._section()
+        if sec is None:
+            return
+        value = self.edit_var.get().strip()
+        # 空值 = 删除该行，回到 osu 默认
+        path = self.ini_path()
+        try:
+            _prepare_latest_backup(self.app.backup_base)
+            backup_files(self.app.output_root, ["skin.ini"],
+                         os.path.join(self.app.backup_base, BACKUP_LATEST))
+        except OSError:
+            pass
+        if value == "":
+            sec.remove(key)
+        else:
+            sec.set(key, value)
+        self._ini.save(path)
+        self.reload_ini()
+        self.app.set_status("Skin Editor: %s = %s (saved)" % (key, value or "removed"))
 
 
 # --------------------------------------------------------------------------- #
