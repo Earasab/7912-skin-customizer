@@ -1099,6 +1099,77 @@ def apply_width_rule(root, mode, four_six=False, do_backup=True, backup_base=Non
             'backed_up': 1 if (do_backup and backup_base) else 0}
 
 
+def _snapshot_preset_tweaks(root, preset_dir):
+    """把当前根目录的 tweaks（参数 + 自定义图）复制进预设目录。返回快照的文件数。"""
+    tdata = _tw.load_tweaks(root)
+    if not (tdata.get("notes") or tdata.get("combo") or tdata.get("hit")):
+        return 0
+    dst = os.path.join(preset_dir, "tweaks")
+    os.makedirs(dst, exist_ok=True)
+    n = 0
+    with open(os.path.join(dst, "tweaks.json"), "w", encoding="utf-8") as f:
+        json.dump(tdata, f, indent=2, ensure_ascii=False)
+    notes = tdata.get("notes") or {}
+    sid = notes.get("scheme")
+    if sid:
+        src = os.path.join(root, "Custom", "notes", sid)
+        if os.path.isdir(src):
+            for dp, _dn, fns in os.walk(src):
+                for fn in fns:
+                    sf = os.path.join(dp, fn)
+                    tf = os.path.join(dst, "notes", sid, os.path.relpath(sf, src))
+                    os.makedirs(os.path.dirname(tf), exist_ok=True)
+                    shutil.copy2(sf, tf)
+                    n += 1
+    for group in ("combo", "hit"):
+        if tdata.get(group):
+            gdir = os.path.join(dst, group)
+            os.makedirs(gdir, exist_ok=True)
+            for fn in _tw._file_list(root, group):
+                sf = os.path.join(root, fn)
+                if os.path.isfile(sf):
+                    shutil.copy2(sf, os.path.join(gdir, fn))
+                    n += 1
+    return n
+
+
+def _apply_preset_tweaks(root, preset_dir):
+    """把预设目录里的 tweaks（图 + 参数）复制回根目录。返回写入的文件数。"""
+    src = os.path.join(preset_dir, "tweaks")
+    if not os.path.isdir(src):
+        return 0
+    n = 0
+    ndir = os.path.join(src, "notes")
+    if os.path.isdir(ndir):
+        for dp, _dn, fns in os.walk(ndir):
+            for fn in fns:
+                sf = os.path.join(dp, fn)
+                tf = os.path.join(root, "Custom", "notes",
+                                  os.path.relpath(sf, ndir))
+                os.makedirs(os.path.dirname(tf), exist_ok=True)
+                shutil.copy2(sf, tf)
+                n += 1
+    for group in ("combo", "hit"):
+        gdir = os.path.join(src, group)
+        if os.path.isdir(gdir):
+            for fn in os.listdir(gdir):
+                sf = os.path.join(gdir, fn)
+                if os.path.isfile(sf):
+                    shutil.copy2(sf, os.path.join(root, fn))
+                    n += 1
+    tp = os.path.join(src, "tweaks.json")
+    if os.path.isfile(tp):
+        try:
+            with open(tp, "r", encoding="utf-8") as f:
+                tdata = json.load(f)
+            cur = _tw.load_tweaks(root)
+            cur.update(tdata)
+            _tw.save_tweaks(root, cur)
+        except Exception:
+            pass
+    return n
+
+
 def apply_ini_snapshot(root, variant, do_backup=True, backup_base=None, dry_run=False):
     """用预设保存的完整 skin.ini 快照覆盖根目录（整份复制，不做字段级合并）。
 
@@ -2480,6 +2551,13 @@ class App(tk.Tk):
         cw = meta.get("columnwidth")
         preset_ini_paths = os.path.join(meta.get("dir", ""), PRESET_INI)
         if (notes or cw) and os.path.isfile(preset_ini_paths):
+            # 先恢复 tweaks（自定义 note 方案图 + combo/hit 覆盖图），再应用 ini 快照
+            try:
+                tw_n = _apply_preset_tweaks(self.output_root, meta.get("dir", ""))
+            except Exception:
+                tw_n = 0
+            if tw_n:
+                applied.append("tweaks (%d file(s))" % tw_n)
             variant = {"name": f"preset:{meta.get('name','')}", "file": preset_ini_paths}
             ops.append((apply_ini_snapshot, (self.output_root, variant)))
             applied.append("skin.ini (full snapshot)")
@@ -2907,6 +2985,14 @@ class PresetTab(ttk.Frame):
                 self.app.set_status(f"Preset '{name}' saved.")
             dlg.destroy()
             self.reload_presets()
+            # 把当前 tweaks（参数 + 自定义图）快照进刚保存的预设
+            for p in self.presets:
+                if p.get("name") == name:
+                    try:
+                        _snapshot_preset_tweaks(self.app.output_root, p["dir"])
+                    except Exception:
+                        pass
+                    break
             # Re-select the preset we just edited/created so its details panel
             # refreshes and the user can see the saved change immediately.
             sel_id = meta.get("id") if editing else None
