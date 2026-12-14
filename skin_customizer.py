@@ -71,6 +71,8 @@ if _HERE not in sys.path:
 try:
     from data.ini_model import SkinIni
     from data.commands import NOTE_LAYOUT
+    from data.param_help import WIKI_URL, help_for
+    from data.catalog import Catalog
     from render.mania_preview import ManiaPreview
     _HAS_SKIN_EDITOR = True
 except ImportError:
@@ -3742,10 +3744,11 @@ class SkinEditorTab(ttk.Frame):
         body.pack(fill="both", expand=True, padx=10, pady=(0, 8))
         body.rowconfigure(0, weight=1)
         body.columnconfigure(0, weight=0)
-        body.columnconfigure(1, weight=0, minsize=340)
+        body.columnconfigure(1, weight=0, minsize=280)
+        body.columnconfigure(2, weight=1, minsize=240)
 
         self.canvas = tk.Canvas(body, bg="#16181f", highlightthickness=0,
-                                width=520, height=420)
+                                width=330, height=480)
         self.canvas.grid(row=0, column=0, sticky="nsew")
         self.preview = ManiaPreview(self.canvas)
 
@@ -3782,6 +3785,23 @@ class SkinEditorTab(ttk.Frame):
         self.tree.bind("<Double-1>", lambda e: self._edit_dialog())
         self._item_keys = {}
         self._edit_key = None
+
+        # 第三列：参数说明
+        doc = tk.Frame(body, bg="#111318")
+        doc.grid(row=0, column=2, sticky="nsew", padx=(10, 0))
+        self.doc_title = tk.Label(doc, text="参数说明", anchor="w",
+                                  font=("Segoe UI", 11, "bold"),
+                                  bg="#111318", fg="#e6e6e6")
+        self.doc_title.pack(fill="x", pady=(0, 2))
+        self.doc_sub = tk.Label(doc, text="在上方参数表中选中一项",
+                                anchor="w", justify="left", wraplength=250,
+                                font=("Segoe UI", 9), bg="#111318", fg="#8a94a6")
+        self.doc_sub.pack(fill="x")
+        self.doc_text = tk.Text(doc, wrap="word", relief="flat", borderwidth=0,
+                                bg="#111318", fg="#c8cdd6", font=("Segoe UI", 9),
+                                padx=0, pady=6, height=16, highlightthickness=0)
+        self.doc_text.pack(fill="both", expand=True)
+        self.doc_text.configure(state="disabled")
 
         self.keys_var.trace_add("write", lambda *a: self.render())
         self.aspect_var.trace_add("write", lambda *a: self.render())
@@ -3889,6 +3909,39 @@ class SkinEditorTab(ttk.Frame):
         self.edit_label.configure(text=key, fg="#1a1a1a")
         self.edit_var.set(val if val is not None else "")
         self.edit_entry.focus_set()
+        self._show_help(key)
+
+    def _show_help(self, key):
+        info = help_for(key)
+        if info:
+            summary, body = info
+            self.doc_title.configure(text=key)
+            self.doc_sub.configure(text=summary)
+            parts = [body]
+            default = self._catalog_default(key)
+            if default:
+                parts.append("")
+                parts.append("osu 官方默认值：%s" % default)
+            parts.append("")
+            parts.append("参考：%s" % WIKI_URL)
+            content = "\n".join(parts)
+        else:
+            self.doc_title.configure(text=key)
+            self.doc_sub.configure(text="（暂无说明）")
+            content = ("这个字段还没有整理说明。\n\n"
+                       "osu 官方 wiki：\n%s" % WIKI_URL)
+        self.doc_text.configure(state="normal")
+        self.doc_text.delete("1.0", "end")
+        self.doc_text.insert("1.0", content)
+        self.doc_text.configure(state="disabled")
+
+    def _catalog_default(self, key):
+        try:
+            if not hasattr(self, "_catalog"):
+                self._catalog = Catalog()
+            return self._catalog.default_for(key)
+        except Exception:
+            return None
 
     def apply_edit(self):
         key = self._edit_key
@@ -3980,6 +4033,10 @@ def _show_relocated_notice(app, relocated):
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 
 
