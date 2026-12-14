@@ -3931,7 +3931,7 @@ class SkinEditorTab(ttk.Frame):
         cw = ""
         if sec is not None:
             cw = (sec.get("ColumnWidth") or "").split(",")[0].strip()
-        mode = "lane" if cw == "61" else "playfield"
+        mode = "lane" if cw in ("57", "61") else "playfield"
         sec10 = self._ini.mania_for(10)
         four_six = bool(sec10 is not None and sec10.get("ColumnSpacing"))
         return mode, four_six
