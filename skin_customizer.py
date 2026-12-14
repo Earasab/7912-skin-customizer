@@ -3623,9 +3623,20 @@ class NotesTab(ttk.Frame):
 
     def _tw_preview_image(self, scheme):
         items = []
-        for base in ("mania-note1", "mania-note2", "mania-noteS",
-                     "mania-note1H", "mania-note2H", "mania-noteSH"):
-            p = os.path.join(scheme.path, base + ".png")
+        paths = [os.path.join(scheme.path, base + ".png")
+                 for base in ("mania-note1", "mania-note2", "mania-noteS",
+                              "mania-note1H", "mania-note2H", "mania-noteSH")]
+        # LN-only scheme（没有 tap 图）：用 L 抽屉第一档的身体图预览
+        ldir = os.path.join(scheme.path, "L")
+        if os.path.isdir(ldir):
+            try:
+                subs = sorted(os.listdir(ldir))
+                if subs:
+                    for base in ("mania-note1L", "mania-note2L", "mania-noteSL"):
+                        paths.append(os.path.join(ldir, subs[0], base + ".png"))
+            except OSError:
+                pass
+        for p in paths:
             if not os.path.isfile(p):
                 continue
             try:
@@ -3637,12 +3648,10 @@ class NotesTab(ttk.Frame):
             items.append(im)
         if not items:
             return None
+        # note 素材是 1px 高的纯色条（如 2×1、42×1），游戏里靠拉伸显示；
+        # 预览不能等比缩放（42×1 会变成 1680 宽），统一拉伸成方块。
         th = 40
-        scaled = []
-        for im in items:
-            w, h = im.size
-            nw = max(1, int(round(w * th / max(1, h))))
-            scaled.append(im.resize((nw, th)))
+        scaled = [im.resize((th, th), Image.BILINEAR) for im in items]
         pad = 8
         total_w = sum(im.width for im in scaled) + pad * (len(scaled) + 1)
         out = Image.new("RGBA", (total_w, th + pad * 2), (24, 26, 32, 255))
