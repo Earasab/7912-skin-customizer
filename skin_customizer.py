@@ -2643,7 +2643,7 @@ class PresetTab(ttk.Frame):
         tk.Label(self,
                  text=t("A preset bundles your current choices from the other four "
                         "tabs into one fixed combo.\n"
-                        "Set up Notes / Column Width / Score Percent / Selection Mod the "
+                        "Set up Notes / skin.ini / Score Percent / Selection Mod the "
                         "way you like, then click \"New preset\" to snapshot them. "
                         "Applying a preset re-applies every category it stored; skipped "
                         "categories are left untouched."),
@@ -2873,7 +2873,7 @@ class PresetTab(ttk.Frame):
         # every category enabled so a previously-skipped one can be ticked on.
         add_check("notes", "Notes", notes_txt, pre_enabled["notes"],
                   (not editing) and not pre_enabled["notes"])
-        add_check("columnwidth", "Column Width", cw_txt, pre_enabled["columnwidth"],
+        add_check("columnwidth", "skin.ini", cw_txt, pre_enabled["columnwidth"],
                   (not editing) and not pre_enabled["columnwidth"])
         add_check("score_percent", "Score Percent", sp_txt, pre_enabled["score_percent"],
                   (not editing) and not pre_enabled["score_percent"])

@@ -73,11 +73,11 @@ _ZH = {
         "这个字段还没有整理说明。\n\nosu 官方 wiki：\n%s",
     # ---- Preset tab ----
     "A preset bundles your current choices from the other four tabs into one fixed combo.\n"
-    "Set up Notes / Column Width / Score Percent / Selection Mod the way you like, "
+    "Set up Notes / skin.ini / Score Percent / Selection Mod the way you like, "
     "then click \"New preset\" to snapshot them. Applying a preset re-applies every "
     "category it stored; skipped categories are left untouched.":
         "预设会把你在其他四个页签里的当前选择打包成一个固定组合。\n"
-        "先按喜好设置 音符 / 列宽 / 百分比 / 选择模组，再点“新建预设”把它们快照下来。\n"
+        "先按喜好设置 音符 / skin.ini / 百分比 / 选择模组，再点“新建预设”把它们快照下来。\n"
         "应用预设会重新应用它保存的每个类别；未保存的类别保持原样。",
     "New preset": "新建预设",
     "Delete": "删除",
