@@ -99,6 +99,7 @@ class ManiaPreview:
         self.skin_root = skin_root
         self._last_box = None
         self._photos = {}
+        self._digits = {}
         self.client = "stable"
 
     # -- 贴图加载 ----------------------------------------------------------
@@ -192,6 +193,56 @@ class ManiaPreview:
             photo = ImageTk.PhotoImage(im)
         except (OSError, ValueError):
             photo = None
+        self._photos[key] = photo
+        return photo
+
+    # -- HUD 数字（用皮肤的 score-/combo- 贴图拼字） -----------------------
+    def _digit_images(self, prefix: str) -> dict:
+        """扫描皮肤根目录，返回 {'0'..'9': 路径}（忽略 @2x）。"""
+        if prefix in self._digits:
+            return self._digits[prefix]
+        table = {}
+        if self.skin_root and os.path.isdir(self.skin_root):
+            for fn in os.listdir(self.skin_root):
+                low = fn.lower()
+                if not (low.startswith(prefix) and low.endswith(".png")):
+                    continue
+                if "@2x" in low:
+                    continue
+                core = low[len(prefix):-4].strip()
+                if len(core) == 1 and core.isdigit():
+                    table[core] = os.path.join(self.skin_root, fn)
+        self._digits[prefix] = table
+        return table
+
+    def _digit_photo(self, text: str, prefix: str, height_px: int, overlap: int = 0):
+        """把一串数字拼成一张图（高度统一），带缓存。"""
+        key = ("digits", prefix, text, int(height_px), int(overlap))
+        if key in self._photos:
+            return self._photos[key]
+        table = self._digit_images(prefix)
+        ims = []
+        for ch in str(text):
+            path = table.get(ch)
+            if not path:
+                continue
+            try:
+                im = Image.open(path).convert("RGBA")
+            except OSError:
+                continue
+            ratio = height_px / float(im.height)
+            ims.append(im.resize((max(1, int(im.width * ratio)), max(1, height_px)),
+                                 Image.LANCZOS))
+        if not ims:
+            self._photos[key] = None
+            return None
+        total_w = sum(i.width for i in ims) - overlap * max(0, len(ims) - 1)
+        canvas_img = Image.new("RGBA", (max(1, total_w), max(1, height_px)), (0, 0, 0, 0))
+        x = 0
+        for im in ims:
+            canvas_img.alpha_composite(im, (x, 0))
+            x += im.width - overlap
+        photo = ImageTk.PhotoImage(canvas_img)
         self._photos[key] = photo
         return photo
 
@@ -308,14 +359,16 @@ class ManiaPreview:
                 c.create_line(X(cols[0][0]), by, X(cols[-1][1]), by,
                               fill=bar_colour, width=max(1, int(bar_h * scale / 2)))
 
-        # 判定线
+        # 判定线：优先用 mania-stage-hint 贴图，缺失时画一条线
         if _flag(_pick(get("JudgementLine"), "1")):
-            jc = _hex(_color(get("ColourJudgementLine"), (255, 255, 255, 255)))
-            c.create_line(X(cols[0][0]), Y(hit_y), X(cols[-1][1]), Y(hit_y),
-                          fill=jc, width=max(1, int(2 * scale)))
-            # 判定线贴图（mania-stage-hint）用色块示意
-            c.create_rectangle(X(cols[0][0]), Y(hit_y), X(cols[-1][1]), Y(hit_y) + 4 * scale,
-                               fill=jc, outline="")
+            hint_path = self._resolve(get("StageHint")) or self._resolve("mania-stage-hint")
+            hint_photo = self._photo(hint_path, int((cols[-1][1] - cols[0][0]) * scale))
+            if hint_photo is not None:
+                c.create_image(X(cols[0][0]), Y(hit_y), image=hint_photo, anchor="nw")
+            else:
+                jc = _hex(_color(get("ColourJudgementLine"), (255, 255, 255, 255)))
+                c.create_line(X(cols[0][0]), Y(hit_y), X(cols[-1][1]), Y(hit_y),
+                              fill=jc, width=max(1, int(2 * scale)))
 
         # 打击光效：判定线附近的柔光条
         light_colours = []
@@ -366,21 +419,40 @@ class ManiaPreview:
                                        fill=_hex(light_colours[i]), outline="")
 
         # ---- HUD ----
-        # combo 数字：屏幕水平居中，垂直位置由 ComboPosition 决定
+        # 分数：皮肤的 score-0..9 拼字，右上角右对齐
+        score_h = max(8, int(28 * scale))
+        score_photo = self._digit_photo("1234567", "score-", score_h, 0)
+        if score_photo is not None:
+            c.create_image(sx + screen_w - 14 * scale, sy + 10 * scale,
+                           image=score_photo, anchor="ne")
+        else:
+            c.create_text(sx + screen_w - 12 * scale, sy + 14 * scale,
+                          text="1234567", anchor="ne", fill="#ffffff",
+                          font=("Consolas", max(7, int(13 * scale))))
+        # 准确度：数字 + %
+        acc_h = max(7, int(18 * scale))
+        acc_photo = self._digit_photo("9823", "score-", acc_h, 0)
+        if acc_photo is not None:
+            acc_x = sx + screen_w - 14 * scale
+            acc_y = sy + 12 * scale + score_h
+            c.create_image(acc_x, acc_y, image=acc_photo, anchor="ne")
+            c.create_text(acc_x, acc_y + 2, text="%", anchor="ne", fill="#e0e0e0",
+                          font=("Consolas", max(6, int(12 * scale))))
+        # combo：皮肤的 combo-0..9 拼字，屏幕水平居中
         combo_y = _num(get("ComboPosition"), 111)
-        c.create_text(sx + screen_w / 2, Y(combo_y), text="123",
-                      fill="#ffffff", font=("Segoe UI", max(10, int(30 * scale)), "bold"))
-        # 判定提示（hitburst）：ScorePosition 高度
+        combo_h = max(10, int(46 * scale))
+        combo_photo = self._digit_photo("123", "combo-", combo_h, 0)
+        if combo_photo is not None:
+            c.create_image(sx + screen_w / 2, Y(combo_y),
+                           image=combo_photo, anchor="center")
+        else:
+            c.create_text(sx + screen_w / 2, Y(combo_y), text="123",
+                          fill="#ffffff",
+                          font=("Segoe UI", max(10, int(30 * scale)), "bold"))
+        # 判定提示：本皮肤没有 hit300 贴图，回退文字
         score_pos = _num(get("ScorePosition"), 300)
         c.create_text(sx + screen_w / 2, Y(score_pos), text="300",
                       fill="#ffd24a", font=("Segoe UI", max(8, int(16 * scale)), "bold"))
-        # 分数 / 准确度：右上角
-        c.create_text(sx + screen_w - 12 * scale, sy + 14 * scale,
-                      text="1234567", anchor="ne", fill="#ffffff",
-                      font=("Consolas", max(7, int(13 * scale))))
-        c.create_text(sx + screen_w - 12 * scale, sy + 30 * scale,
-                      text="98.23%", anchor="ne", fill="#e0e0e0",
-                      font=("Consolas", max(7, int(11 * scale))))
 
         # 左上角信息
         c.create_text(sx + 8, sy + 8, anchor="nw",
