@@ -981,6 +981,31 @@ def apply_width_rule(root, mode, four_six=False, do_backup=True, backup_base=Non
             'backed_up': 1 if (do_backup and backup_base) else 0}
 
 
+def apply_ini_snapshot(root, variant, do_backup=True, backup_base=None, dry_run=False):
+    """用预设保存的完整 skin.ini 快照覆盖根目录（整份复制，不做字段级合并）。
+
+    预设的 ini 是完整文件快照：NoteImage 路径、各 K 的列宽/ColumnStart、判定线
+    位置全部在内，一次替换保证数据稳定、不会出现字段漏改。
+    """
+    dest = os.path.join(root, "skin.ini")
+    info = {"scheme": "skin.ini/%s" % variant.get("name", "preset"),
+            "deleted": [], "written": ["skin.ini"],
+            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+    src = variant.get("file", "")
+    if not os.path.isfile(src):
+        return {"ok": False, "error": "preset skin.ini missing", "deleted": [],
+                "written": [], "scheme": "skin.ini"}
+    if dry_run:
+        return info
+    if do_backup and backup_base and os.path.isfile(dest):
+        bdir = _prepare_latest_backup(backup_base)
+        shutil.copy2(dest, os.path.join(bdir, "skin.ini"))
+        info["backed_up"] = 1
+        info["backup_dir"] = bdir
+    shutil.copy2(src, dest)
+    return info
+
+
 def apply_score_percent(root, variant, do_backup=True, backup_base=None, dry_run=False):
     # score-percent 是"两套 × 原版/@2x"共四个文件：default（白色 % 图标）、
     # middle（透明长条）。应用时把原版和 @2x 一起复制，避免根目录里混搭。
@@ -1675,8 +1700,8 @@ def preset_summary(meta):
         lines.append(f"Notes [{pal}]: " + (", ".join(parts) if parts else "—"))
     else:
         lines.append("Notes: — (skip)")
-    lines.append("Column Width: skin.ini snapshot"
-                 if meta.get("columnwidth") else "Column Width: — (skip)")
+    lines.append("skin.ini: full snapshot"
+                 if meta.get("columnwidth") else "skin.ini: — (skip)")
     lines.append(f"Score Percent: {meta['score_percent']}"
                  if meta.get("score_percent") else "Score Percent: — (skip)")
     lines.append(f"Selection Mod: {meta['selection_mod']}"
@@ -2300,47 +2325,34 @@ class App(tk.Tk):
         skipped = []
         applied = []
 
-        # -- Notes (tap then ln, to avoid the long-note head being wiped) --
+        # -- skin.ini：预设以完整文件快照存储，应用时整份覆盖根目录 --
         notes = meta.get("notes")
+        cw = meta.get("columnwidth")
         preset_ini_paths = os.path.join(meta.get("dir", ""), PRESET_INI)
-        if notes:
-            # v1.5: a preset ini already carries NoteImage paths -> copy the block
-            # instead of duplicating textures; fall back to the old copy engine
-            # only for legacy presets that still store bare filenames.
-            tpl_has_paths = (os.path.isfile(preset_ini_paths)
-                             and "Assets/Notes/" in _read_ini(preset_ini_paths)[0])
+        if (notes or cw) and os.path.isfile(preset_ini_paths):
+            variant = {"name": f"preset:{meta.get('name','')}", "file": preset_ini_paths}
+            ops.append((apply_ini_snapshot, (self.output_root, variant)))
+            applied.append("skin.ini (full snapshot)")
+        elif notes:
+            # 旧预设（没有完整 ini 快照）：退回贴图复制引擎
             pal = notes.get("palette")
             tap_name, ln_name = notes.get("tap"), notes.get("ln")
-            if tpl_has_paths:
-                ops.append((rewrite_notes_from_ini, (self.output_root, preset_ini_paths)))
-                applied.append("notes (paths from preset ini)")
-            else:
-                if tap_name:
-                    s = self.model.scheme_by_name(pal, tap_name)
-                    if s:
-                        ops.append((apply_scheme, (self.output_root, s)))
-                        applied.append(f"tap {pal}/{tap_name}")
-                    else:
-                        skipped.append(f"tap {pal}/{tap_name} (not found in source)")
-                if ln_name:
-                    s = self.model.scheme_by_name(pal, ln_name)
-                    if s:
-                        ops.append((apply_scheme, (self.output_root, s)))
-                        applied.append(f"ln {pal}/{ln_name}")
-                    else:
-                        skipped.append(f"ln {pal}/{ln_name} (not found in source)")
-
-        # -- Column Width: copy the stored whole skin.ini back to root --
-        cw = meta.get("columnwidth")
-        if cw:
-            cw_ini = os.path.join(meta["dir"], cw.get("skin_ini", PRESET_INI))
-            if os.path.isfile(cw_ini):
-                variant = {"name": f"preset:{meta.get('name','')}", "file": cw_ini}
-                ops.append((apply_columnwidth, (self.output_root, variant)))
-                ops.append((apply_judgement, (self.output_root, variant)))
-                applied.append("column width (skin.ini)")
-            else:
-                skipped.append("column width (snapshot missing)")
+            if tap_name:
+                s = self.model.scheme_by_name(pal, tap_name)
+                if s:
+                    ops.append((apply_scheme, (self.output_root, s)))
+                    applied.append(f"tap {pal}/{tap_name}")
+                else:
+                    skipped.append(f"tap {pal}/{tap_name} (not found in source)")
+            if ln_name:
+                s = self.model.scheme_by_name(pal, ln_name)
+                if s:
+                    ops.append((apply_scheme, (self.output_root, s)))
+                    applied.append(f"ln {pal}/{ln_name}")
+                else:
+                    skipped.append(f"ln {pal}/{ln_name} (not found in source)")
+        elif cw:
+            skipped.append("column width (snapshot missing)")
 
         # -- Score Percent --
         spn = meta.get("score_percent")
