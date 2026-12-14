@@ -725,7 +725,7 @@ class SkinPreview:
         layout = NOTE_LAYOUT.get(keys, ["1"] * keys)
 
         # 画面比例（16:9 / 16:10），据此在画布内拟合一块“屏幕”
-        aspect = 16.0 / 9.0 if self.aspect == 16.0 / 9.0 else 16.0 / 10.0
+        aspect = self.aspect
         margin = 20
         avail_w = cw - 2 * margin
         avail_h = ch - 2 * margin
