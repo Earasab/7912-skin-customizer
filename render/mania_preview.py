@@ -266,6 +266,23 @@ class ManiaPreview:
                                        X(x1) - 1, Y(ny) + note_h / 2,
                                        fill=_hex(light_colours[i]), outline="")
 
+        # ---- HUD ----
+        # combo 数字：屏幕水平居中，垂直位置由 ComboPosition 决定
+        combo_y = _num(get("ComboPosition"), 111)
+        c.create_text(sx + screen_w / 2, Y(combo_y), text="123",
+                      fill="#ffffff", font=("Segoe UI", max(10, int(30 * scale)), "bold"))
+        # 判定提示（hitburst）：ScorePosition 高度
+        score_pos = _num(get("ScorePosition"), 300)
+        c.create_text(sx + screen_w / 2, Y(score_pos), text="300",
+                      fill="#ffd24a", font=("Segoe UI", max(8, int(16 * scale)), "bold"))
+        # 分数 / 准确度：右上角
+        c.create_text(sx + screen_w - 12 * scale, sy + 14 * scale,
+                      text="1234567", anchor="ne", fill="#ffffff",
+                      font=("Consolas", max(7, int(13 * scale))))
+        c.create_text(sx + screen_w - 12 * scale, sy + 30 * scale,
+                      text="98.23%", anchor="ne", fill="#e0e0e0",
+                      font=("Consolas", max(7, int(11 * scale))))
+
         # 左上角信息
         c.create_text(sx + 8, sy + 8, anchor="nw",
                       text="%dK · hit %d · light %d" % (keys, int(hit_y), int(light_y)),
