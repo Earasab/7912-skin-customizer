@@ -3845,7 +3845,7 @@ class SkinEditorTab(ttk.Frame):
         self.doc_text.pack(fill="both", expand=True)
         self.doc_text.configure(state="disabled")
 
-        self.keys_var.trace_add("write", lambda *a: self.render())
+        self.keys_var.trace_add("write", lambda *a: self._on_keys_changed())
         self.aspect_var.trace_add("write", lambda *a: self.render())
         self.mode_var.trace_add("write", lambda *a: self.render())
         self.layout_var.trace_add("write", lambda *a: self.render())
@@ -3880,6 +3880,14 @@ class SkinEditorTab(ttk.Frame):
     # -- 数据 --------------------------------------------------------------
     def ini_path(self):
         return os.path.join(self.app.output_root, "skin.ini")
+
+    def _on_keys_changed(self):
+        """切换 K 数：重绘预览并刷新参数表（清掉上一 K 的选中/编辑态）。"""
+        self._edit_key = None
+        self.edit_var.set("")
+        self.edit_label.configure(text="选中上方参数后可编辑", fg="#666")
+        self.render()
+        self.fill_params()
 
     def reload_ini(self):
         p = self.ini_path()
