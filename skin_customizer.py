@@ -87,11 +87,20 @@ except ImportError:
 # Paths / skin root detection
 # --------------------------------------------------------------------------- #
 def _has_categories(folder):
-    """True if `folder` looks like a skin-material (SOURCE) folder: it contains
-    the Notes/ and columnwidth/ category folders we read from."""
-    return (folder and os.path.isdir(folder)
-            and os.path.isdir(os.path.join(folder, "Notes"))
-            and os.path.isdir(os.path.join(folder, "columnwidth")))
+    """True if `folder` looks like a skin-material (SOURCE) folder.
+
+    The old ColumnWidth assets (columnwidth/) were removed in v1.5, so don't
+    require that folder: Notes/ (or any of the surviving material categories)
+    is enough.
+    """
+    if not folder or not os.path.isdir(folder):
+        return False
+    if os.path.isdir(os.path.join(folder, "Notes")):
+        return True
+    for sub in ("columnwidth", "score-percent", "selection-mod"):
+        if os.path.isdir(os.path.join(folder, sub)):
+            return True
+    return False
 
 
 def _looks_like_skin_root(folder):
