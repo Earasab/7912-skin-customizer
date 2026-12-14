@@ -982,25 +982,35 @@ def apply_width_rule(root, mode, four_six=False, do_backup=True, backup_base=Non
 
 
 def apply_score_percent(root, variant, do_backup=True, backup_base=None, dry_run=False):
+    # score-percent 是"两套 × 原版/@2x"共四个文件：default（白色 % 图标）、
+    # middle（透明长条）。应用时把原版和 @2x 一起复制，避免根目录里混搭。
     name = "score-percent.png"
+    name2x = "score-percent@2x.png"
+    src_dir = os.path.dirname(variant["file"])
+    src2x = os.path.join(src_dir, name2x)
+    has2x = os.path.isfile(src2x)
     dest = os.path.join(root, name)
+    dest2x = os.path.join(root, name2x)
     info = {"scheme": f"score-percent/{variant['name']}", "deleted": [], "written": [],
             "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+    names = [name] + ([name2x] if has2x else [])
     if dry_run:
-        info["written"] = [name]
-        if os.path.isfile(dest):
-            info["deleted"] = [name]
+        info["written"] = names
         return info
-    if do_backup and backup_base and os.path.isfile(dest):
+    if do_backup and backup_base:
         bdir = _prepare_latest_backup(backup_base)
-        shutil.copy2(dest, os.path.join(bdir, name))
-        info["backed_up"] = 1
-        info["backup_dir"] = bdir
-    if os.path.isfile(dest):
-        os.remove(dest)
-        info["deleted"].append(name)
+        info["backed_up"] = backup_files(root, names, bdir)
+        info["backup_dir"] = bdir if info["backed_up"] else None
+    for n in names:
+        p = os.path.join(root, n)
+        if os.path.isfile(p):
+            os.remove(p)
+            info["deleted"].append(n)
     shutil.copy2(variant["file"], dest)
     info["written"].append(name)
+    if has2x:
+        shutil.copy2(src2x, dest2x)
+        info["written"].append(name2x)
     return info
 
 
