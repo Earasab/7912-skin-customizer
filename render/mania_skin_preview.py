@@ -1050,9 +1050,12 @@ class SkinPreview:
         # 这样 1K 和 18K 的判定线粗细一致（官方 mania-stage-hint 是 RepeatX 平铺）
         hint_photo = None
         hint_tw = 0
+        hint_th = 0
+        base_img = None
         if hint_path:
             h_img = self._open_img_or_none(hint_path)
             if h_img is not None and h_img.size[0] > 0 and h_img.size[1] > 0:
+                base_img = h_img
                 hint_tw = max(1, int(h_img.size[0] * scale))
                 hint_th = max(1, int(h_img.size[1] * scale))
                 hint_photo = self._photo(h_img, hint_tw, hint_th)
@@ -1061,6 +1064,17 @@ class SkinPreview:
             x_end = X(sr)
             if hint_photo is not None:
                 while x < x_end - 0.5:
+                    remain = x_end - x
+                    if remain < hint_tw - 0.5:
+                        # 最后一块按剩余宽度裁剪，避免贴图突出到舞台右缘之外
+                        crop_w = max(1, int(round(base_img.size[0] * remain / hint_tw)))
+                        im2 = base_img.crop((0, 0, crop_w, base_img.size[1]))
+                        tail = self._photo(im2, max(1, int(remain)), hint_th)
+                        if tail is not None:
+                            self.canvas.create_image(x, Y(hit_y), image=tail,
+                                                     anchor="w",
+                                                     tags=("pick:mania-stage-hint",))
+                        break
                     self.canvas.create_image(x, Y(hit_y), image=hint_photo,
                                              anchor="w",
                                              tags=("pick:mania-stage-hint",))
@@ -1282,9 +1296,9 @@ class SkinPreview:
             f"| 列宽 {'/'.join(str(int(w)) for w in widths)}"
             + (" | " + " | ".join(flags) if flags else ""))
 
-        # 血条（屏幕级 HUD，始终贴屏幕底边，倒置时不随舞台翻转。
-        # 位于左右舞台/底部装饰等舞台元素之上、跳过按钮与暂停覆盖层之下）
-        self._draw_scorebar(X(stage_right), sy + 480 * scale, scale)
+        # 血条：本皮肤缺少 scorebar-colour 素材，画出来是暗黄竖条（不对），
+        # 按用户要求默认不渲染。需要时把下面一行取消注释即可。
+        # self._draw_scorebar(X(stage_right), sy + 480 * scale, scale)
 
         # 页面切换：游玩界面在 HUD 之上绘制右下角“跳过”按钮
         if self.page == "游玩界面":
