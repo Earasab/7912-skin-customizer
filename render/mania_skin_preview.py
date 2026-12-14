@@ -864,8 +864,6 @@ class SkinPreview:
         light_path = self._resolve_path(vals.get("StageLight"), "mania-stage-light")
         if light_path:
             for i, (x0, x1) in enumerate(cols):
-                if i < keys // 2:
-                    continue
                 img = self._open_img_or_none(light_path)
                 photo = None
                 if img is not None:
@@ -874,8 +872,8 @@ class SkinPreview:
                     photo = self._photo(self._tint(img, col_light[:3]),
                                         (x1 - x0) * scale, 30 * scale)
                 if photo:
-                    self.canvas.create_image(X(x0), Y(light_y) - 15 * scale,
-                                             image=photo, anchor="nw",
+                    self.canvas.create_image(X((x0 + x1) / 2), Y(hit_y),
+                                             image=photo, anchor="center",
                                              tags=("pick:mania-stage-light",))
 
         # 按键/接收器：从舞台底部贴底开始，上端无界限（图片多高就画多高）；
@@ -914,8 +912,6 @@ class SkinPreview:
         n_widths = _num_list(vals.get("LightingNWidth"), 0, keys)
         l_widths = _num_list(vals.get("LightingLWidth"), 0, keys)
         for i, (x0, x1) in enumerate(cols):
-            if i < keys // 2:
-                continue  # 只在“按压状态”的列展示（与舞台灯光一致）
             if i == keys - 1:
                 path = lighting_l
                 w_override = l_widths[i]
@@ -941,8 +937,6 @@ class SkinPreview:
         # 最右列（keys-1）留作单独展示长条，不画普通音符
         note_h = 44.0
         for i, (x0, x1) in enumerate(cols):
-            if i == keys - 1:
-                continue
             path = self._resolve_path(vals.get(f"NoteImage{i}"), f"mania-note{layout[i]}")
             color = NOTE_COLORS[i % len(NOTE_COLORS)]
             img = self._open_img_or_none(path)
@@ -952,120 +946,93 @@ class SkinPreview:
                 nh = max(1, int(ih * note_ref_w / iw * scale))
                 photo = self._photo(img, max(1, int((x1 - x0) * scale)), nh,
                                     flip_v=flip_notes)
-            for k in (1, 2, 3):
-                ny = hit_y - k * 70
-                if ny < 20:
-                    continue
-                if photo:
-                    # 倒置时音符向下延伸（判定线在上），故以顶部锚定 + 翻转
-                    self.canvas.create_image(X((x0 + x1) / 2), Y(ny),
-                                             image=photo, anchor="n" if upside else "s",
-                                             tags=(f"pick:mania-note{layout[i]}",))
-                elif self.show_default:
-                    # 缺失音符：关闭“显示默认组件”则不绘制；开启则用默认彩色方块占位
-                    if upside:
-                        self.canvas.create_rectangle(X(x0), Y(ny),
-                                                     X(x1), Y(ny) + note_h * scale,
-                                                     fill=color, outline="")
-                    else:
-                        self.canvas.create_rectangle(X(x0), Y(ny) - note_h * scale,
-                                                     X(x1), Y(ny), fill=color, outline="")
+            # 下面一行：每列一颗米 note
+            ny = hit_y - 70
+            if photo:
+                self.canvas.create_image(X((x0 + x1) / 2), Y(ny),
+                                         image=photo, anchor="n" if upside else "s",
+                                         tags=(f"pick:mania-note{layout[i]}",))
+            elif self.show_default:
+                if upside:
+                    self.canvas.create_rectangle(X(x0), Y(ny),
+                                                 X(x1), Y(ny) + note_h * scale,
+                                                 fill=color, outline="")
+                else:
+                    self.canvas.create_rectangle(X(x0), Y(ny) - note_h * scale,
+                                                 X(x1), Y(ny), fill=color, outline="")
 
-        # 长条（LN / hold note）：展示在最右列，模拟按下后的长条
-        # 官方摆放（头图 Origin Bottom 贴判定线，各图以 WidthForNoteHeightScale
-        # 或最窄列为公共缩放基准，横向压缩到列宽）：
-        # 从上到下 = 尾帽 cup（NoteImage{x}T）→ 身体（NoteImage{x}L）→ 头图（NoteImage{x}H）
-        # - cup 位于 body 最上端：垂直中心与 body 顶边重合（一半露出、一半盖住 body）
-        # - body 顶部完整显示（上面不截断），底部在头图中心线处截断
-        # - 头图贴在判定线（HitPosition）上，body 延伸到头图中心处
-        ln = keys - 1
-        lx0, lx1 = cols[ln]
-        ln_color = NOTE_COLORS[ln % len(NOTE_COLORS)]
-        ln_len = 260.0                      # 长条视觉长度（480 坐标系单位）
-        ln_w = (lx1 - lx0) * scale
+        # 长条（LN）：上面一行，所有列各一根（头 + 身体 + 尾帽）
+        # 官方摆放：头图 Origin Bottom 贴判定线；身体从头图中心向上延伸；
+        # 尾帽 cup 在身体顶端，中心与 body 顶边重合。
+        ln_len = 240.0
+        ln_base = hit_y - 150.0            # LN 行：头图底边高度
+        for ln in range(keys):
+            lx0, lx1 = cols[ln]
+            ln_color = NOTE_COLORS[ln % len(NOTE_COLORS)]
+            ln_w = (lx1 - lx0) * scale
 
-        # 头图：贴判定线，高度按公共基准缩放、宽度拉伸到列宽
-        head_path = self._resolve_path(vals.get(f"NoteImage{ln}H"),
-                                       f"mania-note{layout[ln]}H")
-        head_photo = None
-        head_h = 0
-        if head_path:
-            img = self._open_img_or_none(head_path)
-            if img is not None and img.size[0] > 0:
-                iw, ih = img.size
-                head_h = max(1, int(ih * note_ref_w / iw * scale))
-                head_photo = self._photo(img, ln_w, head_h, flip_v=flip_notes)
-        # 头图中心线（body 底部截断处）：head_h 是像素，换算回 480 单位再与 hit_y 相减
-        head_cx_y = hit_y - (head_h / scale) / 2
-        ln_top = head_cx_y - ln_len         # body / cup 顶端
+            head_path = self._resolve_path(vals.get(f"NoteImage{ln}H"),
+                                           f"mania-note{layout[ln]}H")
+            head_photo = None
+            head_h = 0
+            if head_path:
+                img = self._open_img_or_none(head_path)
+                if img is not None and img.size[0] > 0:
+                    iw, ih = img.size
+                    head_h = max(1, int(ih * note_ref_w / iw * scale))
+                    head_photo = self._photo(img, ln_w, head_h, flip_v=flip_notes)
+            head_cx_y = ln_base - (head_h / scale) / 2
+            ln_top = head_cx_y - ln_len
 
-        # 身体：以公共基准等比缩放（宽 → 按基准缩放，横向拉伸到列宽），
-        # 显示从头图中心线向上 ln_len 的长度，样式由 NoteBodyStyle 决定：
-        # - 0=拉伸：单张图非等比拉伸填满整个长条
-        # - 1=从顶（默认）：单张不够时向下平铺，纹理从顶部开始
-        # - 2=从底：单张不够时从判定线（头图中心）向上平铺
-        # 颜色按 ColourHold 覆盖（官方 lazer：覆盖长条身体颜色）
-        body_photo = None
-        body_src_w = 0                      # body 源图宽度（供 cup 同基准缩放）
-        body_path = self._resolve_path(vals.get(f"NoteImage{ln}L"),
-                                       f"mania-note{layout[ln]}L")
-        if body_path:
-            # 长条身体保持贴图原色（ColourHold 不作用于身体）
-            hold_rgba = (255, 255, 255, 255)
-            body_img, body_src_w = self._build_hold_body(
-                body_path, note_body_style, ln_w, ln_len * scale,
-                note_ref_w, scale, hold_rgba)
-            if body_img is not None:
-                body_photo = self._photo(body_img, ln_w, ln_len * scale,
-                                         flip_v=flip_notes)
+            body_photo = None
+            body_src_w = 0
+            body_path = self._resolve_path(vals.get(f"NoteImage{ln}L"),
+                                           f"mania-note{layout[ln]}L")
+            if body_path:
+                hold_rgba = (255, 255, 255, 255)
+                body_img, body_src_w = self._build_hold_body(
+                    body_path, note_body_style, ln_w, ln_len * scale,
+                    note_ref_w, scale, hold_rgba)
+                if body_img is not None:
+                    body_photo = self._photo(body_img, ln_w, ln_len * scale,
+                                             flip_v=flip_notes)
 
-        # 尾帽 cup：与 body 同一缩放基准等比放大，故比 body 宽（素材 holdcap
-        # 256px > holdbody 138px），中心对齐列、垂直中心在 body 顶边，
-        # 一半伸出 body 上方、一半盖住 body 顶部；无 body 时缩放到列宽
-        tail_photo = None
-        tail_path = self._resolve_path(vals.get(f"NoteImage{ln}T"),
-                                       f"mania-note{layout[ln]}T")
-        if tail_path:
-            img = self._open_img_or_none(tail_path)
-            if img is not None:
-                iw, ih = img.size
-                if iw > 0 and ih > 0:
-                    k = note_ref_w / body_src_w if body_src_w else note_ref_w / iw
-                    tw = max(1, int(iw * k * scale))
-                    th = max(1, int(ih * k * scale))
-                    tail_photo = self._photo(img, tw, th, flip_v=flip_notes)
-        if tail_photo is None and head_path:
-            # 无尾图：用头图垂直翻转（官方 v2.5+ 默认 NoteFlipWhenUpsideDownT），
-            # 尺寸与头图一致（等比缩放到列宽）
-            img = self._open_img_or_none(head_path)
-            if img is not None:
-                img = img.transpose(Image.FLIP_TOP_BOTTOM)
-                tail_photo = self._photo(img, ln_w, head_h, flip_v=flip_notes)
+            tail_photo = None
+            tail_path = self._resolve_path(vals.get(f"NoteImage{ln}T"),
+                                           f"mania-note{layout[ln]}T")
+            if tail_path:
+                img = self._open_img_or_none(tail_path)
+                if img is not None:
+                    iw, ih = img.size
+                    if iw > 0 and ih > 0:
+                        k = note_ref_w / body_src_w if body_src_w else note_ref_w / iw
+                        tw = max(1, int(iw * k * scale))
+                        th = max(1, int(ih * k * scale))
+                        tail_photo = self._photo(img, tw, th, flip_v=flip_notes)
+            if tail_photo is None and head_path:
+                img = self._open_img_or_none(head_path)
+                if img is not None:
+                    img = img.transpose(Image.FLIP_TOP_BOTTOM)
+                    tail_photo = self._photo(img, ln_w, head_h, flip_v=flip_notes)
 
-        if body_photo or head_photo or tail_photo:
-            if body_photo:
-                # body 合成图覆盖舞台坐标 [ln_top, head_cx_y]：
-                # 正立时以顶部锚定在 ln_top；倒置时舞台翻转，合成图也已 flip_v，
-                # 视觉顶（翻转后 = 头端）应锚定在头端位置 head_cx_y
-                self.canvas.create_image(X((lx0 + lx1) / 2), Y(head_cx_y if upside else ln_top),
-                                         image=body_photo, anchor="n",
-                                         tags=(f"pick:mania-note{layout[ln]}L",))
-            if head_photo:
-                # 头图底边贴判定线：正立锚 "s"，倒置舞台翻转后改锚 "n"（配合 flip_v）
-                self.canvas.create_image(X((lx0 + lx1) / 2), Y(hit_y),
-                                         image=head_photo, anchor="n" if upside else "s",
-                                         tags=(f"pick:mania-note{layout[ln]}H",))
-            if tail_photo:
-                self.canvas.create_image(X((lx0 + lx1) / 2), Y(ln_top),
-                                         image=tail_photo, anchor="center",
-                                         tags=(f"pick:mania-note{layout[ln]}T",))
-        else:
-            # 全部缺失：关闭“显示默认组件”则不绘制；开启则用默认长条占位（ln_color + 白色头部）
-            if self.show_default:
-                self.canvas.create_rectangle(X(lx0), Y(ln_top), X(lx1), Y(hit_y),
+            if body_photo or head_photo or tail_photo:
+                if body_photo:
+                    self.canvas.create_image(X((lx0 + lx1) / 2), Y(head_cx_y if upside else ln_top),
+                                             image=body_photo, anchor="n",
+                                             tags=(f"pick:mania-note{layout[ln]}L",))
+                if head_photo:
+                    self.canvas.create_image(X((lx0 + lx1) / 2), Y(ln_base),
+                                             image=head_photo, anchor="n" if upside else "s",
+                                             tags=(f"pick:mania-note{layout[ln]}H",))
+                if tail_photo:
+                    self.canvas.create_image(X((lx0 + lx1) / 2), Y(ln_top),
+                                             image=tail_photo, anchor="center",
+                                             tags=(f"pick:mania-note{layout[ln]}T",))
+            elif self.show_default:
+                self.canvas.create_rectangle(X(lx0), Y(ln_top), X(lx1), Y(ln_base),
                                              fill=ln_color, outline="")
-                self.canvas.create_rectangle(X(lx0), Y(hit_y) - 8 * scale,
-                                             X(lx1), Y(hit_y), fill="#ffffff", outline="")
+                self.canvas.create_rectangle(X(lx0), Y(ln_base) - 8 * scale,
+                                             X(lx1), Y(ln_base), fill="#ffffff", outline="")
 
         if not keys_under:
             _draw_keys()
@@ -1215,15 +1182,22 @@ class SkinPreview:
         acc_h = score_h * 0.6
         acc_y = sy + 45 / 1.6 * scale
         if is_middle:
-            # 长条与 ACC 都水平居中于「面板中轴」（与 combo 同一基准），
-            # 这样 16:9 下百分比正好落在面板中间
-            center_x = stage_cx
-            if sp_photo is not None:
-                self.canvas.create_image(center_x, acc_y, image=sp_photo,
-                                         anchor="n",
-                                         tags=("pick:score-percent",))
-            self._draw_number(self.acc_text, score_prefix, center_x,
-                              acc_y, "center", acc_h, score_overlap, tag="score-0")
+            # 真实布局：HUD 以屏幕右侧为渲染原点；middle 长条占据 [ACC 右缘, 屏幕右缘]，
+            # 把 ACC 顶到面板中轴。长条宽度按当前分辨率动态计算（不是固定素材宽），
+            # 所以换分辨率时长条跟着变、ACC 始终落在面板中间。
+            acc_w = self._draw_number(self.acc_text, score_prefix, stage_cx,
+                                      acc_y, "center", acc_h, score_overlap,
+                                      tag="score-0")
+            right_edge = sx + screen_w - hud_right
+            bar_x = stage_cx + acc_w / 2
+            bar_w = max(1.0, right_edge - bar_x)
+            if sp_img is not None:
+                bar_h = max(1, int(sp_img.size[1] / 1.6 * scale))
+                bar_photo = self._photo(sp_img, max(1, int(bar_w)), bar_h)
+                if bar_photo is not None:
+                    self.canvas.create_image(bar_x, acc_y, image=bar_photo,
+                                             anchor="nw",
+                                             tags=("pick:score-percent",))
         else:
             # default：% 图标右对齐，ACC 数字在图标左侧
             if sp_photo is not None:
@@ -1317,3 +1291,4 @@ class SkinPreview:
 
 # 说明：原版 _draw 里对失败界面/暂停界面的分支保留（page 固定为游玩界面不会走），
 # 方便以后接入其它页面预览。
+

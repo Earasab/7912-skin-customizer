@@ -2028,7 +2028,7 @@ class App(tk.Tk):
         self.notebook.add(self.tab_sm, text="Selection Mod")
         if _HAS_SKIN_EDITOR:
             self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
-            self.notebook.add(self.tab_skin, text="Senior Editor")
+            self.notebook.add(self.tab_skin, text=".ini editor")
 
         self.status = tk.StringVar(value="Ready.")
         self._status_bar = tk.Label(self, textvariable=self.status, anchor="w",
@@ -3736,7 +3736,7 @@ class SkinEditorTab(ttk.Frame):
 
         top = tk.Frame(self)
         top.pack(fill="x", padx=10, pady=(8, 4))
-        tk.Label(top, text="SENIOR EDITOR", font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(top, text=".INI EDITOR", font=("Segoe UI", 10, "bold")).pack(side="left")
         tk.Label(top, text="  Keys:").pack(side="left")
         self.keys_var = tk.StringVar(value="4")
         ttk.Combobox(top, textvariable=self.keys_var, width=4, state="readonly",
@@ -4192,6 +4192,7 @@ def _show_relocated_notice(app, relocated):
 
 if __name__ == "__main__":
     main()
+
 
 
 
