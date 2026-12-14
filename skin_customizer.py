@@ -191,6 +191,106 @@ def _relpath_to_base(path, base):
         return path
 
 
+# --------------------------------------------------------------------------- #
+# osu! installation / 7912 skin detection
+# --------------------------------------------------------------------------- #
+def _skin_name_matches_7912(name):
+    """True if `name` is a 7912 skin of version >= 1.5.
+
+    Older versions (1.4.x) have an incompatible architecture and are rejected.
+    A name without any version number (e.g. "7912") is accepted as a fuzzy match.
+    """
+    low = (name or "").lower()
+    if "7912" not in low:
+        return False
+    m = re.search(r"v?\s*(\d+(?:\.\d+)+)", low)
+    if not m:
+        return True
+    try:
+        ver = tuple(int(x) for x in m.group(1).split("."))
+    except ValueError:
+        return True
+    return ver >= (1, 5)
+
+
+def _osu_candidate_roots():
+    """Likely osu! install/data folders (stable and lazer), best first."""
+    cands = []
+
+    def add(p):
+        if p and os.path.isdir(p):
+            ap = os.path.abspath(p)
+            if ap not in cands:
+                cands.append(ap)
+
+    if os.name == "nt":
+        try:
+            import winreg
+            # stable registers the osu!:// protocol handler -> osu!.exe path
+            try:
+                with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT,
+                                    r"osu\shell\open\command") as k:
+                    v = winreg.QueryValueEx(k, "")[0]
+                m = (re.search(r'"([^"]+\.exe)"', v)
+                     or re.search(r"([A-Za-z]:\\[^ ]+\.exe)", v))
+                if m:
+                    add(os.path.dirname(m.group(1)))
+            except Exception:
+                pass
+            # uninstall entries (stable + lazer installers)
+            for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                for sub in (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\osu!",
+                            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\osu!"):
+                    try:
+                        with winreg.OpenKey(root, sub) as k:
+                            loc = winreg.QueryValueEx(k, "InstallLocation")[0]
+                            add(loc)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+    # common install / data folders: stable installs under LOCALAPPDATA\osu!,
+    # lazer keeps its data (incl. Skins/) under APPDATA\osu.
+    for key in ("LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)"):
+        base = os.environ.get(key)
+        if base:
+            for name in ("osu!", "osu", "osu-lazer"):
+                add(os.path.join(base, name))
+    for drive in "CDEFGHIJ":
+        for name in ("osu!", "osu", "osu-lazer"):
+            add("%s:\\%s" % (drive, name))
+    return cands
+
+
+def _find_7912_skin():
+    """Locate <osu!>/Skins/7912* (>= 1.5). Returns (skin_root, osu_root) or (None, None)."""
+    best = None
+    for root in _osu_candidate_roots():
+        skins = os.path.join(root, "Skins")
+        if not os.path.isdir(skins):
+            continue
+        try:
+            names = os.listdir(skins)
+        except OSError:
+            continue
+        for name in names:
+            p = os.path.join(skins, name)
+            if not os.path.isdir(p) or not _skin_name_matches_7912(name):
+                continue
+            if not _looks_like_skin_root(p):
+                continue
+            try:
+                mtime = os.path.getmtime(p)
+            except OSError:
+                mtime = 0
+            if best is None or mtime > best[0]:
+                best = (mtime, p, root)
+    if best is None:
+        return None, None
+    return best[1], best[2]
+
+
 def resolve_roots(settings, override=None, force=False):
     """Resolve the two distinct folders the program needs:
 
@@ -258,8 +358,16 @@ def resolve_roots(settings, override=None, force=False):
     if saved_src and _has_categories(saved_src):
         src = saved_src
 
-    # 3) Auto-detect from program location (fallback for first run or if
-    #    saved values were lost/invalid)
+    # 3) osu! auto-detection: find <osu!>/Skins/7912* (version >= 1.5, stable or
+    #    lazer). Works when the program is published separately from the skin
+    #    and osu! is installed anywhere.
+    if out is None:
+        det_out, _det_root = _find_7912_skin()
+        if det_out:
+            out = det_out
+
+    # 4) Program-location fallback (program placed inside the skin folder —
+    #    the dev / in-skin deployment; also the last automatic resort)
     if out is None or src is None:
         if _has_categories(parent):
             if out is None:
@@ -272,7 +380,7 @@ def resolve_roots(settings, override=None, force=False):
             if src is None:
                 src = os.path.join(parent, "Assets")
 
-    # 4) Last resort: manual picker
+    # 5) Last resort: manual picker
     if out is None:
         out = _pick_folder("Select the skin root (output) folder — where "
                            "skin.ini lives and edited files are written")
@@ -1775,6 +1883,9 @@ class Settings:
     """
 
     PATH_KEYS = ("skin_root", "source_root", "presets_dir")
+    # 独立发布后，皮肤路径与程序位置无关：这两个存**绝对路径**（程序搬家不失效）；
+    # presets_dir 存相对程序目录（内置预设随程序走）。
+    ABSOLUTE_KEYS = ("skin_root", "source_root")
 
     def __init__(self, path, base_dir=None):
         self.path = path
@@ -1789,12 +1900,17 @@ class Settings:
         self._migrate_paths()
 
     def _migrate_paths(self):
-        """Rewrite legacy absolute paths to program-relative ones (one-time,
-        no-op afterwards) so an existing settings.json becomes portable."""
+        """把旧格式迁移到新规则：皮肤路径转绝对，presets 转程序相对。"""
         changed = False
         for key in self.PATH_KEYS:
             v = self.data.get(key)
-            if isinstance(v, str) and v and os.path.isabs(v):
+            if not (isinstance(v, str) and v):
+                continue
+            if key in self.ABSOLUTE_KEYS:
+                if not os.path.isabs(v):
+                    self.data[key] = _abspath_from_base(v, self.base_dir)
+                    changed = True
+            elif os.path.isabs(v):
                 self.data[key] = _relpath_to_base(v, self.base_dir)
                 changed = True
         if changed:
@@ -1803,12 +1919,17 @@ class Settings:
     def get(self, key, default=None):
         v = self.data.get(key, default)
         if key in self.PATH_KEYS and isinstance(v, str) and v:
+            if key in self.ABSOLUTE_KEYS and os.path.isabs(v):
+                return v
             v = _abspath_from_base(v, self.base_dir)
         return v
 
     def set(self, key, value):
         if key in self.PATH_KEYS and isinstance(value, str) and value:
-            value = _relpath_to_base(value, self.base_dir)
+            if key in self.ABSOLUTE_KEYS:
+                value = os.path.abspath(value)
+            else:
+                value = _relpath_to_base(value, self.base_dir)
         self.data[key] = value
         self.save()
 
