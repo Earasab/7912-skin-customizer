@@ -3476,6 +3476,16 @@ class NotesTab(ttk.Frame):
             tk.Radiobutton(top, text=label, value=m, variable=self._tw_mode,
                            command=self._on_tw_mode).pack(side="left", padx=(6, 0))
 
+        trow = tk.Frame(lf)
+        trow.pack(fill="x", padx=6, pady=(4, 0))
+        tk.Label(trow, text=t("Target:")).pack(side="left")
+        self._tw_target = tk.StringVar(value="1")
+        ttk.Combobox(trow, textvariable=self._tw_target, state="readonly", width=10,
+                     values=[v for v, _lab in _tw.NOTE_TARGETS]).pack(side="left", padx=(4, 0))
+        tk.Label(trow, text=t("(only the selected note/LN part is tinted)"),
+                 fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(8, 0))
+        self._tw_target.trace_add("write", lambda *a: self._tw_refresh())
+
         self._tw_rgb_frame = tk.Frame(lf)
         self._tw_hsl_frame = tk.Frame(lf)
         self._tw_oklch_frame = tk.Frame(lf)
@@ -3622,20 +3632,22 @@ class NotesTab(ttk.Frame):
             self._tw_preview.configure(image="", text="—", bg="#181a20", fg="#666")
 
     def _tw_preview_image(self, scheme):
+        target = self._tw_target.get() if getattr(self, "_tw_target", None) is not None else "1"
+        stem = "mania-note" + (target or "1")
+        paths = []
+        if stem.endswith("L"):
+            ldir = os.path.join(scheme.path, "L")
+            if os.path.isdir(ldir):
+                try:
+                    subs = sorted(os.listdir(ldir))
+                    if subs:
+                        paths.append(os.path.join(ldir, subs[0], stem + ".png"))
+                except OSError:
+                    pass
+            paths.append(os.path.join(scheme.path, stem + ".png"))
+        else:
+            paths.append(os.path.join(scheme.path, stem + ".png"))
         items = []
-        paths = [os.path.join(scheme.path, base + ".png")
-                 for base in ("mania-note1", "mania-note2", "mania-noteS",
-                              "mania-note1H", "mania-note2H", "mania-noteSH")]
-        # LN-only scheme（没有 tap 图）：用 L 抽屉第一档的身体图预览
-        ldir = os.path.join(scheme.path, "L")
-        if os.path.isdir(ldir):
-            try:
-                subs = sorted(os.listdir(ldir))
-                if subs:
-                    for base in ("mania-note1L", "mania-note2L", "mania-noteSL"):
-                        paths.append(os.path.join(ldir, subs[0], base + ".png"))
-            except OSError:
-                pass
         for p in paths:
             if not os.path.isfile(p):
                 continue
@@ -3685,7 +3697,8 @@ class NotesTab(ttk.Frame):
             pass
         info = _tw.build_note_scheme(root, ini, pal, tap.name if tap else "",
                                      ln.name if ln else "", self._tw_rgb,
-                                     float(self._tw_alpha.get()) / 100.0)
+                                     float(self._tw_alpha.get()) / 100.0,
+                                     target=self._tw_target.get())
         ini.save(ip)
         data = _tw.load_tweaks(root)
         data["notes"] = {
@@ -3693,6 +3706,7 @@ class NotesTab(ttk.Frame):
             "tap": tap.name if tap else "", "ln": ln.name if ln else "",
             "color": _tw.rgb_to_hex(self._tw_rgb),
             "alpha": float(self._tw_alpha.get()) / 100.0,
+            "target": self._tw_target.get(),
         }
         _tw.save_tweaks(root, data)
         self._tw_status.configure(text=t("Applied: %s") % info["id"])

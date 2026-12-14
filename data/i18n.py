@@ -143,6 +143,8 @@ _ZH = {
     "Apply Selection Mod": "应用选择模组",
     # ---- Notes custom color ----
     "Custom color (tint)": "自定义颜色（染色）",
+    "Target:": "目标：",
+    "(only the selected note/LN part is tinted)": "（只对所选 note/LN 部分染色）",
     "Color mode:": "颜色模式：",
     "Pick…": "取色…",
     "Opacity:": "透明度：",

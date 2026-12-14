@@ -408,9 +408,27 @@ def _dest_rel_for(src_rel, scheme_id):
     return "%s/%s/%s" % (NOTES_DIR, scheme_id, base)
 
 
-def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="tint"):
+#: 调色目标：下拉选择（note 1/2/S、LN 的 H/L）
+NOTE_TARGETS = [
+    ("1", "note 1"), ("2", "note 2"), ("S", "note S"),
+    ("1H", "LN 1H"), ("2H", "LN 2H"), ("SH", "LN SH"),
+    ("1L", "LN 1L"), ("2L", "LN 2L"), ("SL", "LN SL"),
+]
+
+
+def _target_of_basename(base):
+    """'mania-note1H.png' -> '1H'；'mania-noteSL.png' -> 'SL'。"""
+    stem = os.path.splitext(base)[0]
+    if stem.startswith("mania-note"):
+        return stem[len("mania-note"):]
+    return None
+
+
+def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="tint",
+                      target=None):
     """对当前 ini 引用的 note 贴图染色/透明 → 生成 Custom/notes/{id}/ → 改 ini 路径。
 
+    - target: None = 全部；或 NOTE_TARGETS 的值（如 "1" / "1H" / "1L"）只处理该目标。
     - 源图只读（Assets/...）；不修改。
     - T 不处理。
     - 返回 {"id":..., "mapping": {dest_rel: src_rel}, "fields": n}。
@@ -430,6 +448,8 @@ def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="t
                 src_file = p
                 break
         if src_file is None:
+            continue
+        if target and _target_of_basename(os.path.basename(src_file)) != target:
             continue
         src_rel = os.path.relpath(src_file, root).replace("\\", "/")
         dest_file_rel = _dest_rel_for(src_rel, sid)            # 带扩展名
