@@ -3867,8 +3867,8 @@ class SkinEditorTab(ttk.Frame):
         self.keys_var.trace_add("write", lambda *a: self._on_keys_changed())
         self.aspect_var.trace_add("write", lambda *a: self.render())
         self.mode_var.trace_add("write", lambda *a: self.render())
-        self.layout_var.trace_add("write", lambda *a: self.render())
-        self.four_six_var.trace_add("write", lambda *a: self.render())
+        self.layout_var.trace_add("write", lambda *a: self._on_layout_changed())
+        self.four_six_var.trace_add("write", lambda *a: self._on_layout_changed())
         self.canvas.bind("<Configure>", self._on_canvas_configure)
         self.bind("<Map>", lambda e: self.after(50, self._place_sashes))
         self.after(300, self._place_sashes)
@@ -3902,6 +3902,14 @@ class SkinEditorTab(ttk.Frame):
 
     def _on_keys_changed(self):
         """切换 K 数：重绘预览并刷新参数表（清掉上一 K 的选中/编辑态）。"""
+        self._edit_key = None
+        self.edit_var.set("")
+        self.edit_label.configure(text="选中上方参数后可编辑", fg="#666")
+        self.render()
+        self.fill_params()
+
+    def _on_layout_changed(self):
+        """切换 Layout / 4+6K：预览和参数表一起按新规则刷新。"""
         self._edit_key = None
         self.edit_var.set("")
         self.edit_label.configure(text="选中上方参数后可编辑", fg="#666")
@@ -4097,28 +4105,37 @@ class SkinEditorTab(ttk.Frame):
         if sec is None:
             self.tree.insert("", "end", text="(no [Mania] section for this key count)")
             return
+        # 显示值：Layout 下拉与当前 ini 不一致时，参数表也跟随下拉（预览用的那套规则），
+        # 这样切 Fixed Lane / Fixed Playfield 时右侧会显示对应布局的默认值。
+        ov = self._layout_overrides(self._keys()) or {}
+
+        def _val(k):
+            if k in ov:
+                return "" if ov[k] is None else ov[k]
+            return sec.get(k)
+
         for group, fields in self.PARAM_GROUPS:
             parent = self.tree.insert("", "end", text=group, open=True, values=("",))
             for key in fields:
-                self._insert_param(parent, key, sec.get(key))
+                self._insert_param(parent, key, _val(key))
             if group == "轨道":
                 for i in range(self._keys()):
                     key = "Colour%d" % (i + 1)
-                    self._insert_param(parent, key, sec.get(key))
+                    self._insert_param(parent, key, _val(key))
             if group == "光效":
                 for i in range(self._keys()):
                     key = "ColourLight%d" % (i + 1)
-                    self._insert_param(parent, key, sec.get(key))
+                    self._insert_param(parent, key, _val(key))
             if group == "音符贴图":
                 for i in range(self._keys()):
                     for suffix in ("", "H", "L", "T"):
                         key = "NoteImage%d%s" % (i, suffix)
-                        self._insert_param(parent, key, sec.get(key))
+                        self._insert_param(parent, key, _val(key))
             if group == "按键贴图":
                 for i in range(self._keys()):
                     for suffix in ("", "D"):
                         key = "KeyImage%d%s" % (i, suffix)
-                        self._insert_param(parent, key, sec.get(key))
+                        self._insert_param(parent, key, _val(key))
 
     # -- 参数编辑 ----------------------------------------------------------
     def _edit_dialog(self):
