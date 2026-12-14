@@ -2439,31 +2439,31 @@ class PresetTab(ttk.Frame):
         tk.Label(self, text="Preset", font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(10, 2))
         tk.Label(self,
-                 text="A preset bundles your current choices from the other four "
-                      "tabs into one fixed combo.\n"
-                      "Set up Notes / Column Width / Score Percent / Selection Mod the "
-                      "way you like, then click \"New preset\" to snapshot them. "
-                      "Applying a preset re-applies every category it stored; skipped "
-                      "categories are left untouched.",
+                 text=t("A preset bundles your current choices from the other four "
+                        "tabs into one fixed combo.\n"
+                        "Set up Notes / Column Width / Score Percent / Selection Mod the "
+                        "way you like, then click \"New preset\" to snapshot them. "
+                        "Applying a preset re-applies every category it stored; skipped "
+                        "categories are left untouched."),
                  justify="left", wraplength=760, padx=12).pack(anchor="w")
 
         toolbar = tk.Frame(self)
         toolbar.pack(anchor="w", padx=12, pady=(6, 4))
-        tk.Button(toolbar, text="New preset", command=self.new_preset,
+        tk.Button(toolbar, text=t("New preset"), command=self.new_preset,
                   bg="#2e7d32", fg="white").pack(side="left", padx=(0, 6))
-        tk.Button(toolbar, text="Apply", command=self.apply_selected,
+        tk.Button(toolbar, text=t("Apply"), command=self.apply_selected,
                   bg="#1565c0", fg="white").pack(side="left", padx=6)
-        tk.Button(toolbar, text="Delete", command=self.delete_selected,
+        tk.Button(toolbar, text=t("Delete"), command=self.delete_selected,
                   bg="#b23b3b", fg="white").pack(side="left", padx=6)
-        tk.Button(toolbar, text="Edit", command=self.edit_selected,
+        tk.Button(toolbar, text=t("Edit"), command=self.edit_selected,
                   bg="#ef6c00", fg="white").pack(side="left", padx=6)
-        tk.Button(toolbar, text="Refresh", command=self.reload_presets).pack(side="left", padx=6)
+        tk.Button(toolbar, text=t("Refresh"), command=self.reload_presets).pack(side="left", padx=6)
 
         body = tk.Frame(self)
         body.pack(fill="both", expand=True, padx=12, pady=8)
 
         # left: preset list
-        lf = tk.LabelFrame(body, text="Saved presets")
+        lf = tk.LabelFrame(body, text=t("Saved presets"))
         lf.pack(side="left", fill="y", padx=(0, 10))
         self.listbox = tk.Listbox(lf, width=30, height=16, exportselection=False)
         self.listbox.pack(side="left", fill="y")
@@ -2473,7 +2473,7 @@ class PresetTab(ttk.Frame):
         self.listbox.configure(yscrollcommand=sb.set)
 
         # right: details (cover + summary)
-        rf = tk.LabelFrame(body, text="Details")
+        rf = tk.LabelFrame(body, text=t("Details"))
         rf.pack(side="left", fill="both", expand=True)
         # No width/height: the label auto-sizes to its content. With a cover
         # image it becomes 320x180 (render_image_thumb output); with no cover
@@ -2482,7 +2482,7 @@ class PresetTab(ttk.Frame):
         # tk.Label treats those values as pixels once an image is shown.)
         self.cover_label = tk.Label(rf, bg="#181a20")
         self.cover_label.pack(anchor="nw", padx=10, pady=10)
-        self.detail_var = tk.StringVar(value="Select a preset to see its contents.")
+        self.detail_var = tk.StringVar(value=t("Select a preset to see its contents."))
         tk.Label(rf, textvariable=self.detail_var, justify="left", anchor="nw",
                  wraplength=440).pack(anchor="nw", padx=10, pady=(0, 10), fill="x")
 
@@ -2496,9 +2496,9 @@ class PresetTab(ttk.Frame):
             self.listbox.insert(tk.END, m.get("name", m.get("id", "?")))
         self._cover_img = None
         self.cover_label.configure(image="", text="")
-        self.detail_var.set("Select a preset to see its contents."
+        self.detail_var.set(t("Select a preset to see its contents.")
                             if self.presets else
-                            "No presets yet. Click \"New preset\" to create one.")
+                            t("No presets yet. Click \"New preset\" to create one."))
 
     def _selected_meta(self):
         sel = self.listbox.curselection()
@@ -2521,7 +2521,7 @@ class PresetTab(ttk.Frame):
                 self._cover_img = ImageTk.PhotoImage(im)
                 self.cover_label.configure(image=self._cover_img, text="")
                 return
-        self.cover_label.configure(image="", text="(no cover)", fg="#666")
+        self.cover_label.configure(image="", text=t("(no cover)"), fg="#666")
 
     # -- create / edit ------------------------------------------------------ #
     def new_preset(self):
@@ -2530,7 +2530,7 @@ class PresetTab(ttk.Frame):
     def edit_selected(self):
         m = self._selected_meta()
         if not m:
-            messagebox.showinfo("Edit preset", "Select a preset first.")
+            messagebox.showinfo(t("Edit preset"), t("Select a preset first."))
             return
         self._open_editor(m)
 
@@ -2548,23 +2548,23 @@ class PresetTab(ttk.Frame):
         CATS = ["notes", "columnwidth", "score_percent", "selection_mod"]
 
         dlg = tk.Toplevel(self)
-        dlg.title("Edit preset" if editing else "New preset")
+        dlg.title(t("Edit preset") if editing else t("New preset"))
         dlg.geometry("520x540")
         dlg.transient(self)
         dlg.grab_set()
 
-        tk.Label(dlg, text="Preset name:").pack(anchor="w", padx=14, pady=(12, 2))
+        tk.Label(dlg, text=t("Preset name:")).pack(anchor="w", padx=14, pady=(12, 2))
         name_var = tk.StringVar(
             value=(meta.get("name") if editing else f"Preset {len(self.presets) + 1}"))
         tk.Entry(dlg, textvariable=name_var, width=44).pack(anchor="w", padx=14)
 
-        tk.Label(dlg, text="Preset description / note:").pack(
+        tk.Label(dlg, text=t("Preset description / note:")).pack(
             anchor="w", padx=14, pady=(8, 2))
         desc_text = tk.Text(dlg, height=3, width=44, wrap="word")
         desc_text.insert("1.0", (meta.get("desc", "") if editing else ""))
         desc_text.pack(anchor="w", padx=14)
 
-        tk.Label(dlg, text="Include categories (uncheck to skip):",
+        tk.Label(dlg, text=t("Include categories (uncheck to skip):"),
                  font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=14, pady=(10, 4))
 
         # pre_enabled: should this category be ticked initially?
@@ -2632,7 +2632,7 @@ class PresetTab(ttk.Frame):
                 if var.get():
                     lbl.config(text=snapshot_fresh_label(key), fg="#333")
                 else:
-                    lbl.config(text="— will be skipped", fg="#999")
+                    lbl.config(text=t("— will be skipped"), fg="#999")
             var.trace_add("write", lambda *_: on_toggle())
 
         # value text: edit mode shows the STORED value; new mode shows the
@@ -2691,7 +2691,7 @@ class PresetTab(ttk.Frame):
                    if editing and meta.get("cover_path") else "(no cover chosen)"))
         cframe = tk.Frame(dlg)
         cframe.pack(anchor="w", fill="x", padx=14, pady=(14, 2))
-        tk.Label(cframe, text="Cover image:").pack(side="left")
+        tk.Label(cframe, text=t("Cover image:")).pack(side="left")
 
         def choose_cover():
             p = filedialog.askopenfilename(
@@ -2701,7 +2701,7 @@ class PresetTab(ttk.Frame):
                 cover_state["path"] = p
                 cover_var.set(os.path.basename(p))
 
-        tk.Button(cframe, text="Choose…", command=choose_cover).pack(side="left", padx=6)
+        tk.Button(cframe, text=t("Choose…"), command=choose_cover).pack(side="left", padx=6)
         tk.Label(dlg, textvariable=cover_var, fg="#555", wraplength=460,
                  justify="left").pack(anchor="w", padx=14)
 
@@ -2795,22 +2795,22 @@ class PresetTab(ttk.Frame):
                     self._show_details()
                     break
 
-        tk.Button(btns, text="Save", command=do_save, bg="#2e7d32",
+        tk.Button(btns, text=t("Save"), command=do_save, bg="#2e7d32",
                   fg="white", width=10).pack(side="left", padx=6)
-        tk.Button(btns, text="Cancel", command=dlg.destroy, width=10).pack(side="left")
+        tk.Button(btns, text=t("Cancel"), command=dlg.destroy, width=10).pack(side="left")
 
     # -- apply / delete ----------------------------------------------------- #
     def apply_selected(self):
         m = self._selected_meta()
         if not m:
-            messagebox.showinfo("Apply preset", "Select a preset first.")
+            messagebox.showinfo(t("Apply preset"), t("Select a preset first."))
             return
         self.app.apply_preset(m)
 
     def delete_selected(self):
         m = self._selected_meta()
         if not m:
-            messagebox.showinfo("Delete preset", "Select a preset first.")
+            messagebox.showinfo(t("Delete preset"), t("Select a preset first."))
             return
         if not messagebox.askyesno("Delete preset",
                                    f"Delete preset '{m.get('name','')}'?\n"
@@ -3176,12 +3176,12 @@ class NotesTab(ttk.Frame):
         super().__init__(parent)
         self.model = model
         self.app = app
-        tk.Label(self, text="Notes (tap + long)", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        tk.Label(self, text=t("Notes (tap + long)"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
 
         # palette selector
         pframe = tk.Frame(self)
         pframe.pack(anchor="w", padx=12)
-        tk.Label(pframe, text="Palette:").pack(side="left")
+        tk.Label(pframe, text=t("Palette:")).pack(side="left")
         self.pal_var = tk.StringVar()
         self.pal_cb = ttk.Combobox(pframe, textvariable=self.pal_var,
                                    values=model.palettes, state="readonly", width=18)
@@ -3194,41 +3194,41 @@ class NotesTab(ttk.Frame):
         body.pack(fill="both", expand=True, padx=12, pady=8)
 
         # tap list
-        lf_tap = tk.LabelFrame(body, text="Tap-note style")
+        lf_tap = tk.LabelFrame(body, text=t("Tap-note style"))
         lf_tap.pack(side="left", fill="y", padx=(0, 8))
         self.tap_lb = tk.Listbox(lf_tap, width=26, height=12, exportselection=False)
         self.tap_lb.pack(side="left", fill="y")
         self.tap_lb.bind("<<ListboxSelect>>", lambda e: self._on_select("tap"))
-        tk.Button(lf_tap, text="Apply Tap", command=self.apply_tap,
+        tk.Button(lf_tap, text=t("Apply Tap"), command=self.apply_tap,
                   bg="#1565c0", fg="white").pack(pady=4)
 
         # ln list
-        lf_ln = tk.LabelFrame(body, text="Long-note style")
+        lf_ln = tk.LabelFrame(body, text=t("Long-note style"))
         lf_ln.pack(side="left", fill="y", padx=(0, 8))
         self.ln_lb = tk.Listbox(lf_ln, width=26, height=12, exportselection=False)
         self.ln_lb.pack(side="left", fill="y")
         self.ln_lb.bind("<<ListboxSelect>>", lambda e: self._on_select("ln"))
-        tk.Button(lf_ln, text="Apply Long", command=self.apply_ln,
+        tk.Button(lf_ln, text=t("Apply Long"), command=self.apply_ln,
                   bg="#6a1b9a", fg="white").pack(pady=4)
 
         # preview — three always-visible boxes
-        rf = tk.LabelFrame(body, text="Preview")
+        rf = tk.LabelFrame(body, text=t("Preview"))
         rf.pack(side="left", fill="both", expand=True)
 
         # 1) Tap notes (1/2/S)
-        tk.Label(rf, text="Tap notes (1/2/S)", font=("Segoe UI", 9, "bold"),
+        tk.Label(rf, text=t("Tap notes (1/2/S)"), font=("Segoe UI", 9, "bold"),
                  anchor="w").pack(anchor="w", pady=(4, 0))
         self.pv_tap = tk.Label(rf, bg="#181a20")
         self.pv_tap.pack(anchor="w", pady=2)
 
         # 2) Long note heads (1H/2H/SH)
-        tk.Label(rf, text="Long note heads (1H/2H/SH)", font=("Segoe UI", 9, "bold"),
+        tk.Label(rf, text=t("Long note heads (1H/2H/SH)"), font=("Segoe UI", 9, "bold"),
                  anchor="w").pack(anchor="w", pady=(14, 0))
         self.pv_ln_head = tk.Label(rf, bg="#181a20")
         self.pv_ln_head.pack(anchor="w", pady=2)
 
         # 3) Long note bodies (1L/2L/SL)
-        tk.Label(rf, text="Long note bodies (1L/2L/SL)", font=("Segoe UI", 9, "bold"),
+        tk.Label(rf, text=t("Long note bodies (1L/2L/SL)"), font=("Segoe UI", 9, "bold"),
                  anchor="w").pack(anchor="w", pady=(14, 0))
         self.pv_ln_body = tk.Label(rf, bg="#181a20")
         self.pv_ln_body.pack(anchor="w", pady=2)
@@ -3388,7 +3388,7 @@ class NotesTab(ttk.Frame):
     def apply_tap(self):
         tap = self._selected(self.tap_lb)
         if not tap:
-            messagebox.showinfo("Notes", "Select a tap-note style first.")
+            messagebox.showinfo(t("Notes"), t("Select a tap-note style first."))
             return
         cur = current_notes_selection(self.app.output_root)
         ln = cur[2] if cur else "LN- nail"
@@ -3414,7 +3414,7 @@ class NotesTab(ttk.Frame):
     def apply_ln(self):
         ln = self._selected(self.ln_lb)
         if not ln:
-            messagebox.showinfo("Notes", "Select a long-note style first.")
+            messagebox.showinfo(t("Notes"), t("Select a long-note style first."))
             return
         cur = current_notes_selection(self.app.output_root)
         tap = cur[1] if cur else "Tap- bold"
@@ -3442,30 +3442,30 @@ class ScorePercentTab(ttk.Frame):
         super().__init__(parent)
         self.model = model
         self.app = app
-        tk.Label(self, text="Score Percent", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        tk.Label(self, text=t("Score Percent"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
 
         # 画面比例（全局设置）：影响 score-percent 长条在屏幕上的定位与预览
         asp_row = tk.Frame(self)
         asp_row.pack(anchor="w", padx=12, pady=(4, 0))
-        tk.Label(asp_row, text="Aspect:").pack(side="left")
+        tk.Label(asp_row, text=t("Aspect:")).pack(side="left")
         ttk.Combobox(asp_row, textvariable=self.app.aspect_var, width=9, state="normal",
                      values=["16:9", "16:10", "4:3", "5:4", "5:3", "25:16"]).pack(
             side="left", padx=(4, 0))
-        tk.Label(asp_row, text="（可输入 1600x1024；.ini editor 的预览共用此比例）",
+        tk.Label(asp_row, text=t("Enter e.g. 1600x1024; shared with the .ini editor preview"),
                  fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(6, 0))
         # Dynamic description: prefix = label (matches the radio buttons),
         # suffix = static text kept as-is. Same pattern as Selection Mod.
         sp_desc = {
-            "default": "shown at the top-right corner.",
-            "middle": "a wider transparent image places the icon at the horizontal "
-                      "centre of a General-width playfield under 16:9, at the same "
-                      "vertical height as the default.",
+            "default": t("shown at the top-right corner."),
+            "middle": t("a wider transparent image places the icon at the horizontal "
+                        "centre of a General-width playfield under 16:9, at the same "
+                        "vertical height as the default."),
         }
         desc_lines = []
         for sp in model.score_percent:
-            text = sp_desc.get(sp["name"], "alternative score-percent placement.")
+            text = sp_desc.get(sp["name"], t("alternative score-percent placement."))
             desc_lines.append(f"• {sp['label']}: {text}")
-        desc = ("Where the accuracy / percentage icon is placed.\n"
+        desc = (t("Where the accuracy / percentage icon is placed.") + "\n"
                 + "\n".join(desc_lines))
         tk.Label(self, text=desc, justify="left", wraplength=560, padx=12).pack(anchor="w")
 
@@ -3475,17 +3475,17 @@ class ScorePercentTab(ttk.Frame):
         left.pack(side="left", fill="y")
         self.var = tk.StringVar()
         for sp in model.score_percent:
-            tk.Radiobutton(left, text=sp["label"], variable=self.var, value=sp["name"],
+            tk.Radiobutton(left, text=t(sp["label"]), variable=self.var, value=sp["name"],
                            font=("Segoe UI", 11)).pack(anchor="w", pady=3)
         if model.score_percent:
             applied = detect_applied_score_percent(self.app.output_root, model)
             self.var.set(applied if applied else model.score_percent[0]["name"])
-        tk.Button(left, text="Apply Score Percent", command=self.apply,
+        tk.Button(left, text=t("Apply Score Percent"), command=self.apply,
                   bg="#ef6c00", fg="white").pack(pady=10, anchor="w")
 
         right = tk.Frame(body, width=340)
         right.pack(side="right", fill="both", expand=True)
-        tk.Label(right, text="Preview", font=("Segoe UI", 10, "italic")).pack(anchor="w")
+        tk.Label(right, text=t("Preview"), font=("Segoe UI", 10, "italic")).pack(anchor="w")
         self.preview = tk.Label(right)
         self.preview.pack(anchor="w", pady=4)
         self.var.trace_add("write", lambda *a: self.refresh_preview())
@@ -3515,18 +3515,18 @@ class SelectionModTab(ttk.Frame):
         super().__init__(parent)
         self.model = model
         self.app = app
-        tk.Label(self, text="Selection Mod", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        tk.Label(self, text=t("Selection Mod"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
         desc_lines = []
         for sm in model.selection_mods:
             low = sm["name"].lower()
             label = sm["label"]
             if "full" in low:
-                desc_lines.append(f"• {label}: every mod icon includes its full mod-name caption.")
+                desc_lines.append(f"• {label}: " + t("every mod icon includes its full mod-name caption."))
             elif "simple" in low or "minimal" in low:
-                desc_lines.append(f"• {label}: compact icons without the name caption.")
+                desc_lines.append(f"• {label}: " + t("compact icons without the name caption."))
             else:
-                desc_lines.append(f"• {label}: alternative mod icon set.")
-        desc = ("Which set of mod icons is used on the song-select screen.\n"
+                desc_lines.append(f"• {label}: " + t("alternative mod icon set."))
+        desc = (t("Which set of mod icons is used on the song-select screen.") + "\n"
                 + "\n".join(desc_lines))
         tk.Label(self, text=desc, justify="left", wraplength=560, padx=12).pack(anchor="w")
 
@@ -3536,17 +3536,17 @@ class SelectionModTab(ttk.Frame):
         left.pack(side="left", fill="y")
         self.var = tk.StringVar()
         for sm in model.selection_mods:
-            tk.Radiobutton(left, text=sm["label"], variable=self.var, value=sm["name"],
+            tk.Radiobutton(left, text=t(sm["label"]), variable=self.var, value=sm["name"],
                            font=("Segoe UI", 11)).pack(anchor="w", pady=3)
         if model.selection_mods:
             applied = detect_applied_selection_mod(self.app.output_root, model)
             self.var.set(applied if applied else model.selection_mods[0]["name"])
-        tk.Button(left, text="Apply Selection Mod", command=self.apply,
+        tk.Button(left, text=t("Apply Selection Mod"), command=self.apply,
                   bg="#00838f", fg="white").pack(pady=10, anchor="w")
 
         right = tk.Frame(body, width=340)
         right.pack(side="right", fill="both", expand=True)
-        tk.Label(right, text="Preview", font=("Segoe UI", 10, "italic")).pack(anchor="w")
+        tk.Label(right, text=t("Preview"), font=("Segoe UI", 10, "italic")).pack(anchor="w")
         self.preview = tk.Label(right)
         self.preview.pack(anchor="w", pady=4)
         self.var.trace_add("write", lambda *a: self.refresh_preview())
@@ -3833,7 +3833,7 @@ class SkinEditorTab(ttk.Frame):
 
         tree_frame = tk.Frame(right_pw)
         right_pw.add(tree_frame, weight=3)
-        tk.Label(tree_frame, text="Parameters", font=("Segoe UI", 9, "bold"),
+        tk.Label(tree_frame, text=t("Parameters"), font=("Segoe UI", 9, "bold"),
                  anchor="w").pack(fill="x")
 
         # 底部编辑区（先 pack，占住底部）
@@ -3852,8 +3852,8 @@ class SkinEditorTab(ttk.Frame):
 
         self.tree = ttk.Treeview(tree_frame, columns=("value",), show="tree headings",
                                  height=20)
-        self.tree.heading("#0", text="Field")
-        self.tree.heading("value", text="Value")
+        self.tree.heading("#0", text=t("Field"))
+        self.tree.heading("value", text=t("Value"))
         self.tree.column("#0", width=180)
         self.tree.column("value", width=140)
         sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
@@ -4319,6 +4319,7 @@ def _show_relocated_notice(app, relocated):
 
 if __name__ == "__main__":
     main()
+
 
 
 

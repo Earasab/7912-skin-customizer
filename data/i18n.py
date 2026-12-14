@@ -71,6 +71,76 @@ _ZH = {
     "(no help yet)": "（暂无说明）",
     "This field has no notes yet.\n\nosu official wiki:\n%s":
         "这个字段还没有整理说明。\n\nosu 官方 wiki：\n%s",
+    # ---- Preset tab ----
+    "A preset bundles your current choices from the other four tabs into one fixed combo.\n"
+    "Set up Notes / Column Width / Score Percent / Selection Mod the way you like, "
+    "then click \"New preset\" to snapshot them. Applying a preset re-applies every "
+    "category it stored; skipped categories are left untouched.":
+        "预设会把你在其他四个页签里的当前选择打包成一个固定组合。\n"
+        "先按喜好设置 音符 / 列宽 / 百分比 / 选择模组，再点“新建预设”把它们快照下来。\n"
+        "应用预设会重新应用它保存的每个类别；未保存的类别保持原样。",
+    "New preset": "新建预设",
+    "Delete": "删除",
+    "Edit": "编辑",
+    "Saved presets": "已保存的预设",
+    "Details": "详情",
+    "(no cover)": "（无封面）",
+    "Preset name:": "预设名称：",
+    "Preset description / note:": "预设描述 / 备注：",
+    "Include categories (uncheck to skip):": "包含类别（取消勾选则跳过）：",
+    "— will be skipped": "— 将跳过",
+    "Cover image:": "封面图片：",
+    "Choose…": "选择…",
+    "Save": "保存",
+    "Cancel": "取消",
+    "Select a preset to see its contents.": "选择一个预设以查看内容。",
+    "No presets yet. Click \"New preset\" to create one.":
+        "还没有预设。点击“新建预设”创建一个。",
+    "Edit preset": "编辑预设",
+    "Delete preset": "删除预设",
+    "Apply preset": "应用预设",
+    "Select a preset first.": "请先选择一个预设。",
+    "Preset '%s' updated.": "预设“%s”已更新。",
+    "Preset '%s' saved.": "预设“%s”已保存。",
+    "Preset '%s' deleted.": "预设“%s”已删除。",
+    "Could not save preset:\n%s": "无法保存预设：\n%s",
+    # ---- Notes tab ----
+    "Notes (tap + long)": "音符（单点 + 长条）",
+    "Palette:": "配色：",
+    "Tap-note style": "单点音符样式",
+    "Apply Tap": "应用单点",
+    "Long-note style": "长条样式",
+    "Apply Long": "应用长条",
+    "Preview": "预览",
+    "Tap notes (1/2/S)": "单点音符（1/2/S）",
+    "Long note heads (1H/2H/SH)": "长条头部（1H/2H/SH）",
+    "Long note bodies (1L/2L/SL)": "长条身体（1L/2L/SL）",
+    "Select a tap-note style first.": "请先选择一个单点音符样式。",
+    "Select a long-note style first.": "请先选择一个长条样式。",
+    # ---- Score Percent tab ----
+    "Aspect:": "画面比例：",
+    "Enter e.g. 1600x1024; shared with the .ini editor preview":
+        "（可输入 1600x1024；.ini editor 的预览共用此比例）",
+    "Where the accuracy / percentage icon is placed.":
+        "准确率 / 百分比数字的显示位置。",
+    "shown at the top-right corner.": "显示在右上角。",
+    "a wider transparent image places the icon at the horizontal centre of a "
+    "General-width playfield under 16:9, at the same vertical height as the default.":
+        "用更宽的透明图把百分比数字顶到面板水平中轴（16:9 黄金分割宽面板），垂直位置与默认一致。",
+    "alternative score-percent placement.": "其他百分比位置方案。",
+    "Default (top-right)": "默认（右上角）",
+    "Middle (16:9 centered)": "中间（16:9 居中）",
+    "Apply Score Percent": "应用百分比",
+    # ---- Selection Mod tab ----
+    "Which set of mod icons is used on the song-select screen.":
+        "选曲界面使用的模组图标集。",
+    "every mod icon includes its full mod-name caption.":
+        "每个模组图标都带完整名称文字。",
+    "compact icons without the name caption.": "不带名称文字的紧凑图标。",
+    "alternative mod icon set.": "另一套模组图标。",
+    "Full version": "完整版",
+    "Simple version": "简洁版",
+    "Apply Selection Mod": "应用选择模组",
     # ---- parameter groups ----
     "Tracks": "轨道",
     "Judgement line": "判定线",
