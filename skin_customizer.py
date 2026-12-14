@@ -3733,7 +3733,7 @@ class SkinEditorTab(ttk.Frame):
         tk.Label(top, text="  Aspect:").pack(side="left")
         self.aspect_var = tk.StringVar(value="16:9")
         ttk.Combobox(top, textvariable=self.aspect_var, width=6, state="readonly",
-                     values=["16:9", "16:10"]).pack(side="left")
+                     values=["16:9", "16:10", "4:3", "5:4", "21:9"]).pack(side="left")
         self.mode_var = tk.StringVar(value="stable")
         tk.Label(top, text="  Client:").pack(side="left")
         ttk.Combobox(top, textvariable=self.mode_var, width=7, state="readonly",
@@ -3862,7 +3862,11 @@ class SkinEditorTab(ttk.Frame):
         self.fill_params()
 
     def _aspect(self):
-        return 16 / 10 if self.aspect_var.get() == "16:10" else 16 / 9
+        try:
+            w, h = self.aspect_var.get().split(":")
+            return float(w) / float(h)
+        except (ValueError, ZeroDivisionError):
+            return 16 / 9
 
     def _keys(self):
         try:

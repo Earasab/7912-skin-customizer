@@ -197,6 +197,19 @@ class ManiaPreview:
         return photo
 
     # -- HUD 数字（用皮肤的 score-/combo- 贴图拼字） -----------------------
+    def _acc_is_middle(self) -> bool:
+        """score-percent.png 是否为 middle（宽版）方案。"""
+        if not self.skin_root:
+            return False
+        path = os.path.join(self.skin_root, "score-percent.png")
+        if not os.path.isfile(path):
+            return False
+        try:
+            with Image.open(path) as im:
+                return im.width > 500
+        except OSError:
+            return False
+
     def _digit_images(self, prefix: str) -> dict:
         """扫描皮肤根目录，返回 {'0'..'9': 路径}（忽略 @2x）。"""
         if prefix in self._digits:
@@ -436,12 +449,18 @@ class ManiaPreview:
             c.create_text(sx + screen_w - 12 * scale, sy + 14 * scale,
                           text="00028305", anchor="ne", fill="#ffffff",
                           font=("Consolas", max(7, int(13 * scale))))
-        # 准确度：左上角（游戏内实际位置），数字 + 小数点
+        # 准确度：默认右上角、分数下方；若根目录的 score-percent.png 是宽版
+        # （middle 方案），ACC 会被长条推挤到面板中央上方。
         acc_h = max(7, int(20 * scale))
         acc_photo = self._digit_photo("97.80", "score-", acc_h, 0)
         if acc_photo is not None:
-            c.create_image(sx + 14 * scale, sy + 12 * scale,
-                           image=acc_photo, anchor="nw")
+            if self._acc_is_middle():
+                acc_x = (X(cols[0][0]) + X(cols[-1][1])) / 2
+                c.create_image(acc_x, sy + 12 * scale, image=acc_photo, anchor="n")
+            else:
+                c.create_image(sx + screen_w - 14 * scale,
+                               sy + 12 * scale + score_h + 4 * scale,
+                               image=acc_photo, anchor="ne")
         # combo：皮肤的 combo-0..9 拼字，屏幕水平居中
         combo_y = _num(get("ComboPosition"), 111)
         combo_h = max(10, int(52 * scale))
