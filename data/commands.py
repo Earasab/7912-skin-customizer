@@ -134,14 +134,6 @@ NOTE_LAYOUT = {
 NOTE_FILE = {"1": "mania-note1", "2": "mania-note2", "S": "mania-noteS"}
 
 
-def note_color(keys: int, column: int) -> str:
-    """某键数、某列用哪张 note 图（'1' / '2' / 'S'）。"""
-    row = NOTE_LAYOUT.get(keys) or NOTE_LAYOUT[4]
-    if column < 0 or column >= len(row):
-        return "1"
-    return row[column]
-
-
 def mania_column_commands(keys: int) -> list:
     """展开某个键数的全部每列字段。"""
     out = []
@@ -156,10 +148,6 @@ def mania_column_commands(keys: int) -> list:
                 help=cmd.help,
             ))
     return out
-
-
-def mania_commands(keys: int) -> list:
-    return list(MANIA_COMMANDS) + mania_column_commands(keys)
 
 
 SCHEMA_BY_SECTION = {

@@ -76,7 +76,6 @@ try:
     from data.param_help import WIKI_URL, help_for, client_diff_for
     from data import tweaks as _tw
     from data.catalog import Catalog
-    from render.mania_preview import ManiaPreview
     from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
 except ImportError:
@@ -600,6 +599,11 @@ def plan_delete(root, scheme):
 # subfolders are pruned after each apply (see App.run_apply).
 BACKUP_LATEST = "latest"
 
+# Preset folder layout constants (presets/<id>/preset.json + skin.ini)
+PRESET_META = "preset.json"
+PRESET_INI = "skin.ini"
+PRESET_COVER = "cover"
+
 
 def _prepare_latest_backup(backup_base):
     """Reset the single Plan-B backup folder to EMPTY and return its path.
@@ -688,17 +692,6 @@ def _column_colors(k):
 
 
 _NOTE_NAMES = {1: "mania-note1", 2: "mania-note2", "S": "mania-noteS"}
-
-
-def _nearest_drawer(style_dir, want):
-    """Pick the L/<width> drawer closest to the requested width."""
-    ldir = os.path.join(style_dir, "L")
-    if not os.path.isdir(ldir):
-        return None
-    widths = sorted(int(d) for d in os.listdir(ldir) if d.isdigit())
-    if not widths:
-        return None
-    return min(widths, key=lambda w: abs(w - want))
 
 
 def _notes_block(k, column_width, palette, tap, ln, source_root):
@@ -871,52 +864,6 @@ def apply_columnwidth_fields(root, template_path):
     return {"ok": True, "sections": len(out)}
 
 
-def rewrite_notes_from_ini(root, template_path, exclude_heads=False,
-                           do_backup=True, backup_base=None, dry_run=False):
-    """Copy the NoteImage block from a preset/template ini into the ROOT ini."""
-    ini = os.path.join(root, "skin.ini")
-    if not os.path.isfile(ini) or not os.path.isfile(template_path):
-        return {"ok": False, "error": "skin.ini or template missing"}
-    if dry_run:
-        return {"ok": True, "dry_run": True}
-    if do_backup and backup_base:
-        bdir = _prepare_latest_backup(backup_base)
-        shutil.copy2(ini, os.path.join(bdir, "skin.ini"))
-    tpl_text, _, _ = _read_ini(template_path)
-    tpl = {}
-    for b in re.split(r"(?m)(?=^\[Mania\]\s*$)", tpl_text)[1:]:
-        k = _section_key(b)
-        if k is not None:
-            tpl[k] = b
-    text, bom, crlf = _read_ini(ini)
-    parts = re.split(r"(?m)(?=^\[Mania\]\s*$)", text)
-    head, sections = parts[0], parts[1:]
-    out = []
-    for b in sections:
-        k = _section_key(b)
-        src = tpl.get(k)
-        if src is None:
-            out.append(b)
-            continue
-        wants = [l for l in src.split("\n") if re.match(r"(?i)^\s*NoteImage\d+", l)]
-        if exclude_heads:
-            wants = [l for l in wants if not re.match(r"(?i)^\s*NoteImage\d+H\s*:", l)]
-        cleaned = "\n".join(l for l in b.split("\n")
-                            if not re.match(r"(?i)^\s*NoteImage\d+", l))
-        block = "=======================\n// Notes //\n" + "\n".join(wants) if wants else ""
-        if block:
-            if "// Colours //" in cleaned:
-                cleaned = cleaned.replace("// Colours //", block + "\n// Colours //", 1)
-            else:
-                cleaned = cleaned.rstrip("\n") + "\n" + block
-        out.append(cleaned.strip("\n"))
-    new = head.rstrip("\n") + "\n\n" + "\n\n".join(out) + "\n"
-    _write_ini(ini, new, bom, crlf)
-    return {"ok": True, "sections": len(out), "scheme": "notes/from-preset",
-            "deleted": [], "written": ["skin.ini"],
-            "backed_up": 1 if (do_backup and backup_base) else 0}
-
-
 def apply_columnwidth(root, variant, do_backup=True, backup_base=None, dry_run=False):
     dest = os.path.join(root, "skin.ini")
     info = {"scheme": f"columnwidth/{variant['name']}", "deleted": [], "written": [],
@@ -941,54 +888,6 @@ def apply_columnwidth(root, variant, do_backup=True, backup_base=None, dry_run=F
     info["written"].append("skin.ini")
     info["sections"] = res.get("sections", 0)
     return info
-
-
-def apply_judgement(root, variant, do_backup=True, backup_base=None, dry_run=False):
-    """Copy only HitPosition / LightPosition from a preset ini into the root ini.
-    Used by preset application so a Bar/Circle preset also restores its lane
-    judgement line, while the Column Width tab itself leaves it alone."""
-    ini = os.path.join(root, "skin.ini")
-    if not os.path.isfile(ini) or not os.path.isfile(variant.get("file", "")):
-        return {"ok": False, "error": "skin.ini or template missing"}
-    if dry_run:
-        return {"ok": True, "dry_run": True, "deleted": [], "written": ["skin.ini"]}
-    if do_backup and backup_base:
-        bdir = _prepare_latest_backup(backup_base)
-        shutil.copy2(ini, os.path.join(bdir, "skin.ini"))
-    tpl_text, _, _ = _read_ini(variant["file"])
-    tpl = {}
-    for b in re.split(r"(?m)(?=^\[Mania\]\s*$)", tpl_text)[1:]:
-        k = _section_key(b)
-        if k is not None:
-            tpl[k] = b
-    text, bom, crlf = _read_ini(ini)
-    parts = re.split(r"(?m)(?=^\[Mania\]\s*$)", text)
-    head, sections = parts[0], parts[1:]
-    out = []
-    for b in sections:
-        k = _section_key(b)
-        src = tpl.get(k)
-        if src is None:
-            out.append(b)
-            continue
-        result = []
-        for line in b.split("\n"):
-            m = re.match(r"(?i)^\s*(HitPosition|LightPosition)\s*:", line)
-            if m:
-                val = _section_field(src, m.group(1))
-                if val is not None:
-                    result.append("   %s: %s" % (m.group(1), val))
-                    continue
-            result.append(line)
-        out.append("\n".join(result).strip("\n"))
-    new = head.rstrip("\n") + "\n\n" + "\n\n".join(out) + "\n"
-    _write_ini(ini, new, bom, crlf)
-    return {"ok": True, "scheme": "judgement-line", "deleted": [], "written": ["skin.ini"],
-            "backed_up": 1 if (do_backup and backup_base) else 0}
-
-
-COL_WIDTH_BASE = 456 * 0.618     # 281.808 logical units for a single playfield
-PLAYFIELD_CENTER = 326           # 0.382 x 480 x 16/9
 
 
 def _rnd(x):
@@ -1357,26 +1256,6 @@ def detect_applied_columnwidth(output_root, model):
     return None
 
 
-def detect_columnwidth_base(output_root, model):
-    """Identify which preset a manually edited ROOT skin.ini was based on.
-
-    Apply Layout rewrites the 5 layout params in ROOT, so its exact [Mania]
-    fingerprint no longer matches any preset (that is why
-    detect_applied_columnwidth returns None). Everything ELSE in [Mania] —
-    ColumnStart / Spacing / LineWidth / extra key blocks — still identifies
-    the source preset. Used only as a fallback for restoring the UI state;
-    it never changes what gets applied to the skin.
-    """
-    fp = _ini_mania_fingerprint(os.path.join(output_root, "skin.ini"),
-                                ignore_layout=True)
-    if fp is None:
-        return None
-    for cw in model.columnwidths:
-        if _ini_mania_fingerprint(cw["file"], ignore_layout=True) == fp:
-            return cw["name"]
-    return None
-
-
 def detect_applied_score_percent(output_root, model):
     root_file = os.path.join(output_root, "score-percent.png")
     if not os.path.isfile(root_file):
@@ -1670,58 +1549,6 @@ def backup_paths(root, abs_paths, backup_dir):
             shutil.copy2(ap, dst)
             n += 1
     return n
-
-
-def apply_layout(root, variant_name, params, base_path=None, do_backup=True, backup_base=None, dry_run=False):
-    """Rewrite the 5 layout params in the SINGLE root skin.ini.
-
-    IMPORTANT (user requirement, 2026-07-16): we ONLY modify the root skin.ini.
-    The three ColumnWidth preset folders
-        Assets/ColumnWidth/Fixed Playfield/skin.ini
-        Assets/ColumnWidth/Fixed Lane/skin.ini
-        Assets/ColumnWidth/Fixed Playfield (4+6K)/skin.ini
-    are treated as READ-ONLY SOURCES and are NEVER written — they keep their
-    ORIGINAL content. `variant_name` is just the selected preset: it decides the
-    ColumnWidth conversion method (sum / normal) and is used for the status label;
-    its file is not touched.
-    """
-    method, col, score, combo, hit = params[:5]
-    # params may carry an optional 6th element: the force-written 10K ColumnWidth
-    # for the "Fixed Playfield (4+6K)" variant (None otherwise).
-    forced_10k_cw = params[5] if len(params) > 5 else None
-    dest = os.path.join(root, "skin.ini")
-    info = {"scheme": f"layout/{variant_name}", "deleted": [], "written": [],
-            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
-    if dry_run:
-        info["written"] = ["skin.ini"]
-        return info
-    if do_backup and backup_base and os.path.isfile(dest):
-        bdir = _prepare_latest_backup(backup_base)
-        backup_paths(root, [dest], bdir)   # stored as latest/skin.ini
-        info["backed_up"] = 1
-        info["backup_dir"] = bdir
-    # Rewrite only the 5 params in root's [Mania] blocks; everything else
-    # ([General] / [Fonts] / [Colours] / comments / CRLF) is preserved.
-    # When base_path is given (full-layout mode), the `current` values fed to
-    # apply_fn come from that preset file, so the result is "edit based on the
-    # selected preset"; when None (incremental mode), root is its own base.
-    _rewrite_mania_params(dest, _make_layout_apply_fn(method, col, score, combo, hit, variant_name, forced_10k_cw), base_path)
-    info["written"].append("skin.ini")
-    return info
-
-
-# --------------------------------------------------------------------------- #
-# Preset library (bundle the four tab choices into one named combo)
-# --------------------------------------------------------------------------- #
-# A preset is a subfolder of the (user-changeable) presets library dir:
-#     presets/<preset_id>/preset.json   metadata + per-category references
-#     presets/<preset_id>/cover.<ext>   optional cover image
-#     presets/<preset_id>/skin.ini      column-width snapshot (whole root skin.ini
-#                                        at creation), only if that category is kept
-# Any category may be null (skipped). Applying a preset only touches the
-# categories it stores; everything else in the skin is left as-is.
-PRESET_META = "preset.json"
-PRESET_INI = "skin.ini"
 
 
 def save_preset(presets_dir, name, notes, columnwidth_ini_src,
@@ -3039,356 +2866,6 @@ class PresetTab(ttk.Frame):
         self.app.set_status(f"Preset '{m.get('name','')}' deleted.")
 
 
-# ---- Column Width tab -------------------------------------------------------- #
-class ColumnWidthTab(ttk.Frame):
-    def __init__(self, parent, model, app):
-        super().__init__(parent)
-        self.model = model
-        self.app = app
-        self.current_variant = None
-        self.current_method = "normal"
-        self._drag = None
-        self._last_x = 0
-
-        # ---- scrollable container: vertical scrollbar (right) + horizontal
-        #      scrollbar (bottom). When the window is small the controls can be
-        #      reached by scrolling instead of being clipped off-screen. ----
-        self.scroller = tk.Canvas(self)
-        self.vscroll = ttk.Scrollbar(self, orient="vertical", command=self.scroller.yview)
-        self.hscroll = ttk.Scrollbar(self, orient="horizontal", command=self.scroller.xview)
-        self.scroller.configure(yscrollcommand=self.vscroll.set, xscrollcommand=self.hscroll.set)
-        self.scroller.grid(row=0, column=0, sticky="nsew")
-        self.vscroll.grid(row=0, column=1, sticky="ns")
-        self.hscroll.grid(row=1, column=0, sticky="ew")
-        self.rowconfigure(0, weight=1)
-        self.columnconfigure(0, weight=1)
-        self.content = tk.Frame(self.scroller)
-        self.scroller.create_window((0, 0), window=self.content, anchor="nw")
-        self.content.bind("<Configure>", lambda e: self.scroller.configure(
-            scrollregion=self.scroller.bbox("all")))
-        self.scroller.bind("<MouseWheel>", lambda e: self.scroller.yview_scroll(
-            -int(e.delta / 120), "units"))
-
-        tk.Label(self.content, text="Column Width", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
-
-        # v1.5: geometry is generated by rule, not copied from an ini template.
-        desc = ("Choose how the playfield lanes are sized.\n"
-                "• Fixed Lane: every single lane keeps a FIXED width (57 units), so the "
-                "total playfield widens as more keys are added.\n"
-                "• Fixed Playfield: the TOTAL width is kept at ~281.8 units for 1–9K and "
-                "~563.6 for 10–18K (two stages); lanes narrow as keys increase.\n"
-                "• 4+6K mode: swaps the 10K block for the 4+6 layout (ten 100-wide lanes "
-                "overlapped with negative spacing). Applies on top of either rule.")
-        tk.Label(self.content, text=desc, justify="left", wraplength=620, padx=12).pack(anchor="w")
-
-        body = tk.Frame(self.content)
-        body.pack(fill="both", expand=True, padx=12, pady=8)
-
-        # --- left: rule radios + 4+6K switch + apply ---
-        left = tk.Frame(body)
-        left.pack(side="left", fill="y")
-        self.var = tk.StringVar(value="playfield")
-        for val, label in (("lane", "Fixed Lane"), ("playfield", "Fixed Playfield")):
-            tk.Radiobutton(left, text=label, variable=self.var, value=val,
-                           font=("Segoe UI", 11)).pack(anchor="w", pady=3)
-        self.four_six = tk.BooleanVar(value=False)
-        tk.Checkbutton(left, text="4+6K mode (special 10K block)",
-                       variable=self.four_six, font=("Segoe UI", 10)).pack(anchor="w", pady=(8, 2))
-        tk.Button(left, text="Apply Column Width", command=self.apply,
-                  bg="#2e7d32", fg="white").pack(pady=10, anchor="w")
-
-        # --- middle: existing lane-layout preview (untouched) ---
-        mid = tk.Frame(body)
-        mid.pack(side="left", fill="y", padx=(14, 0))
-        tk.Label(mid, text="Preview (4-key vs 9-key lane layout)", font=("Segoe UI", 10, "italic")).pack(anchor="w")
-        self.preview = tk.Label(mid)
-        self.preview.pack(anchor="w", pady=4)
-
-        # --- right: editor = gameplay canvas (LEFT) + param inputs (RIGHT) ---
-        editor = tk.Frame(body)
-        editor.pack(side="left", fill="both", expand=True, padx=(14, 0))
-
-        # gameplay-sim preview (moved to the LEFT of the inputs)
-        self.canvas = tk.Canvas(editor, width=CANVAS_W, height=CANVAS_H, bg="#0d0f14",
-                                relief="sunken", bd=1)
-        self.canvas.pack(side="left", anchor="n", pady=4)
-        self.canvas.bind("<Button-1>", self._on_press)
-        self.canvas.bind("<B1-Motion>", self._on_drag)
-        self.canvas.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", None))
-
-        # param inputs (moved to the RIGHT of the gameplay preview)
-        inpwrap = tk.Frame(editor)
-        inpwrap.pack(side="left", anchor="n", padx=(14, 0), fill="y")
-        tk.Label(inpwrap, text="Gameplay preview — drag elements / type values",
-                 font=("Segoe UI", 10, "italic")).pack(anchor="w")
-        self.col_var = tk.StringVar(value="60")
-        self.score_var = tk.StringVar(value="240")
-        self.combo_var = tk.StringVar(value="40")
-        self.hit_var = tk.StringVar(value="475")
-        inp = tk.Frame(inpwrap)
-        inp.pack(anchor="w", pady=(4, 0), fill="x")
-        self.col_label = tk.Label(inp, text="ColumnWidth", width=20, anchor="w")
-        self.col_label.grid(row=0, column=0, sticky="w")
-        tk.Entry(inp, textvariable=self.col_var, width=10).grid(row=0, column=1)
-        tk.Label(inp, text="ScorePosition", width=20, anchor="w").grid(row=1, column=0, sticky="w")
-        tk.Entry(inp, textvariable=self.score_var, width=10).grid(row=1, column=1)
-        tk.Label(inp, text="ComboPosition", width=20, anchor="w").grid(row=2, column=0, sticky="w")
-        tk.Entry(inp, textvariable=self.combo_var, width=10).grid(row=2, column=1)
-        tk.Label(inp, text="Hit/Light Position", width=20, anchor="w").grid(row=3, column=0, sticky="w")
-        tk.Entry(inp, textvariable=self.hit_var, width=10).grid(row=3, column=1)
-        # Live indicator: which file is the editing base, decided by whether any
-        # field is left blank (root) or all are filled (selected preset).
-        self.base_label = tk.Label(inpwrap, text="", font=("Segoe UI", 9, "bold"),
-                                    fg="#ffb74d")
-        self.base_label.pack(anchor="w", pady=(4, 0))
-        self.col_var.trace_add("write", lambda *a: (self.draw_preview(), self._update_base_label()))
-        self.score_var.trace_add("write", lambda *a: (self.draw_preview(), self._update_base_label()))
-        self.combo_var.trace_add("write", lambda *a: (self.draw_preview(), self._update_base_label()))
-        self.hit_var.trace_add("write", lambda *a: (self.draw_preview(), self._update_base_label()))
-        tk.Button(inpwrap, text="Apply Layout", command=self.apply_layout,
-                  bg="#1565c0", fg="white").pack(anchor="w", pady=(6, 2))
-        tk.Label(inpwrap, text="Only modifies ROOT skin.ini (takes effect immediately).\n"
-                 "The three ColumnWidth preset folders are kept unchanged.\n"
-                 "Clicking \"Apply Column Width\" will overwrite ROOT with a preset.\n"
-                 "Leave blank = skip (keep current value)",
-                 font=("Segoe UI", 8), fg="#888").pack(anchor="w")
-
-        self.var.trace_add("write", lambda *a: (self.refresh_preview(), self.load_variant()))
-        self.refresh_preview()
-        self.load_variant()
-        self._overlay_live_values()
-        self._update_base_label()
-
-    def _update_base_label(self):
-        """Show which file is the editing base for the next Apply Layout.
-
-        Any field blank  -> root skin.ini is the base (incremental edit).
-        All fields filled -> the left-selected preset is the base.
-        """
-        vals = [self.col_var.get().strip(), self.score_var.get().strip(),
-                self.combo_var.get().strip(), self.hit_var.get().strip()]
-        if all(v != "" for v in vals):
-            self.base_label.configure(
-                text="Base: selected preset (left) — full layout", fg="#81c784")
-        else:
-            self.base_label.configure(
-                text="Base: ROOT skin.ini — blank fields kept as-is", fg="#ffb74d")
-
-    # lane-layout preview --------------------------------------------------- #
-    def refresh_preview(self):
-        method = "normal" if self.var.get() == "lane" else "sum"
-        self.current_method = method
-        im = render_columnwidth_schematic(method)
-        if im:
-            self._img = ImageTk.PhotoImage(im)
-            self.preview.configure(image=self._img)
-
-    # param editor ---------------------------------------------------------- #
-    @staticmethod
-    def _safe_int(s, default):
-        try:
-            return int(float(s))
-        except (ValueError, TypeError):
-            return default
-
-    def load_variant(self):
-        """Rule switch: only the active method changes; the four value inputs are
-        left alone so a manual edit is never silently reverted."""
-        self.current_method = "normal" if self.var.get() == "lane" else "sum"
-        self.col_label.configure(
-            text=f"ColumnWidth ({'sum' if self.current_method == 'sum' else 'per-lane'})")
-        self.draw_preview()
-
-    def _overlay_live_values(self):
-        """Show the numbers currently in effect in ROOT skin.ini on startup.
-
-        load_variant() fills the four inputs from the SELECTED PRESET file.
-        After Apply Layout, ROOT holds the user's own numbers; without this
-        overlay they look lost on the next launch (the reported "always back
-        to 57 / 456" bug). Called ONCE at startup: switching the left radio
-        still loads that preset through load_variant(), unchanged.
-        """
-        root_ini = os.path.join(self.app.output_root, "skin.ini")
-        if not os.path.isfile(root_ini):
-            return
-        vals = read_mania_values(root_ini, PREVIEW_KEYS)
-        if not vals:
-            return
-        if vals["cw"]:
-            # current_method now comes from the preset ROOT was based on, so
-            # it matches the method those numbers were written with.
-            col = (sum(vals["cw"]) if self.current_method == "sum"
-                   else vals["cw"][0])
-            self.col_var.set(str(int(col)))
-        if vals["score"] is not None:
-            self.score_var.set(str(vals["score"]))
-        if vals["combo"] is not None:
-            self.combo_var.set(str(vals["combo"]))
-        if vals["hit"] is not None:
-            self.hit_var.set(str(vals["hit"]))
-        self.draw_preview()
-
-    def draw_preview(self):
-        c = self.canvas
-        c.delete("all")
-        W, H = CANVAS_W, CANVAS_H
-        c.create_rectangle(0, 0, W, H, fill="#0d0f14", outline="")
-        method = self.current_method
-        col = self._safe_int(self.col_var.get(), 60)
-        pk = PREVIEW_KEYS
-        per_lane = col if method == "normal" else max(1, round(col / pk))
-        stage_w = per_lane * pk
-        draw_w = min(stage_w, W - 2 * CANVAS_MARGIN)
-        x0 = (W - draw_w) / 2
-        lane_w = draw_w / pk if pk else draw_w
-        for i in range(pk):
-            lx = x0 + i * lane_w
-            c.create_rectangle(lx, 0, lx + lane_w, H, fill="#161b24", outline="#2b3442")
-        hit = self._safe_int(self.hit_var.get(), 475)
-        hy = max(0, min(H, hit))
-        c.create_line(x0, hy, x0 + draw_w, hy, fill="#ffd24a", width=3)
-        c.create_rectangle(x0, hy, x0 + draw_w, hy + 6, fill="#3fcfff", stipple="gray25")
-        score = self._safe_int(self.score_var.get(), 240)
-        sy = max(0, min(H, score))
-        c.create_text(x0 + draw_w / 2, sy, text="hit300", anchor="s",
-                      fill="#e8edf5", font=("Segoe UI", 11))
-        combo = self._safe_int(self.combo_var.get(), 160)
-        cy = max(0, min(H, combo))
-        c.create_text(x0 + draw_w / 2, cy, text="× 123", anchor="s",
-                      fill="#ff9a5c", font=("Segoe UI", 15, "bold"))
-        c.create_text(x0 + draw_w / 2, 10, text="mania stage (4K preview)",
-                      anchor="n", fill="#566077", font=("Segoe UI", 8))
-        c.create_text(x0 + draw_w / 2, sy - 14, text="Score ▲", anchor="s", fill="#7c8aa0", font=("Segoe UI", 8))
-        c.create_text(x0 + draw_w / 2, cy - 20, text="Combo ▲", anchor="s", fill="#7c8aa0", font=("Segoe UI", 8))
-        c.create_text(x0 + draw_w / 2, hy + 12, text="Hit/Light ▲", anchor="n", fill="#7c8aa0", font=("Segoe UI", 8))
-
-    def _on_press(self, e):
-        hit = self._safe_int(self.hit_var.get(), 475)
-        score = self._safe_int(self.score_var.get(), 240)
-        combo = self._safe_int(self.combo_var.get(), 160)
-        if abs(e.y - hit) <= 10:
-            self._drag = "hit"
-            return
-        if abs(e.y - combo) <= 22 and abs(e.x - CANVAS_W / 2) <= 70:
-            self._drag = "combo"
-            return
-        if abs(e.y - score) <= 22 and abs(e.x - CANVAS_W / 2) <= 70:
-            self._drag = "score"
-            return
-        col = self._safe_int(self.col_var.get(), 60)
-        pk = PREVIEW_KEYS
-        per_lane = col if self.current_method == "normal" else max(1, round(col / pk))
-        stage_w = per_lane * pk
-        draw_w = min(stage_w, CANVAS_W - 2 * CANVAS_MARGIN)
-        x0 = (CANVAS_W - draw_w) / 2
-        if x0 - 4 <= e.x <= x0 + draw_w + 4:
-            self._drag = "col"
-            self._last_x = e.x
-            return
-        self._drag = None
-
-    def _on_drag(self, e):
-        if not self._drag:
-            return
-        if self._drag in ("hit", "combo", "score"):
-            v = max(0, min(CANVAS_H, int(e.y)))
-            if self._drag == "hit":
-                self.hit_var.set(str(v))
-            elif self._drag == "combo":
-                self.combo_var.set(str(v))
-            else:
-                self.score_var.set(str(v))
-            self.draw_preview()
-            return
-        if self._drag == "col":
-            col = self._safe_int(self.col_var.get(), 60)
-            pk = PREVIEW_KEYS
-            per_lane = col if self.current_method == "normal" else max(1, round(col / pk))
-            stage_w = per_lane * pk
-            draw_w = min(stage_w, CANVAS_W - 2 * CANVAS_MARGIN)
-            scale_x = draw_w / stage_w if stage_w else 1.0
-            dx = e.x - self._last_x
-            self._last_x = e.x
-            new_per = per_lane + dx / scale_x / pk
-            new_per = max(10, min(200, new_per))
-            if self.current_method == "normal":
-                self.col_var.set(str(int(round(new_per))))
-            else:
-                self.col_var.set(str(int(round(new_per * pk))))
-            self.draw_preview()
-
-    def apply_layout(self):
-        cw = self.current_variant
-        if not cw:
-            return
-        def _parse(var):
-            """Return int(value) or None if left empty/blank."""
-            raw = var.get().strip()
-            if raw == "":
-                return None
-            try:
-                return int(float(raw))
-            except ValueError:
-                raise
-        try:
-            col = _parse(self.col_var)
-            score = _parse(self.score_var)
-            combo = _parse(self.combo_var)
-            hit = _parse(self.hit_var)
-        except ValueError:
-            messagebox.showerror("Invalid input", "Values must be numbers (leave blank to skip).")
-            return
-        if all(v is None for v in (col, score, combo, hit)):
-            messagebox.showinfo("Hint", "Fill at least one field, or use \"Apply Column Width\" on the left.")
-            return
-        # Clamp non-None values; leave None (skip) as-is.
-        score = None if score is None else max(0, min(POS_MAX, score))
-        combo = None if combo is None else max(0, min(POS_MAX, combo))
-        hit = None if hit is None else max(0, min(POS_MAX, hit))
-        col = max(1, col) if col is not None else None
-
-        # --- Two modes depending on whether every field was filled ---
-        # Any field left blank  -> root skin.ini is the editing base (incremental
-        #   edit; empty params keep root's CURRENT value, the _make_layout_apply_fn
-        #   skip guard returns `current`, and no preset-specific override applies).
-        # All fields filled      -> the LEFT-SELECTED PRESET is the editing base
-        #   (its [Mania] values feed apply_fn as `current`, your inputs overlay on
-        #   top). For "Fixed Playfield (4+6K)" the 10K ColumnWidth is hand-tuned
-        #   (preset=100) and force-written back so it is never recomputed.
-        partial = any(v is None for v in (col, score, combo, hit))
-
-        forced_10k_cw = None
-        if not partial and cw["name"] == "Fixed Playfield (4+6K)":
-            blk = read_mania_values(cw["file"], prefer_keys=10)
-            if blk and blk.get("cw"):
-                forced_10k_cw = ",".join(str(int(x)) for x in blk["cw"])
-
-        base_path = None if partial else cw["file"]
-        params = (self.current_method, col, score, combo, hit, forced_10k_cw)
-        info = self.app.run_apply(apply_layout, self.app.output_root,
-                                  cw["name"], params, base_path)
-        if info:
-            if partial:
-                self.app.set_status(
-                    f"Incremental edit on ROOT skin.ini "
-                    f"(empty fields keep root's current values). "
-                    f"The 3 ColumnWidth presets are untouched.")
-            else:
-                self.app.set_status(f"Applied layout from preset {cw['name']} "
-                                    f"(method={self.current_method}) into ROOT. "
-                                    f"The 3 ColumnWidth presets are unchanged.")
-
-    # v1.5: geometry comes from the rule, not from a ColumnWidth ini --------- #
-    def apply(self):
-        info = self.app.run_apply(apply_width_rule, self.app.output_root,
-                                  self.var.get(), self.four_six.get())
-        if info:
-            self.app.state.data.pop("last_tap", None)
-            self.app.state.data.pop("last_ln", None)
-            self.app.state.save()
-
-
-# ---- Notes tab -------------------------------------------------------------- #
 class NotesTab(ttk.Frame):
     def __init__(self, parent, model, app):
         super().__init__(parent)
