@@ -1108,6 +1108,23 @@ def _snapshot_preset_tweaks(root, preset_dir):
     return n
 
 
+def _sync_preset_tweaks(root, preset_dir, editing):
+    """保存预设后同步 tweaks 快照。
+
+    - 新建：总是把当前 tweaks 快照进预设；
+    - 编辑：当前皮肤有 tweaks → 更新快照；当前没有 → **保留**预设原有的
+      tweaks 快照（"只改名字/备注"不应该把预设里的贴图调整清空）；
+      预设原本没有 tweaks → 用当前的补上。
+    返回快照的文件数（保留时为 0）。
+    """
+    tdata = _tw.load_tweaks(root)
+    has = bool(tdata.get("notes") or tdata.get("combo") or tdata.get("hit"))
+    tw_dir = os.path.join(preset_dir, "tweaks")
+    if editing and not has and os.path.isdir(tw_dir):
+        return 0
+    return _snapshot_preset_tweaks(root, preset_dir)
+
+
 def _apply_preset_tweaks(root, preset_dir):
     """把预设目录里的 tweaks（图 + 参数）复制回根目录。返回写入的文件数。"""
     src = os.path.join(preset_dir, "tweaks")
@@ -2930,10 +2947,12 @@ class PresetTab(ttk.Frame):
             dlg.destroy()
             self.reload_presets()
             # Snapshot the current tweaks into the preset we actually saved
-            # (match by id, never by name: preset names may repeat).
+            # (match by id, never by name: preset names may repeat).  Editing
+            # must not clear a stored tweaks snapshot when the live skin has
+            # no tweaks right now — see _sync_preset_tweaks.
             if saved is not None:
                 try:
-                    _snapshot_preset_tweaks(self.app.output_root, saved["dir"])
+                    _sync_preset_tweaks(self.app.output_root, saved["dir"], editing)
                 except Exception:
                     pass
             # Re-select the preset we just edited/created so its details panel
