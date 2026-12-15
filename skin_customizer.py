@@ -702,19 +702,18 @@ def _nearest_drawer(style_dir, want):
 
 
 def _notes_block(k, column_width, palette, tap, ln, source_root):
-    """Build the NoteImage lines for one key count (v1.5 path form)."""
-    want = max(1, int(round(column_width * 1.6)))
-    style_dir = os.path.join(source_root, "Notes", palette, ln)
-    drawer = _nearest_drawer(style_dir, want)
+    """Build the NoteImage lines for one key count (v1.5 path form).
+
+    L (hold body) uses the single per-scheme image (same as v1.4): the game
+    scales the body to the column width itself, so no per-width drawers are
+    needed.
+    """
     lines = ["=======================", "// Notes //"]
     for i, c in enumerate(_column_colors(k)):
         n = _NOTE_NAMES[c]
         lines.append("   NoteImage%d: Assets/Notes/%s/%s/%s" % (i, palette, tap, n))
         lines.append("   NoteImage%dH: Assets/Notes/%s/%s/%sH" % (i, palette, tap, n))
-        if drawer is None:
-            lines.append("   NoteImage%dL: Assets/Notes/%s/%s/%sL" % (i, palette, ln, n))
-        else:
-            lines.append("   NoteImage%dL: Assets/Notes/%s/%s/L/%d/%sL" % (i, palette, ln, drawer, n))
+        lines.append("   NoteImage%dL: Assets/Notes/%s/%s/%sL" % (i, palette, ln, n))
     return "\n".join(lines)
 
 
@@ -3736,19 +3735,7 @@ class NotesTab(ttk.Frame):
     def _tw_preview_image(self, scheme):
         target = self._tw_target.get() if getattr(self, "_tw_target", None) is not None else "1"
         stem = "mania-note" + (target or "1")
-        paths = []
-        if stem.endswith("L"):
-            ldir = os.path.join(scheme.path, "L")
-            if os.path.isdir(ldir):
-                try:
-                    subs = sorted(os.listdir(ldir))
-                    if subs:
-                        paths.append(os.path.join(ldir, subs[0], stem + ".png"))
-                except OSError:
-                    pass
-            paths.append(os.path.join(scheme.path, stem + ".png"))
-        else:
-            paths.append(os.path.join(scheme.path, stem + ".png"))
+        paths = [os.path.join(scheme.path, stem + ".png")]
         items = []
         for p in paths:
             if not os.path.isfile(p):
@@ -4908,15 +4895,10 @@ class SkinEditorTab(ttk.Frame):
         return pref
 
     def _standard_10k_notes(self, geom):
-        """普通 10K 的标准 NoteImage 映射（note1/2/S + 对应宽度的 L 抽屉）。"""
+        """普通 10K 的标准 NoteImage 映射（note1/2/S + 单档 L）。"""
         from data.commands import NOTE_LAYOUT
         pref = self._note_prefixes()
         palette, tap, ln = pref["palette"], pref["tap"], pref["ln"]
-        cw = (geom.get("ColumnWidth") or "57").split(",")[0].strip()
-        try:
-            lw = max(1, int(round(float(cw) * 1.6)))
-        except ValueError:
-            lw = 98
         lay = NOTE_LAYOUT.get(10, ["1", "2", "1", "2", "1", "1", "2", "1", "2", "1"])
         names = {"1": "mania-note1", "2": "mania-note2", "S": "mania-noteS"}
         out = {}
@@ -4924,7 +4906,7 @@ class SkinEditorTab(ttk.Frame):
             base = names[c]
             out["NoteImage%d" % i] = "Assets/Notes/%s/%s/%s" % (palette, tap, base)
             out["NoteImage%dH" % i] = "Assets/Notes/%s/%s/%sH" % (palette, tap, base)
-            out["NoteImage%dL" % i] = "Assets/Notes/%s/%s/L/%d/%sL" % (palette, ln, lw, base)
+            out["NoteImage%dL" % i] = "Assets/Notes/%s/%s/%sL" % (palette, ln, base)
             out["NoteImage%dT" % i] = "Assets/Notes/%s/%s/%sT" % (palette, tap, base)
         return out
 

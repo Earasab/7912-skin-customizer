@@ -415,14 +415,8 @@ def _note_paths(ini):
 
 
 def _dest_rel_for(src_rel, scheme_id):
-    """源相对路径 -> 派生后的相对路径（保持 L/<w>/ 结构，其余平铺）。"""
-    low = src_rel.replace("\\", "/").lower()
+    """源相对路径 -> 派生后的相对路径（平铺到方案目录；L 不再有宽度档）。"""
     base = os.path.basename(src_rel)
-    m = None
-    import re
-    m = re.search(r"/l/([^/]+)/[^/]+$", low)
-    if m:
-        return "%s/%s/L/%s/%s" % (NOTES_DIR, scheme_id, m.group(1), base)
     return "%s/%s/%s" % (NOTES_DIR, scheme_id, base)
 
 
