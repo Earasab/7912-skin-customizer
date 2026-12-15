@@ -3767,16 +3767,13 @@ class TweaksTab(ttk.Frame):
         row = tk.Frame(lf_c)
         row.pack(fill="x", padx=6, pady=(4, 0))
         tk.Label(row, text=t("Opacity:")).pack(side="left")
-        tk.Scale(row, from_=0, to=100, orient="horizontal", variable=self._c_alpha,
-                 length=130, command=lambda *a: self._refresh("combo")).pack(side="left")
-        tk.Label(row, text=t("Scale:")).pack(side="left")
-        tk.Scale(row, from_=10, to=300, orient="horizontal", variable=self._c_scale,
-                 length=150, command=lambda *a: self._refresh("combo")).pack(side="left")
+        self._pct_scale(row, self._c_alpha, lambda: self._refresh("combo"), 0, 100, 130)
+        tk.Label(row, text=t("Scale:")).pack(side="left", padx=(8, 0))
+        self._pct_scale(row, self._c_scale, lambda: self._refresh("combo"), 10, 300, 150)
         tk.Checkbutton(row, text=t("@2x follows scale"), variable=self._c_lock,
                        command=lambda: self._refresh("combo")).pack(side="left", padx=(10, 0))
         tk.Label(row, text=t("@2x scale:")).pack(side="left")
-        tk.Scale(row, from_=10, to=300, orient="horizontal", variable=self._c_scale2x,
-                 length=120, command=lambda *a: self._refresh("combo")).pack(side="left")
+        self._pct_scale(row, self._c_scale2x, lambda: self._refresh("combo"), 10, 300, 120)
 
         prev = tk.Frame(lf_c)
         prev.pack(fill="x", padx=6, pady=(4, 0))
@@ -3810,11 +3807,9 @@ class TweaksTab(ttk.Frame):
         row = tk.Frame(lf_h)
         row.pack(fill="x", padx=6, pady=(4, 0))
         tk.Label(row, text=t("Opacity:")).pack(side="left")
-        tk.Scale(row, from_=0, to=100, orient="horizontal", variable=self._h_alpha,
-                 length=130, command=lambda *a: self._refresh("hit")).pack(side="left")
-        tk.Label(row, text=t("Scale:")).pack(side="left")
-        tk.Scale(row, from_=10, to=300, orient="horizontal", variable=self._h_scale,
-                 length=150, command=lambda *a: self._refresh("hit")).pack(side="left")
+        self._pct_scale(row, self._h_alpha, lambda: self._refresh("hit"), 0, 100, 130)
+        tk.Label(row, text=t("Scale:")).pack(side="left", padx=(8, 0))
+        self._pct_scale(row, self._h_scale, lambda: self._refresh("hit"), 10, 300, 150)
 
         prev = tk.Frame(lf_h)
         prev.pack(fill="x", padx=6, pady=(4, 0))
@@ -3833,6 +3828,38 @@ class TweaksTab(ttk.Frame):
         self._on_hit_key()
         self._refresh("combo")
         self._refresh("hit")
+
+    # -- 滑块：带 % 数值标签 + 键盘微调 ------------------------------------- #
+    def _pct_scale(self, row, var, refresh, lo, hi, length):
+        """创建带百分号数值标签的滑块；可聚焦，←/→ 步进 1（按住可连发）。"""
+        sc = tk.Scale(row, from_=lo, to=hi, orient="horizontal", variable=var,
+                      length=length, takefocus=True, highlightthickness=0,
+                      command=lambda *a: refresh())
+        sc.pack(side="left")
+        lbl = tk.StringVar()
+        def upd(*a):
+            try:
+                lbl.set("%d%%" % int(round(float(var.get()))))
+            except (ValueError, tk.TclError):
+                pass
+        var.trace_add("write", upd)
+        upd()
+        tk.Label(row, textvariable=lbl, width=5, anchor="w").pack(side="left", padx=(2, 0))
+        def nudge(d):
+            try:
+                v = float(var.get())
+            except (ValueError, tk.TclError):
+                v = float(lo)
+            v = max(lo, min(hi, round(v + d)))
+            var.set(v)
+            refresh()
+            return "break"
+        sc.bind("<Left>", lambda e: nudge(-1))
+        sc.bind("<Right>", lambda e: nudge(1))
+        sc.bind("<Down>", lambda e: nudge(-1))
+        sc.bind("<Up>", lambda e: nudge(1))
+        sc.bind("<Button-1>", lambda e: sc.focus_set(), add="+")
+        return sc
 
     # -- 参数 -------------------------------------------------------------- #
     def _load_params(self):
