@@ -188,6 +188,12 @@ def _abspath_from_base(stored, base):
     return os.path.abspath(os.path.join(base, stored))
 
 
+def _valid_hex_color(text):
+    """True for #rgb / #rrggbb / rgb / rrggbb (case-insensitive)."""
+    s = (text or "").strip().lstrip("#")
+    return len(s) in (3, 6) and all(c in "0123456789abcdefABCDEF" for c in s)
+
+
 def _relpath_to_base(path, base):
     """Express `path` relative to `base` for storage, when possible.
 
@@ -625,7 +631,9 @@ def backup_files(root, names, backup_dir):
     for name in names:
         src = os.path.join(root, name)
         if os.path.isfile(src):
-            shutil.copy2(src, os.path.join(backup_dir, name))
+            dst = os.path.join(backup_dir, name)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(src, dst)
             n += 1
     return n
 
@@ -694,19 +702,43 @@ def _column_colors(k):
 _NOTE_NAMES = {1: "mania-note1", 2: "mania-note2", "S": "mania-noteS"}
 
 
-def _notes_block(k, column_width, palette, tap, ln, source_root):
+def _notes_prefix_and_dir(root):
+    """Return (ini path prefix, filesystem folder) for the Notes materials."""
+    for prefix in ("Assets/Notes", "Notes"):
+        d = os.path.join(root, *prefix.split("/"))
+        if os.path.isdir(d):
+            return prefix, d
+    return "Assets/Notes", os.path.join(root, "Assets", "Notes")
+
+
+def _notes_block(k, palette, tap, ln, notes_prefix, notes_dir,
+                 head_mode="preserve", old_heads=None):
     """Build the NoteImage lines for one key count (v1.5 path form).
 
     L (hold body) uses the single per-scheme image (same as v1.4): the game
     scales the body to the column width itself, so no per-width drawers are
     needed.
+
+    H (hold head) comes from whichever scheme actually ships that head:
+    head_mode "tap"/"ln" uses that scheme's head when present, otherwise the
+    existing head path (old_heads) is kept. "preserve" always keeps it.
     """
-    lines = ["=======================", "// Notes //"]
+    old_heads = old_heads or {}
+    lines = []
     for i, c in enumerate(_column_colors(k)):
         n = _NOTE_NAMES[c]
-        lines.append("   NoteImage%d: Assets/Notes/%s/%s/%s" % (i, palette, tap, n))
-        lines.append("   NoteImage%dH: Assets/Notes/%s/%s/%sH" % (i, palette, tap, n))
-        lines.append("   NoteImage%dL: Assets/Notes/%s/%s/%sL" % (i, palette, ln, n))
+        lines.append("   NoteImage%d: %s/%s/%s/%s" % (i, notes_prefix, palette, tap, n))
+        head = None
+        if head_mode in ("tap", "ln"):
+            head_scheme = tap if head_mode == "tap" else ln
+            head_dir = os.path.join(notes_dir, palette, head_scheme)
+            if os.path.isfile(os.path.join(head_dir, n + "H.png")):
+                head = "%s/%s/%s/%sH" % (notes_prefix, palette, head_scheme, n)
+        if head is None:
+            head = old_heads.get(i)
+        if head:
+            lines.append("   NoteImage%dH: %s" % (i, head))
+        lines.append("   NoteImage%dL: %s/%s/%s/%sL" % (i, notes_prefix, palette, ln, n))
     return "\n".join(lines)
 
 
@@ -745,22 +777,40 @@ def current_notes_selection(root):
     text, _, _ = _read_ini(ini)
     palette = tap = ln = None
     for line in text.splitlines():
-        m = re.match(r"(?i)^\s*NoteImage0:\s*Assets/Notes/([^/]+)/([^/]+)/", line)
+        m = re.match(r"(?i)^\s*NoteImage0:\s*(?:Assets/)?Notes/([^/]+)/([^/]+)/", line)
         if m:
             palette, tap = m.group(1), m.group(2)
-        m = re.match(r"(?i)^\s*NoteImage0L:\s*Assets/Notes/([^/]+)/([^/]+)/", line)
+        m = re.match(r"(?i)^\s*NoteImage0L:\s*(?:Assets/)?Notes/([^/]+)/([^/]+)/", line)
         if m:
             palette, ln = m.group(1), m.group(2)
+    if not (palette and tap and ln):
+        # A recolored note set points every NoteImage at Custom/notes/...; the
+        # palette/tap/ln it was derived from is recorded in tweaks.json.
+        try:
+            with open(os.path.join(root, "tweaks.json"), "r", encoding="utf-8") as f:
+                notes = (json.load(f).get("notes") or {})
+            palette = palette or notes.get("palette") or None
+            tap = tap or notes.get("tap") or None
+            ln = ln or notes.get("ln") or None
+        except Exception:
+            pass
     if palette and tap and ln:
         return palette, tap, ln
     return None
 
 
 def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True,
-                  do_backup=True, backup_base=None, dry_run=False):
+                  do_backup=True, backup_base=None, dry_run=False,
+                  head_mode="preserve"):
     """Rewrite NoteImage lines in the ROOT skin.ini to point at the shared
-    texture library (no files are copied).  LN bodies use the L/<width> drawer
-    matching each key count's actual ColumnWidth x1.6."""
+    texture library (no files are copied).
+
+    `head_mode` selects which scheme may supply the H (long-note head):
+    "tap" when a tap style is applied, "ln" when a long-note style is applied,
+    "preserve" when only geometry/other state is refreshed. If the chosen
+    scheme has no head file for a note, the existing head path is kept.
+    `exclude_heads=True` ("Apply tap only") always preserves existing heads.
+    """
     ini = os.path.join(root, "skin.ini")
     if not os.path.isfile(ini):
         return {"ok": False, "error": "skin.ini not found"}
@@ -769,10 +819,12 @@ def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True
     if do_backup and backup_base:
         bdir = _prepare_latest_backup(backup_base)
         shutil.copy2(ini, os.path.join(bdir, "skin.ini"))
+    if exclude_heads:
+        head_mode = "preserve"
     text, bom, crlf = _read_ini(ini)
     parts = re.split(r"(?m)(?=^\[Mania\]\s*$)", text)
     head, sections = parts[0], parts[1:]
-    source_root = os.path.join(root, "Assets")
+    notes_prefix, notes_dir = _notes_prefix_and_dir(root)
     changed = 0
     out = []
     for b in sections:
@@ -790,12 +842,15 @@ def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True
         except ValueError:
             out.append(b)
             continue
+        old_heads = {}
+        for line in b.split("\n"):
+            m = re.match(r"(?i)^\s*NoteImage(\d+)H\s*:\s*(.+?)\s*$", line)
+            if m:
+                old_heads[int(m.group(1))] = m.group(2)
         cleaned = "\n".join(l for l in b.split("\n")
                             if not re.match(r"(?i)^\s*NoteImage\d+", l))
-        block = _notes_block(k, column_width, palette, tap, ln, source_root)
-        if exclude_heads:
-            block = "\n".join(l for l in block.split("\n")
-                              if not re.match(r"(?i)^\s*NoteImage\d+H\s*:", l))
+        block = _notes_block(k, palette, tap, ln, notes_prefix, notes_dir,
+                             head_mode=head_mode, old_heads=old_heads)
         if "// Colours //" in cleaned:
             cleaned = cleaned.replace("// Colours //", block + "\n// Colours //", 1)
         else:
@@ -849,15 +904,17 @@ def apply_columnwidth_fields(root, template_path):
             present.add(key.lower())
             if val is not None:
                 result.append("   %s: %s" % (key, val))
-        # fields the target did not have -> insert after ColumnWidth line
+        # fields the target did not have -> insert after its ColumnWidth line
+        insert_at = next((i + 1 for i, l in enumerate(result)
+                          if re.match(r"(?i)^\s*ColumnWidth\s*:", l)), len(result))
+        missing = []
         for key in GEOM_FIELDS:
             if key.lower() in present:
                 continue
             val = _section_field(src, key)
-            if val is None:
-                continue
-            idx = max(i for i, l in enumerate(result) if re.match(r"(?i)^\s*ColumnWidth\s*:", l))
-            result.insert(idx + 1, "   %s: %s" % (key, val))
+            if val is not None:
+                missing.append("   %s: %s" % (key, val))
+        result[insert_at:insert_at] = missing
         out.append("\n".join(result).strip("\n"))
     new = head.rstrip("\n") + "\n\n" + "\n\n".join(out) + "\n"
     _write_ini(ini, new, bom, crlf)
@@ -904,6 +961,10 @@ def geometry_for(mode, k, four_six=False):
                           (10K+, two stages), lanes narrow as keys increase
     four_six           -> 10K becomes the 4+6 layout (100-wide overlapped lanes)
     """
+    # osu!mania playfield: 480 high, 512 wide (x centre 256). Single-stage
+    # playfields span 281.8; 10K+ co-op uses two stages (2 x 281.8).
+    COL_WIDTH_BASE = 281.8
+    PLAYFIELD_CENTER = 256
     if four_six and k == 10:
         return {
             'ColumnWidth': ','.join(['100'] * 10),
@@ -982,13 +1043,18 @@ def apply_width_rule(root, mode, four_six=False, do_backup=True, backup_base=Non
             # the 10K block also needs its five-colour 4+6K sprite mapping
             sel = current_notes_selection(root)
             pal = sel[0] if sel else 'Pastel Palette'
+            notes_prefix, notes_dir = _notes_prefix_and_dir(root)
+            if not os.path.isdir(os.path.join(notes_dir, pal, '4+6K')):
+                pal = next((p for p in sorted(os.listdir(notes_dir))
+                            if os.path.isdir(os.path.join(notes_dir, p, '4+6K'))),
+                           'Pastel Palette')
             order = ['11', '12', '13', '21', '22', '21', '22', '11', '12', '13']
             body = [l for l in result if not re.match(r'(?i)^\s*NoteImage\d+', l)]
-            block = ['// Notes //']
+            block = []
             for i, code in enumerate(order):
-                block.append('   NoteImage%d: Assets/Notes/%s/4+6K/mania-note%s' % (i, pal, code))
-                block.append('   NoteImage%dH: Assets/Notes/%s/4+6K/mania-note%sH' % (i, pal, code))
-                block.append('   NoteImage%dL: Assets/Notes/%s/4+6K/mania-note%sL' % (i, pal, code))
+                block.append('   NoteImage%d: %s/%s/4+6K/mania-note%s' % (i, notes_prefix, pal, code))
+                block.append('   NoteImage%dH: %s/%s/4+6K/mania-note%sH' % (i, notes_prefix, pal, code))
+                block.append('   NoteImage%dL: %s/%s/4+6K/mania-note%sL' % (i, notes_prefix, pal, code))
             if '// Colours //' in body:
                 at = body.index('// Colours //')
                 body[at:at] = block
@@ -1008,10 +1074,12 @@ def apply_width_rule(root, mode, four_six=False, do_backup=True, backup_base=Non
 
 def _snapshot_preset_tweaks(root, preset_dir):
     """把当前根目录的 tweaks（参数 + 自定义图）复制进预设目录。返回快照的文件数。"""
+    dst = os.path.join(preset_dir, "tweaks")
+    if os.path.isdir(dst):
+        shutil.rmtree(dst)
     tdata = _tw.load_tweaks(root)
     if not (tdata.get("notes") or tdata.get("combo") or tdata.get("hit")):
         return 0
-    dst = os.path.join(preset_dir, "tweaks")
     os.makedirs(dst, exist_ok=True)
     n = 0
     with open(os.path.join(dst, "tweaks.json"), "w", encoding="utf-8") as f:
@@ -1075,6 +1143,45 @@ def _apply_preset_tweaks(root, preset_dir):
         except Exception:
             pass
     return n
+
+
+def apply_preset_tweaks(root, preset_dir, do_backup=True, backup_base=None,
+                        dry_run=False):
+    """Apply a preset's tweaks snapshot as a normal apply operation.
+
+    Returns the standard info dict so run_apply_batch can include every file
+    it will overwrite (root combo/hit images, Custom/notes files, tweaks.json)
+    in the combined backup before anything is written.
+    """
+    src = os.path.join(preset_dir, "tweaks")
+    info = {"scheme": "tweaks", "deleted": [], "written": [],
+            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+    if not os.path.isdir(src):
+        return info
+    targets = set()
+    if os.path.isfile(os.path.join(src, "tweaks.json")):
+        targets.add("tweaks.json")
+    ndir = os.path.join(src, "notes")
+    if os.path.isdir(ndir):
+        for dp, _dn, fns in os.walk(ndir):
+            for fn in fns:
+                rel = os.path.relpath(os.path.join(dp, fn), ndir)
+                targets.add(os.path.join("Custom", "notes", rel).replace("\\", "/"))
+    for group in ("combo", "hit"):
+        gdir = os.path.join(src, group)
+        if os.path.isdir(gdir):
+            for fn in os.listdir(gdir):
+                if os.path.isfile(os.path.join(gdir, fn)):
+                    targets.add(fn)
+    info["written"] = sorted(targets)
+    if dry_run:
+        return info
+    if do_backup and backup_base:
+        bdir = _prepare_latest_backup(backup_base)
+        info["backed_up"] = backup_files(root, targets, bdir)
+        info["backup_dir"] = bdir if info["backed_up"] else None
+    _apply_preset_tweaks(root, preset_dir)
+    return info
 
 
 def apply_ini_snapshot(root, variant, do_backup=True, backup_base=None, dry_run=False):
@@ -2381,18 +2488,16 @@ class App(tk.Tk):
         skipped = []
         applied = []
 
+        # -- tweaks：自定义 note 方案图 + combo/hit 覆盖图（独立于 ini 快照） --
+        preset_dir = meta.get("dir", "")
+        if os.path.isdir(os.path.join(preset_dir, "tweaks")):
+            ops.append((apply_preset_tweaks, (self.output_root, preset_dir)))
+
         # -- skin.ini：预设以完整文件快照存储，应用时整份覆盖根目录 --
         notes = meta.get("notes")
         cw = meta.get("columnwidth")
-        preset_ini_paths = os.path.join(meta.get("dir", ""), PRESET_INI)
+        preset_ini_paths = os.path.join(preset_dir, PRESET_INI)
         if (notes or cw) and os.path.isfile(preset_ini_paths):
-            # 先恢复 tweaks（自定义 note 方案图 + combo/hit 覆盖图），再应用 ini 快照
-            try:
-                tw_n = _apply_preset_tweaks(self.output_root, meta.get("dir", ""))
-            except Exception:
-                tw_n = 0
-            if tw_n:
-                applied.append("tweaks (%d file(s))" % tw_n)
             variant = {"name": f"preset:{meta.get('name','')}", "file": preset_ini_paths}
             ops.append((apply_ini_snapshot, (self.output_root, variant)))
             applied.append("skin.ini (full snapshot)")
@@ -2446,6 +2551,9 @@ class App(tk.Tk):
         infos = self.run_apply_batch(ops)
         if infos is None:
             return
+        for inf in infos:
+            if inf.get("scheme") == "tweaks" and inf.get("written"):
+                applied.insert(0, "tweaks (%d file(s))" % len(inf.get("written", [])))
         # Notes state bookkeeping so the sticky-head conflict detection stays accurate.
         if notes:
             if notes.get("tap"):
@@ -2794,14 +2902,15 @@ class PresetTab(ttk.Frame):
                 cw_mode, cw_ini = "keep", None
 
             title = "Edit preset" if editing else "New preset"
+            saved = None
             if editing:
                 if not any(inc[k].get() for k in CATS):
                     messagebox.showwarning(title,
                                            "Select at least one category to store.")
                     return
                 try:
-                    edit_preset(self.app.presets_dir, meta["id"], name, desc,
-                                notes, cw_mode, cw_ini, sp, sm, cover_state["path"])
+                    saved = edit_preset(self.app.presets_dir, meta["id"], name, desc,
+                                        notes, cw_mode, cw_ini, sp, sm, cover_state["path"])
                 except Exception as e:
                     messagebox.showerror(title, f"Could not save preset:\n{e}")
                     return
@@ -2812,29 +2921,25 @@ class PresetTab(ttk.Frame):
                                            "Select at least one category to store.")
                     return
                 try:
-                    save_preset(self.app.presets_dir, name, notes, cw_ini, sp, sm,
-                                cover_state["path"], desc=desc)
+                    saved = save_preset(self.app.presets_dir, name, notes, cw_ini, sp, sm,
+                                        cover_state["path"], desc=desc)
                 except Exception as e:
                     messagebox.showerror(title, f"Could not save preset:\n{e}")
                     return
                 self.app.set_status(f"Preset '{name}' saved.")
             dlg.destroy()
             self.reload_presets()
-            # 把当前 tweaks（参数 + 自定义图）快照进刚保存的预设
-            for p in self.presets:
-                if p.get("name") == name:
-                    try:
-                        _snapshot_preset_tweaks(self.app.output_root, p["dir"])
-                    except Exception:
-                        pass
-                    break
+            # Snapshot the current tweaks into the preset we actually saved
+            # (match by id, never by name: preset names may repeat).
+            if saved is not None:
+                try:
+                    _snapshot_preset_tweaks(self.app.output_root, saved["dir"])
+                except Exception:
+                    pass
             # Re-select the preset we just edited/created so its details panel
             # refreshes and the user can see the saved change immediately.
-            sel_id = meta.get("id") if editing else None
-            sel_name = name if not editing else None
             for i, p in enumerate(self.presets):
-                if (sel_id and p.get("id") == sel_id) or \
-                   (sel_name and p.get("name") == sel_name):
+                if saved is not None and p.get("id") == saved.get("id"):
                     self.listbox.selection_set(i)
                     self.listbox.activate(i)
                     self._show_details()
@@ -3070,8 +3175,9 @@ class NotesTab(ttk.Frame):
             tk.Label(self._tw_rgb_frame, text=lab).pack(side="left")
             tk.Entry(self._tw_rgb_frame, textvariable=var, width=4).pack(side="left", padx=(2, 4))
         tk.Button(self._tw_rgb_frame, text=t("Pick…"), command=self._tw_pick).pack(side="left", padx=(4, 0))
-        for var in (self._tw_hex, self._tw_r, self._tw_g, self._tw_b):
-            var.trace_add("write", lambda *a: self._on_tw_input("rgb"))
+        for key, var in (("hex", self._tw_hex), ("r", self._tw_r),
+                         ("g", self._tw_g), ("b", self._tw_b)):
+            var.trace_add("write", lambda *a, k=key: self._on_tw_input("rgb", k))
 
         self._tw_h = tk.StringVar(value="0")
         self._tw_s = tk.StringVar(value="0")
@@ -3146,26 +3252,34 @@ class NotesTab(ttk.Frame):
         finally:
             self._tw_busy = False
 
-    def _on_tw_input(self, mode):
+    def _on_tw_input(self, mode, which=None):
         if self._tw_busy:
             return
         try:
             if mode == "rgb":
-                try:
-                    hexv = self._tw_hex.get().strip()
-                    if hexv and not self._tw_r.get().strip().isdigit():
-                        self._tw_rgb = list(_tw.hex_to_rgb(hexv))
-                    else:
+                if which == "hex":
+                    if not _valid_hex_color(self._tw_hex.get()):
+                        return
+                    self._tw_rgb = list(_tw.hex_to_rgb(self._tw_hex.get()))
+                    self._tw_busy = True
+                    try:
+                        self._tw_r.set(str(self._tw_rgb[0]))
+                        self._tw_g.set(str(self._tw_rgb[1]))
+                        self._tw_b.set(str(self._tw_rgb[2]))
+                    finally:
+                        self._tw_busy = False
+                else:
+                    try:
                         self._tw_rgb = [max(0, min(255, int(float(self._tw_r.get() or 0)))),
                                         max(0, min(255, int(float(self._tw_g.get() or 0)))),
                                         max(0, min(255, int(float(self._tw_b.get() or 0))))]
-                except ValueError:
-                    return
-                self._tw_busy = True
-                try:
-                    self._tw_hex.set(_tw.rgb_to_hex(self._tw_rgb))
-                finally:
-                    self._tw_busy = False
+                    except ValueError:
+                        return
+                    self._tw_busy = True
+                    try:
+                        self._tw_hex.set(_tw.rgb_to_hex(self._tw_rgb))
+                    finally:
+                        self._tw_busy = False
             elif mode == "hsl":
                 self._tw_rgb = list(_tw.hsl_to_rgb(float(self._tw_h.get() or 0),
                                                    float(self._tw_s.get() or 0),
@@ -3348,10 +3462,10 @@ class NotesTab(ttk.Frame):
         else:
             self.pv_ln_body.configure(image="", text="", bg="#181a20")
 
-    def _apply_notes(self, palette, tap, ln, exclude_heads=False):
+    def _apply_notes(self, palette, tap, ln, exclude_heads=False, head_mode="preserve"):
         """v1.5: rewrite the ROOT ini's NoteImage paths (no texture copying)."""
-        self.app.run_apply(rewrite_notes, self.app.output_root, palette, tap, ln,
-                           exclude_heads=exclude_heads)
+        return self.app.run_apply(rewrite_notes, self.app.output_root, palette, tap, ln,
+                                  exclude_heads=exclude_heads, head_mode=head_mode)
 
     def apply_tap(self):
         tap = self._selected(self.tap_lb)
@@ -3360,6 +3474,7 @@ class NotesTab(ttk.Frame):
             return
         cur = current_notes_selection(self.app.output_root)
         ln = cur[2] if cur else "LN- nail"
+        ln = self._scheme_name_in_palette(tap.palette, ln, "ln", "LN- nail")
         # Case 1: a sticky ln- head is still active -> applying a tap-type scheme
         # would overwrite it. (combined schemes already include their own head,
         # so they never conflict the same way.)
@@ -3370,14 +3485,17 @@ class NotesTab(ttk.Frame):
             if choice == "cancel":
                 return
             if choice == "tap_only":
-                self._apply_notes(tap.palette, tap.name, ln, exclude_heads=True)
-                self.app.state.set_tap(f"{tap.palette}/{tap.name}")
-                self.app.state.save()
+                info = self._apply_notes(tap.palette, tap.name, ln,
+                                         exclude_heads=True, head_mode="preserve")
+                if info:
+                    self.app.state.set_tap(f"{tap.palette}/{tap.name}")
+                    self.app.state.save()
                 return
             # "tap_ln_head" -> full overwrite, fall through
-        self._apply_notes(tap.palette, tap.name, ln)
-        self.app.state.set_tap(f"{tap.palette}/{tap.name}")
-        self.app.state.save()
+        info = self._apply_notes(tap.palette, tap.name, ln, head_mode="tap")
+        if info:
+            self.app.state.set_tap(f"{tap.palette}/{tap.name}")
+            self.app.state.save()
 
     def apply_ln(self):
         ln = self._selected(self.ln_lb)
@@ -3386,6 +3504,7 @@ class NotesTab(ttk.Frame):
             return
         cur = current_notes_selection(self.app.output_root)
         tap = cur[1] if cur else "Tap- bold"
+        tap = self._scheme_name_in_palette(ln.palette, tap, "tap", "Tap- bold")
         # Case 2: a sticky ln- head is still active (no tap-type since) and the
         # new ln- is non-sticky -> the sticky head lingers with a new body.
         last_ln = self.app.state.last_ln
@@ -3395,9 +3514,24 @@ class NotesTab(ttk.Frame):
             if choice == "cancel":
                 return
             # "ln_only" -> full apply, fall through
-        self._apply_notes(ln.palette, tap, ln.name)
-        self.app.state.set_ln(f"{ln.palette}/{ln.name}")
-        self.app.state.save()
+        info = self._apply_notes(ln.palette, tap, ln.name, head_mode="ln")
+        if info:
+            self.app.state.set_ln(f"{ln.palette}/{ln.name}")
+            self.app.state.save()
+
+    def _scheme_name_in_palette(self, pal, wanted, kind, preferred):
+        """Keep the other half's scheme only if it exists in `pal`; palettes
+        ship different scheme sets, so a cross-palette apply must not write a
+        NoteImage path that does not exist. Prefer the known default scheme,
+        else the palette's first scheme of that kind."""
+        if wanted and self.model.scheme_by_name(pal, wanted):
+            return wanted
+        schemes = (self.model.ln_schemes(pal) if kind == "ln"
+                   else self.model.tap_schemes(pal))
+        names = [s.name for s in schemes]
+        if preferred in names:
+            return preferred
+        return names[0] if names else wanted
 
     def _scheme_from_label(self, label):
         pal, name = label.split("/", 1)
@@ -3926,7 +4060,7 @@ class TweaksTab(ttk.Frame):
             tk.Entry(fr, textvariable=v[key], width=4).pack(side="left", padx=(2, 4))
         tk.Button(fr, text=t("Pick…"), command=lambda p=prefix: self._pick(p)).pack(side="left", padx=(4, 0))
         for key in ("hex", "r", "g", "b"):
-            v[key].trace_add("write", lambda *a, p=prefix: self._on_input(p))
+            v[key].trace_add("write", lambda *a, p=prefix, k=key: self._on_input(p, k))
 
         # HSL
         fr = tk.Frame(parent)
@@ -3983,7 +4117,7 @@ class TweaksTab(ttk.Frame):
         self._sync_inputs(prefix)
         self._refresh(prefix)
 
-    def _on_input(self, prefix):
+    def _on_input(self, prefix, which=None):
         if self._busy:
             return
         mode = self._mode(prefix).get()
@@ -3991,13 +4125,25 @@ class TweaksTab(ttk.Frame):
         rgb = self._rgb(prefix)
         try:
             if mode == "rgb":
-                vals = [max(0, min(255, int(float(v[k].get() or 0)))) for k in ("r", "g", "b")]
-                rgb[:] = vals
-                self._busy = True
-                try:
-                    v["hex"].set(_tw.rgb_to_hex(rgb))
-                finally:
-                    self._busy = False
+                if which == "hex":
+                    if not _valid_hex_color(v["hex"].get()):
+                        return
+                    rgb[:] = list(_tw.hex_to_rgb(v["hex"].get()))
+                    self._busy = True
+                    try:
+                        v["r"].set(str(rgb[0]))
+                        v["g"].set(str(rgb[1]))
+                        v["b"].set(str(rgb[2]))
+                    finally:
+                        self._busy = False
+                else:
+                    vals = [max(0, min(255, int(float(v[k].get() or 0)))) for k in ("r", "g", "b")]
+                    rgb[:] = vals
+                    self._busy = True
+                    try:
+                        v["hex"].set(_tw.rgb_to_hex(rgb))
+                    finally:
+                        self._busy = False
             elif mode == "hsl":
                 rgb[:] = list(_tw.hsl_to_rgb(float(v["h"].get() or 0),
                                              float(v["s"].get() or 0),
@@ -4390,12 +4536,27 @@ class SkinEditorTab(ttk.Frame):
         sec = self._ini.mania_for(4)
         if sec is None:
             return pref
-        m = re.match(r"(?i)^Assets/Notes/([^/]+)/([^/]+)/", (sec.get("NoteImage0") or "").strip())
+        tap_matched = False
+        m = re.match(r"(?i)^(?:Assets/)?Notes/([^/]+)/([^/]+)/",
+                     (sec.get("NoteImage0") or "").strip())
         if m:
             pref["palette"], pref["tap"] = m.group(1), m.group(2)
-        m = re.match(r"(?i)^Assets/Notes/([^/]+)/([^/]+)/", (sec.get("NoteImage0L") or "").strip())
+            tap_matched = True
+        ln_matched = False
+        m = re.match(r"(?i)^(?:Assets/)?Notes/([^/]+)/([^/]+)/",
+                     (sec.get("NoteImage0L") or "").strip())
         if m:
             pref["ln"] = m.group(2)
+            ln_matched = True
+        if not (tap_matched and ln_matched):
+            # Recolored notes live under Custom/notes/...; tweaks.json still
+            # records which palette/tap/ln they were derived from.
+            notes = _tw.load_tweaks(self.app.output_root).get("notes") or {}
+            if not tap_matched:
+                pref["palette"] = notes.get("palette") or pref["palette"]
+                pref["tap"] = notes.get("tap") or pref["tap"]
+            if not ln_matched:
+                pref["ln"] = notes.get("ln") or pref["ln"]
         return pref
 
     def _standard_10k_notes(self, geom):
@@ -4403,15 +4564,16 @@ class SkinEditorTab(ttk.Frame):
         from data.commands import NOTE_LAYOUT
         pref = self._note_prefixes()
         palette, tap, ln = pref["palette"], pref["tap"], pref["ln"]
+        notes_prefix, _notes_dir = _notes_prefix_and_dir(self.app.output_root)
         lay = NOTE_LAYOUT.get(10, ["1", "2", "1", "2", "1", "1", "2", "1", "2", "1"])
         names = {"1": "mania-note1", "2": "mania-note2", "S": "mania-noteS"}
         out = {}
         for i, c in enumerate(lay):
             base = names[c]
-            out["NoteImage%d" % i] = "Assets/Notes/%s/%s/%s" % (palette, tap, base)
-            out["NoteImage%dH" % i] = "Assets/Notes/%s/%s/%sH" % (palette, tap, base)
-            out["NoteImage%dL" % i] = "Assets/Notes/%s/%s/%sL" % (palette, ln, base)
-            out["NoteImage%dT" % i] = "Assets/Notes/%s/%s/%sT" % (palette, tap, base)
+            out["NoteImage%d" % i] = "%s/%s/%s/%s" % (notes_prefix, palette, tap, base)
+            out["NoteImage%dH" % i] = "%s/%s/%s/%sH" % (notes_prefix, palette, tap, base)
+            out["NoteImage%dL" % i] = "%s/%s/%s/%sL" % (notes_prefix, palette, ln, base)
+            out["NoteImage%dT" % i] = "%s/%s/%s/%sT" % (notes_prefix, palette, tap, base)
         return out
 
     def _aspect(self):
@@ -4507,8 +4669,9 @@ class SkinEditorTab(ttk.Frame):
         if os.path.isfile(path):
             return True
         if not os.path.splitext(path)[1]:
-            for ext in (".png", "@2x.png"):
-                if os.path.isfile(path + ext):
+            # plain image, @2x variant, or an animated texture (name-0.png …)
+            for suffix in (".png", "@2x.png", "-0.png", "-0@2x.png"):
+                if os.path.isfile(path + suffix):
                     return True
         return False
 

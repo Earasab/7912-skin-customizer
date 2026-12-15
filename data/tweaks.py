@@ -436,25 +436,69 @@ def _target_of_basename(base):
     return None
 
 
+def _note_source_value(root, value, mapping, palette, tap, ln):
+    """Return the pre-tint (Assets/Notes/...) ini value for a NoteImage field.
+
+    Re-applying a color must always start from the original asset, never from
+    the already-tinted Custom/notes image (that would compound the tint).
+    The old destination -> source mapping is reused when usable; otherwise the
+    original path is rebuilt from the palette / tap / ln scheme convention.
+    """
+    norm = str(value).replace("\\", "/")
+    if not norm.startswith(NOTES_DIR + "/"):
+        return value
+    orig = mapping.get(norm)
+    if orig and not str(orig).replace("\\", "/").startswith(NOTES_DIR + "/"):
+        return orig
+    base = os.path.splitext(os.path.basename(norm))[0]
+    if not base.startswith("mania-note") or not palette:
+        return orig or value
+    if os.path.isdir(os.path.join(root, "Assets", "Notes")):
+        prefix = "Assets/Notes"
+    elif os.path.isdir(os.path.join(root, "Notes")):
+        prefix = "Notes"
+    else:
+        prefix = "Assets/Notes"
+    if base.endswith("L"):
+        scheme = ln
+    elif base.endswith("H"):
+        ln_head = os.path.join(root, *prefix.split("/"), palette, ln or "", base + ".png")
+        scheme = ln if os.path.isfile(ln_head) else tap
+    else:
+        scheme = tap
+    if not scheme:
+        return orig or value
+    return "%s/%s/%s/%s" % (prefix, palette, scheme, base)
+
+
 def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="tint",
                       target=None):
     """对当前 ini 引用的 note 贴图染色/透明 → 生成 Custom/notes/{id}/ → 改 ini 路径。
 
     - target: None = 全部；或 NOTE_TARGETS 的值（如 "1" / "1H" / "1L"）只处理该目标。
-    - 源图只读（Assets/...）；不修改。
+    - 源图只读（Assets/...）；不修改（重复染色始终从原图重新生成）。
     - T 不处理。
     - 返回 {"id":..., "mapping": {dest_rel: src_rel}, "fields": n}。
     """
     sid = note_scheme_id(palette, tap, ln)
     scheme_dir = os.path.join(root, NOTES_DIR, sid)
     os.makedirs(scheme_dir, exist_ok=True)
+    mapping_path = os.path.join(scheme_dir, "mapping.json")
     mapping = {}
+    if os.path.isfile(mapping_path):
+        try:
+            with open(mapping_path, "r", encoding="utf-8") as f:
+                mapping = json.load(f)
+        except Exception:
+            mapping = {}
+    generated = set()
     fields = 0
     for sec, field, value in _note_paths(ini):
+        source_value = _note_source_value(root, value, mapping, palette, tap, ln)
         # ini 里的 NoteImage 路径不带扩展名；实际文件是 .png（或 @2x.png）。
         src_file = None
         for ext in (".png", "@2x.png"):
-            cand = value if value.lower().endswith(ext) else value + ext
+            cand = source_value if source_value.lower().endswith(ext) else source_value + ext
             p = cand if os.path.isabs(cand) else os.path.join(root, cand)
             if os.path.isfile(p):
                 src_file = p
@@ -468,15 +512,16 @@ def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="t
         dest_rel = os.path.splitext(dest_file_rel)[0]          # ini 用：去扩展名
         dest = os.path.join(root, dest_file_rel)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        if dest_rel not in mapping:
+        if dest_rel not in generated:
             img = Image.open(src_file)
             out = apply_transform(img, rgb=rgb, alpha=alpha, scale=100.0,
                                   color_mode=color_mode)
             out.save(dest)
-            mapping[dest_rel] = value
+            generated.add(dest_rel)
+        mapping[dest_rel] = source_value
         sec.set(field, dest_rel)
         fields += 1
-    with open(os.path.join(scheme_dir, "mapping.json"), "w", encoding="utf-8") as f:
+    with open(mapping_path, "w", encoding="utf-8") as f:
         json.dump(mapping, f, indent=2, ensure_ascii=False)
     return {"id": sid, "mapping": mapping, "fields": fields}
 
@@ -507,10 +552,15 @@ def restore_note_scheme(root, ini, scheme_id=None):
                 mapping = json.load(f)
         except Exception:
             mapping = {}
+    notes = load_tweaks(root).get("notes") or {}
+    palette, tap, ln = notes.get("palette"), notes.get("tap"), notes.get("ln")
+    own_prefix = NOTES_DIR + "/" + sid + "/"
     changed = 0
     for sec, field, value in _note_paths(ini):
         norm = value.replace("\\", "/")
-        if norm in mapping:
-            sec.set(field, mapping[norm])
-            changed += 1
+        if norm.startswith(own_prefix):
+            src = _note_source_value(root, value, mapping, palette, tap, ln)
+            if src != value:
+                sec.set(field, src)
+                changed += 1
     return changed
