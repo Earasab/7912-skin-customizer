@@ -1,0 +1,257 @@
+# 7912 Skin Customizer — User Guide
+
+A small graphical tool: swap customizable parts of the **7912** osu!mania skin **without manually copying files** — key sprites, accuracy icon position, song-select mod icons, custom tint / opacity, Combo / hit texture tweaks — edit `skin.ini` directly with a live preview, and save a whole combination as a **preset** you can re-apply in one click.
+
+---
+
+## 1. Launch
+
+| Method | File | Python required? |
+|--------|------|------------------|
+| **Recommended** | `SkinCustomizer.exe` (single file, pre-built) | No |
+| Alternative | `skin_customizer.py` | Yes — Python 3.10+ (with `tkinter`) and `Pillow` |
+
+**Where to put it:**
+
+- **Default: inside the skin root** — `7912 v1.5/7912 Skin Customizer/` (the skin package ships with this folder). The program treats its parent folder as the skin root.
+- **Standalone also works**: copy `7912 Skin Customizer/` anywhere (Desktop, a separate folder, …). On first launch it **finds osu!** (stable or lazer) automatically and uses the `Skins/` folder under it, looking for a skin whose name contains `7912` and whose version is ≥ 1.5; with lazer's "External edit" it also picks up the temp export under `%LOCALAPPDATA%\Temp\<hash>\` automatically.
+- **For lazer users**: before importing the skin into lazer, copy `7912 Skin Customizer/` to the Desktop or another separate folder and run it there — that way importing the skin / external-edit exporting does not drag the program (~30 MB, with presets, backups, …) into the skin. Leaving it inside the skin also works.
+- If auto-detection fails you get a **folder picker** for the skin root, and the choice is remembered.
+
+> The bottom-left shows the three current paths: **Output (skin root)**, **Source (assets)**, **Presets**. To change them: `Settings…` → `Change…` on each row. If osu! or the skin moved: `Settings…` → `Relocate / re-detect all paths`.
+>
+> Language: `Settings…` → **Language** (English / 中文) at the top; it takes effect immediately.
+
+---
+
+## 2. Window overview
+
+- **Top**: six tabs (left to right): **Preset**, **Notes**, **Score Percent**, **Selection Mod**, **.ini editor**, **Tweaks**
+- **Bottom**: status bar + `Settings…` / `Restore last backup` buttons
+
+> **Press Apply to write.** Selecting without pressing Apply changes nothing.
+>
+> Preview ≠ write: editing parameters, dragging sliders or switching dropdowns only updates the live preview; the corresponding button writes the files.
+
+---
+
+## 3. Preset
+
+A preset bundles the current choices from the other tabs (plus modified textures) into a named combo that can be re-applied in one click.
+
+The preset folder (`presets/{id}/`) stores:
+
+- `skin.ini`: full snapshot (including texture paths)
+- modified textures in `tweaks/` (custom note scheme, modified combo/hit images) — unmodified ones are only referenced by path
+
+**Buttons:**
+
+| Button | What it does |
+|---|---|
+| **New preset** | Opens a dialog: name, note, tick the categories to store → Save |
+| **Apply** | Applies the selected preset to the skin (auto-backup first) |
+| **Delete** | Deletes the selected preset (not recoverable) |
+| **Edit** | Change name / note / cover; untick a category to drop it |
+| **Refresh** | Re-reads the presets folder |
+
+**New preset dialog:**
+
+- **Preset name**: required
+- **Preset description / note**: free text
+- **Include categories**: `Notes` / `skin.ini` / `Score Percent` / `Selection Mod` (Combo/hit tweaks are stored automatically when present)
+  - ticked = stored, unticked = skipped
+  - at least one category must be ticked
+- **Cover image**: optional; `Choose…` to pick one
+
+**Edit preset:**
+
+- change name / note: edit → `Save`
+- drop a category: untick → `Save`
+- make a category use the *current* tab selection: untick then re-tick → `Save`
+
+---
+
+## 4. Notes
+
+### Swap key sprites
+
+1. Pick a **Palette**
+2. Left list: **tap-note style** → **Apply Tap**
+3. Right list: **long-note style** → **Apply Long**
+4. Preview shows: tap notes (1/2/S), long-note heads (1H/2H/SH), long-note bodies (1L/2L/SL)
+
+> Recommended order: **Apply Tap first, then Apply Long** (hold heads have priority; wrong order triggers a confirmation dialog).
+
+### Custom color (tint)
+
+Tint a chosen part and adjust its opacity:
+
+1. **Target**: pick what to tint — `note 1` / `note 2` / `note S` / `LN 1H` / `LN 2H` / `LN SH` / `LN 1L` / `LN 2L` / `LN SL`
+2. **Color mode**: `RGB` (Hex + R/G/B + `Pick…`) / `HSL` (H°/S%/L%) / `OKLCH` (L/C/H°)
+3. **Opacity**: 0–100 (100% = fully opaque)
+4. Preview: the selected target after tinting
+5. Press **Apply color** / **Restore default**
+
+| Button | What it does |
+|---|---|
+| **Apply color** | Tints the target → writes derived textures to `Custom/notes/{id}/` → points that target's paths in `skin.ini` at them → refreshes the `.ini editor` preview |
+| **Restore default** | Points the paths back at `Assets/Notes/...` and clears the custom color parameters |
+
+> Tinting is **multiplicative** (source color × target color, alpha preserved): solid sprites become the target color; the alpha gradient of hold bodies is kept.
+> Only the chosen target is changed; everything else stays as-is. `T` (tail cap) is a transparent placeholder and is not tinted.
+> The originals in `Assets/` are never modified.
+
+---
+
+## 5. Score Percent
+
+- **Aspect**: `16:9` `16:10` `4:3` `5:4` `5:3` `25:16`, or type e.g. `1600x1024` / `1.5625`. Affects the percentage placement and is shared with the `.ini editor` preview.
+- **Default (top-right)**: percentage at the top-right, under the score
+- **Middle (16:9 centered)**: a transparent bar pushes the percentage to the playfield's horizontal axis (16:9 golden ratio)
+
+| Button | What it does |
+|---|---|
+| **Apply Score Percent** | Copies the selected assets to the skin root (vanilla + @2x together) |
+
+---
+
+## 6. Selection Mod
+
+- **Full version**: icons with full mod-name captions
+- **Simple version**: compact icons
+
+| Button | What it does |
+|---|---|
+| **Apply Selection Mod** | Applies the selected mod icon set |
+
+---
+
+## 7. .ini editor
+
+Left: **live preview**. Right: **parameter table** and **parameter help**.
+
+### Top controls
+
+| Control / button | What it does |
+|---|---|
+| **Keys** | 1–18K; switching updates the preview and the parameter table to that key count's `[Mania]` section |
+| **Client** | `stable` / `lazer` (affects some help texts and hints) |
+| **Layout** | `Fixed Lane` / `Fixed Playfield` (rules below) |
+| **4+6K** | 10K only: switches to the 4+6 layout (ten 100-wide lanes with negative spacing) |
+| **Apply Layout** | Writes the current layout rule into the root `skin.ini` (all key-count sections) |
+| **Refresh** | Re-reads the root `skin.ini` and syncs the dropdown to the actual layout |
+
+**Layout rules (default values — do not edit lightly):**
+
+| Layout | Rule |
+|---|---|
+| **Fixed Lane** | all key counts: `ColumnStart = 85`, lane width **57** (9K total 513, right edge 598); 10–18K also 57, overflow is left to osu's scaling |
+| **Fixed Playfield** | total width = `456 × 0.618` (1–9K) / doubled (10–18K); lane = total ÷ keys (rounded); `ColumnStart = 326 − total/2` (326 is the 16:9 golden-ratio point, 61.8% from the right); 4K = width 70 / start 186 |
+
+> The dropdown is only the **preview/edit target**: selecting Fixed Lane while the file is still Fixed Playfield shows the Fixed-Lane rule values in the table and preview — **without writing anything**. Press **Apply Layout** to write it.
+> **Refresh** or a restart syncs the dropdown back to the file's actual layout.
+
+### Parameter table
+
+- **Click a row**: edit box + help appear below (including the osu default and stable/lazer differences)
+- **Edit the value**: the preview updates instantly (pending), **but nothing is written**
+- **Press Apply (or Enter)**: writes that value into the current key-count section of the root `skin.ini` (only that line changes; the rest keeps its formatting)
+- **Changing Keys / Layout / Refresh**: clears un-applied pending edits
+
+| Button | What it does |
+|---|---|
+| **Apply** (parameter area) | Writes the one parameter being edited into the current key-count section |
+| **Apply Layout** | Writes the whole layout geometry (ColumnStart/ColumnWidth/ColumnSpacing/ColumnLineWidth, …) into all key-count sections |
+| **Refresh** | Re-reads `skin.ini`; discards un-applied edits |
+
+> ⚠️ Press `Apply` after editing a parameter, or it stays a preview; switching away clears it.
+
+---
+
+## 8. Tweaks
+
+Adjust the root's **Combo numbers** and **mania hit textures**: color, opacity, size.
+
+### Combo numbers (one group)
+
+- **Color mode**: RGB / HSL / OKLCH
+- **Opacity**: 0–100
+- **Scale**: 10–300%
+- **`@2x follows scale`**: ticked = @2x uses the same scale; unticked = a separate `@2x scale` slider
+- Preview: 0/1/2/3 thumbnails
+
+### Mania hit textures (per image)
+
+- **Hit image**: dropdown `300 / 200 / 100 / 50 / 0 / 300g`
+- Each image independently: color / opacity / scale
+- Preview: the current hit image
+
+| Button | What it does |
+|---|---|
+| **Apply Combo** | Overwrites the root `combo-*.png` (including @2x) with the Combo adjustments |
+| **Restore Combo** | Restores Combo to the factory images (from `Custom/orig/combo/`) |
+| **Apply Hit** | Overwrites the current hit image with its adjustments |
+| **Restore Hit** | Restores the hit images to the factory ones (from `Custom/orig/hit/`) |
+
+**How it works:**
+
+- Before the first apply, the root originals are saved to **`Custom/orig/`** (factory snapshot)
+- Apply regenerates from the factory snapshot and overwrites the root files (repeated edits never stack)
+- **Opacity 100% = fully opaque**: the original combo digits are only ~20% opaque and hits ~75%; 100% makes them fully opaque
+- After applying, the `.ini editor` preview is refreshed
+
+> ⚠️ Do not delete `Custom/orig/` — it is the factory reference for Restore. If it is missing, Restore falls back to `backup/latest`; if neither exists it reports that nothing can be restored.
+
+---
+
+## 9. Backup & restore
+
+| Feature | What it does |
+|---|---|
+| **Auto backup** | Before every Apply, replaced files are saved to `backup/latest` |
+| **Restore last backup** (bottom-right) | Undoes the **most recent** Apply |
+| **`Custom/orig/`** | Factory snapshot of Combo / Hit, used by `Restore Combo` / `Restore Hit` |
+| **Notes → Restore default** | Points note paths back at `Assets/...` (originals were never modified) |
+
+> Presets are backed up before applying as well. `backup/latest` keeps only the latest step; for earlier states look in `backup/` manually.
+
+---
+
+## 10. Things to watch out for
+
+1. **Press Apply after changing things**: selecting/editing without pressing the button writes nothing; switching away clears pending edits.
+2. **Apply Layout ≠ parameter Apply**: the former writes the whole layout (all key counts); the latter writes one field of the current key count.
+3. **Apply Tap first, then Apply Long** (wrong order triggers a confirmation dialog).
+4. **Don't run two instances at once** (both would write `skin.ini` and backups).
+5. **Switch skins or restart osu! after applying**: osu! caches textures.
+6. **Moving the program**: `presets/`, `settings.json`, `state.json` live next to the program; copying only the exe won't bring presets. In standalone mode the skin path is absolute — if osu! moves, use `Settings…` → `Relocate / re-detect all paths`.
+7. **Don't delete `Custom/orig/`**; `Custom/notes/` may be removed (Restore default clears the parameters).
+8. **Presets get bigger**: modified textures are copied into the preset folder (modified only).
+9. To go back to the default textures: `Restore` for Combo/Hit; `Restore default` for Notes.
+
+---
+
+## 11. File layout
+
+```
+7912 Skin Customizer/
+  SkinCustomizer.exe    # packaged program
+  skin_customizer.py    # source
+  README-zh.md / README-eg.md
+  presets/              # presets (travel with the program)
+  backup/               # backup of the most recent Apply
+  settings.json         # paths + language
+  state.json            # last applied tap/LN styles
+```
+
+Skin root (`7912 v1.5/`):
+
+```
+skin.ini                # root config (written by the .ini editor)
+tweaks.json             # texture tweak parameters
+Custom/                 # player customizations (can be backed up / removed as a whole)
+  notes/{id}/…          # custom note color scheme
+  orig/combo/           # Combo factory snapshot
+  orig/hit/             # Hit factory snapshot
+Assets/                 # read-only materials (never modified)
+```

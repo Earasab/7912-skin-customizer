@@ -1,0 +1,14 @@
+# Runtime / generated data (not source)
+__pycache__/
+*.pyc
+backup/
+presets/
+settings.json
+state.json
+
+# Packaged binary: built artifact, unchanged by source fixes.
+# skin_customizer.py is the single source of truth.
+SkinCustomizer.exe
+
+# Local verification harness lives in the workspace 产物/ folder.
+verify_columnwidth.py
