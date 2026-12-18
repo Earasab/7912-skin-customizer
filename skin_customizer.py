@@ -918,6 +918,216 @@ def current_notes_selection(root):
     return None
 
 
+# --------------------------------------------------------------------------- #
+# Judgement-line style: horizontal line (default) <-> hollow ring (KeyImage)
+# --------------------------------------------------------------------------- #
+# All judgement-line assets live in <skin>/Assets/JudgementLine/ (osu!mania
+# calls the line the "Judgement line"; the image is StageHint / mania-stage-hint):
+#   mania-stage-hint.png         original horizontal line (line mode)
+#   empty.png                    1x1 transparent (ring mode: hides the horizontal line)
+#   ring-circle-w{W}-h{HIT}[@2x] pre-baked hollow rings (one pair per ColumnWidth x HitPosition)
+# The program only picks the matching files and writes StageHint / KeyImageN /
+# KeyImageND into each [Mania] section.  Rings exist for the ball (circle) style only.
+JUDGE_RING_DIR = "Assets/JudgementLine"
+JUDGE_LINE_HINT = "Assets/JudgementLine/mania-stage-hint"   # horizontal line (line mode)
+JUDGE_EMPTY_HINT = "Assets/JudgementLine/empty"            # transparent (ring mode)
+JUDGE_RING_START = "// >>> Judge ring >>>"
+JUDGE_RING_END = "// <<< Judge ring <<<"
+
+
+def is_circle_ring_style(scheme_name):
+    """Only the ball (circle) note style has pre-baked hollow-ring textures."""
+    return bool(scheme_name) and "circle" in str(scheme_name).lower()
+
+
+def current_judge_style(root):
+    """'ring' when the root ini has the baked ring block, else 'line'."""
+    ini = os.path.join(root, "skin.ini")
+    if not os.path.isfile(ini):
+        return "line"
+    try:
+        text, _, _ = _read_ini(ini)
+    except Exception:
+        return "line"
+    return "ring" if JUDGE_RING_START in text else "line"
+
+
+def _section_widths(block, k):
+    """ColumnWidth list for a [Mania] section (padded to k entries), or None."""
+    raw = _section_field(block, "ColumnWidth") or ""
+    vals = []
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            vals.append(float(part))
+        except ValueError:
+            pass
+    if not vals:
+        return None
+    if len(vals) < k:
+        vals += [vals[-1]] * (k - len(vals))
+    return vals[:k]
+
+
+def _section_hit(block):
+    raw = _section_field(block, "HitPosition")
+    try:
+        return float(raw) if raw not in (None, "") else 402.0
+    except ValueError:
+        return 402.0
+
+
+def ring_asset_base(W, HIT):
+    return "%s/ring-circle-w%g-h%g" % (JUDGE_RING_DIR, round(float(W), 3), round(float(HIT), 3))
+
+
+def _judge_asset_exists(root, base):
+    return (os.path.isfile(os.path.join(root, base + "@2x.png"))
+            or os.path.isfile(os.path.join(root, base + ".png")))
+
+
+def missing_ring_assets(root):
+    """List of (W, HitPosition) ring assets referenced by the ini but not baked."""
+    ini = os.path.join(root, "skin.ini")
+    if not os.path.isfile(ini):
+        return []
+    text, _, _ = _read_ini(ini)
+    missing = set()
+    for b in re.split(r"(?m)(?=^\[Mania\]\s*$)", text)[1:]:
+        k = _section_key(b)
+        if k is None:
+            continue
+        widths = _section_widths(b, k)
+        if not widths:
+            continue
+        hit = _section_hit(b)
+        for w in sorted(set(widths)):
+            base = ring_asset_base(w, hit)
+            if not _judge_asset_exists(root, base):
+                missing.add("w%g-h%g" % (w, hit))
+    return sorted(missing)
+
+
+def _strip_judge_block(text):
+    """Drop the marker-delimited ring block (inclusive) from one section."""
+    out = []
+    skip = False
+    for line in text.split("\n"):
+        st = line.strip()
+        if st == JUDGE_RING_START:
+            skip = True
+            continue
+        if st == JUDGE_RING_END:
+            skip = False
+            continue
+        if not skip:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _set_section_value(lines, key, value):
+    """Replace `key: ...` inside a section, keeping indent; insert if missing."""
+    pat = re.compile(r"(?i)^(\s*)%s\s*:\s*(.*?)\s*$" % re.escape(key))
+    for i, line in enumerate(lines):
+        m = pat.match(line)
+        if m:
+            lines[i] = "%s%s: %s" % (m.group(1), key, value)
+            return lines
+    if key.lower() in ("stagehint", "keysundernotes"):
+        for i, l in enumerate(lines):
+            if re.match(r"(?i)^\s*(JudgementLine|KeysUnderNotes)\s*:", l):
+                lines.insert(i + 1, "   %s: %s" % (key, value))
+                return lines
+    idx = next((i for i, l in enumerate(lines) if "// Colours //" in l), len(lines))
+    lines.insert(idx, "   %s: %s" % (key, value))
+    return lines
+
+
+def _judge_ring_block(k, widths, hit):
+    """KeyImage block for one [Mania] section (one ring per column; white)."""
+    lines = [JUDGE_RING_START,
+             "=======================",
+             "// Key Images (hollow ring judge) //",
+             "======================="]
+    for i, w in enumerate(widths):
+        base = ring_asset_base(w, hit)
+        lines.append("   KeyImage%d: %s" % (i, base))
+        lines.append("   KeyImage%dD: %s-glow" % (i, base))
+    lines.append(JUDGE_RING_END)
+    return "\n".join(lines)
+
+
+def apply_judge_style(root, mode, do_backup=True, backup_base=None, dry_run=False):
+    """Switch the judgement line between the default horizontal line and the
+    hollow-ring (KeyImage) style by editing the ROOT skin.ini.
+
+    ring : insert KeyImageN / KeyImageND (pre-baked Assets/JudgementLine/ring-circle-*),
+           set StageHint to the transparent 1x1, KeysUnderNotes -> 0.
+    line : remove the ring block, set StageHint back to the original horizontal
+           line (Assets/JudgementLine/mania-stage-hint), KeysUnderNotes -> 1.
+    HitPosition is NOT touched here: the inis already use 475 (456 for bars),
+    and the baked rings are matched to the section's current ColumnWidth/Hit.
+    """
+    ini = os.path.join(root, "skin.ini")
+    info = {"ok": True, "scheme": "judge/%s" % mode, "deleted": [], "written": ["skin.ini"],
+            "backed_up": 0, "backup_dir": None, "dry_run": dry_run, "sections": 0}
+    if not os.path.isfile(ini):
+        info.update(ok=False, error="skin.ini not found")
+        return info
+    if mode not in ("line", "ring"):
+        raise ValueError("unknown judge style: %r" % (mode,))
+    if dry_run:
+        return info
+    if mode == "ring":
+        missing = missing_ring_assets(root)
+        if missing:
+            raise ValueError("缺少圆环贴图：%s —— 请确认皮肤目录里有预先烘焙的 Assets/JudgementLine。" % ", ".join(missing[:6]))
+    if do_backup and backup_base:
+        bdir = _prepare_latest_backup(backup_base)
+        shutil.copy2(ini, os.path.join(bdir, "skin.ini"))
+        info["backed_up"] = 1
+        info["backup_dir"] = bdir
+    text, bom, crlf = _read_ini(ini)
+    parts = re.split(r"(?m)(?=^\[Mania\]\s*$)", text)
+    head, sections = parts[0], parts[1:]
+    out = []
+    changed = 0
+    for b in sections:
+        k = _section_key(b)
+        if k is None:
+            out.append(b.strip("\n"))
+            continue
+        lines = _strip_judge_block(b).split("\n")
+        # drop any stray KeyImage lines (e.g. hand-edited) before rebuilding
+        lines = [l for l in lines if not re.match(r"(?i)^\s*KeyImage\d+D?\s*:", l)]
+        if mode == "ring":
+            widths = _section_widths(b, k)
+            if not widths:
+                out.append("\n".join(lines).strip("\n"))
+                continue
+            hit = _section_hit(b)
+            lines = _set_section_value(lines, "KeysUnderNotes", "0")
+            lines = _set_section_value(lines, "StageHint", JUDGE_EMPTY_HINT)
+            block = _judge_ring_block(k, widths, hit)
+            idx = next((i for i, l in enumerate(lines) if l.strip() == "// Notes //"), None)
+            if idx is None:
+                idx = next((i for i, l in enumerate(lines) if re.match(r"(?i)^\s*NoteImage\d+", l)), None)
+            if idx is None:
+                idx = next((i for i, l in enumerate(lines) if "// Colours //" in l), len(lines))
+            lines[idx:idx] = block.split("\n")
+            changed += 1
+        else:
+            lines = _set_section_value(lines, "KeysUnderNotes", "1")
+            lines = _set_section_value(lines, "StageHint", JUDGE_LINE_HINT)
+        out.append("\n".join(lines).strip("\n"))
+    new = head.rstrip("\n") + "\n\n" + "\n\n".join(out) + "\n"
+    _write_ini(ini, new, bom, crlf)
+    info["sections"] = changed
+    return info
+
+
 def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True,
                   do_backup=True, backup_base=None, dry_run=False,
                   head_mode="preserve", keep_custom=False):
@@ -2384,7 +2594,9 @@ class App(tk.Tk):
         self.settings = settings
         self.presets_dir = presets_dir      # preset library folder (user-changeable)
         self.title(t("7912 Skin Customizer — v1.5"))
-        self.geometry("1280x700")
+        # 1280x860 + 顶到屏幕上沿：在 2560x1440@150%（工作区 1707x912）下 Notes 页的
+        # 预览 / 染色区 / 判定线按钮行都能完整显示，不会被任务栏挡住底部的状态栏。
+        self.geometry("1280x860+%d+0" % max(0, (self.winfo_screenwidth() - 1280) // 2))
         self._build()
 
     def _build(self):
@@ -3287,7 +3499,7 @@ class NotesTab(ttk.Frame):
         super().__init__(parent)
         self.model = model
         self.app = app
-        tk.Label(self, text=t("Notes (tap + long)"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        tk.Label(self, text=t("Notes (tap + long)"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 2))
 
         # palette selector
         pframe = tk.Frame(self)
@@ -3301,8 +3513,11 @@ class NotesTab(ttk.Frame):
             self.pal_var.set(model.palettes[0])
         self.pal_cb.bind("<<ComboboxSelected>>", lambda e: self.refresh_lists())
 
+        # 判定线样式：pack 在底部并优先占位，窗口较矮时也不会被预览区挤掉
+        self._build_judge_style_area()
+
         body = tk.Frame(self)
-        body.pack(fill="both", expand=True, padx=12, pady=8)
+        body.pack(fill="both", expand=True, padx=12, pady=6)
 
         # tap list
         lf_tap = tk.LabelFrame(body, text=t("Tap-note style"))
@@ -3328,21 +3543,21 @@ class NotesTab(ttk.Frame):
 
         # 1) Tap notes (1/2/S)
         tk.Label(rf, text=t("Tap notes (1/2/S)"), font=("Segoe UI", 9, "bold"),
-                 anchor="w").pack(anchor="w", pady=(4, 0))
+                 anchor="w").pack(anchor="w", pady=(2, 0))
         self.pv_tap = tk.Label(rf, bg="#181a20")
-        self.pv_tap.pack(anchor="w", pady=2)
+        self.pv_tap.pack(anchor="w", pady=1)
 
         # 2) Long note heads (1H/2H/SH)
         tk.Label(rf, text=t("Long note heads (1H/2H/SH)"), font=("Segoe UI", 9, "bold"),
-                 anchor="w").pack(anchor="w", pady=(14, 0))
+                 anchor="w").pack(anchor="w", pady=(6, 0))
         self.pv_ln_head = tk.Label(rf, bg="#181a20")
-        self.pv_ln_head.pack(anchor="w", pady=2)
+        self.pv_ln_head.pack(anchor="w", pady=1)
 
         # 3) Long note bodies (1L/2L/SL)
         tk.Label(rf, text=t("Long note bodies (1L/2L/SL)"), font=("Segoe UI", 9, "bold"),
-                 anchor="w").pack(anchor="w", pady=(14, 0))
+                 anchor="w").pack(anchor="w", pady=(6, 0))
         self.pv_ln_body = tk.Label(rf, bg="#181a20")
-        self.pv_ln_body.pack(anchor="w", pady=2)
+        self.pv_ln_body.pack(anchor="w", pady=1)
 
         # A Notes preset must capture BOTH the tap style (Tap- -> tap + head)
         # AND the long-note style (LN- -> body [+ head]) so Apply restores every
@@ -3389,6 +3604,7 @@ class NotesTab(ttk.Frame):
         elif self.sel_ln is not None:
             self.active_list = "ln"
         self.refresh_preview()
+        self._refresh_judge_style_ui()
 
     def _applied_palette(self):
         """Return the palette of the currently-applied note scheme (tap
@@ -3449,7 +3665,7 @@ class NotesTab(ttk.Frame):
     # -- 自定义颜色（note 染色 + 透明度） ---------------------------------- #
     def _build_tw_area(self):
         lf = tk.LabelFrame(self, text=t("Custom color (tint)"))
-        lf.pack(fill="x", padx=12, pady=(0, 8))
+        lf.pack(fill="x", padx=12, pady=(0, 4))
         self._tw_mode = tk.StringVar(value="rgb")
         self._tw_rgb = [255, 255, 255]
         self._tw_alpha = tk.DoubleVar(value=100.0)
@@ -3791,6 +4007,88 @@ class NotesTab(ttk.Frame):
         else:
             self.pv_ln_body.configure(image="", text="", bg="#181a20")
 
+    # -- 判定线样式：横线模式 <-> 圆环模式 ---------------------------------- #
+    def _build_judge_style_area(self):
+        row = tk.Frame(self)
+        row.pack(side="bottom", fill="x", padx=12, pady=(0, 6))
+        # 按钮与注释按需求使用固定中文文案（不随界面语言变化）
+        self.judge_btn = tk.Button(row, text="判定线样式切换",
+                                   command=self.toggle_judge_style,
+                                   bg="#00796b", fg="white",
+                                   font=("Segoe UI", 10, "bold"), padx=10, pady=3)
+        self.judge_btn.pack(side="left", padx=(0, 12))
+        self.judge_state_lb = tk.Label(row, text="", anchor="w",
+                                       font=("Segoe UI", 10, "bold"))
+        self.judge_state_lb.pack(side="left", padx=(0, 14))
+        self.judge_note_lb = tk.Label(
+            row, text="在圆环模式下，不推荐自行调整 ini 轨道宽度",
+            fg="#b26a00", anchor="w")
+        self.judge_note_lb.pack(side="left")
+        self._refresh_judge_style_ui()
+
+    def _refresh_judge_style_ui(self):
+        if not hasattr(self, "judge_state_lb"):
+            return
+        mode = current_judge_style(self.app.output_root)
+        if mode == "ring":
+            self.judge_state_lb.configure(text="当前：圆环模式", fg="#00796b")
+        else:
+            self.judge_state_lb.configure(text="当前：横线模式", fg="#666666")
+
+    def toggle_judge_style(self):
+        """One-click switch: horizontal line <-> hollow ring judgement line."""
+        root = self.app.output_root
+        mode = current_judge_style(root)
+        target = "line" if mode == "ring" else "ring"
+        if target == "ring":
+            cur = current_notes_selection(root)
+            tap_name = cur[1] if cur else ""
+            if not is_circle_ring_style(tap_name):
+                messagebox.showinfo(
+                    t("Judgement line style"),
+                    t("The ring judgement line currently only supports the ball (circle) note style.\n"
+                      "Apply LN&Tap- circle first (or switch to a Circle preset)."))
+                return
+            missing = missing_ring_assets(root)
+            if missing:
+                messagebox.showerror(
+                    t("Judgement line style"),
+                    t("Missing ring textures: %s\nPlease make sure the skin contains the pre-baked Assets/JudgementLine folder.")
+                    % ", ".join(missing[:4]))
+                return
+        info = self.app.run_apply(apply_judge_style, root, target)
+        if not info:
+            return
+        tab = getattr(self.app, "tab_skin", None)
+        if tab is not None:
+            tab.reload_ini()
+        self.app.state.data["judge_style"] = target
+        self.app.state.save()
+        self._refresh_judge_style_ui()
+        self.app.set_status(t("Judgement line switched to ring mode.") if target == "ring"
+                            else t("Judgement line switched to line mode."))
+
+    def _sync_judge_mode_with_style(self):
+        """圆环判定线只烘焙了圆球的；手动换成其它 note 样式后自动回到横线模式。"""
+        root = self.app.output_root
+        if current_judge_style(root) != "ring":
+            return
+        cur = current_notes_selection(root)
+        if cur and is_circle_ring_style(cur[1]):
+            self._refresh_judge_style_ui()
+            return
+        try:
+            apply_judge_style(root, "line", do_backup=False)
+        except Exception:
+            return
+        tab = getattr(self.app, "tab_skin", None)
+        if tab is not None:
+            tab.reload_ini()
+        self.app.state.data["judge_style"] = "line"
+        self.app.state.save()
+        self._refresh_judge_style_ui()
+        self.app.set_status(t("Note style is not the ball (circle) one — judgement line switched back to line mode."))
+
     def _apply_notes(self, palette, tap, ln, exclude_heads=False, head_mode="preserve"):
         """v1.5: rewrite the ROOT ini's NoteImage paths (no texture copying)."""
         info = self.app.run_apply(rewrite_notes, self.app.output_root, palette, tap, ln,
@@ -3805,6 +4103,7 @@ class NotesTab(ttk.Frame):
             tab = getattr(self.app, "tab_skin", None)
             if tab is not None:
                 tab.reload_ini()
+            self._sync_judge_mode_with_style()
         return info
 
     def apply_tap(self):
@@ -5327,18 +5626,6 @@ def _show_relocated_notice(app, relocated):
 
 if __name__ == "__main__":
     main()
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 

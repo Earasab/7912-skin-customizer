@@ -195,6 +195,19 @@ _ZH = {
     "Barline": "小节线",
     "Position": "位置",
     "Other": "其他",
+
+    # ---- judgement line style (line / hollow ring) ----
+    "Judgement line style": "判定线样式",
+    "The ring judgement line currently only supports the ball (circle) note style.\n"
+    "Apply LN&Tap- circle first (or switch to a Circle preset).":
+        "圆环判定线目前只支持圆球（circle）音符样式。\n"
+        "请先应用 LN&Tap- circle（或切到 Circle 预设）。",
+    "Missing ring textures: %s\nPlease make sure the skin contains the pre-baked Assets/JudgementLine folder.":
+        "缺少圆环贴图：%s\n请确认皮肤里有预烘焙的 Assets/JudgementLine 目录。",
+    "Judgement line switched to ring mode.": "判定线已切到圆环模式。",
+    "Judgement line switched to line mode.": "判定线已切到横线模式。",
+    "Note style is not the ball (circle) one — judgement line switched back to line mode.":
+        "当前音符不是圆球样式——判定线已自动切回横线模式。",
 }
 
 _ZH_ALIASES = {
