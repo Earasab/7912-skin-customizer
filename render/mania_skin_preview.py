@@ -1248,51 +1248,35 @@ class SkinPreview:
                           sx + screen_w - hud_right, sy + 10 / 1.6 * scale,
                           "right", score_h, score_overlap, tag="score-0")
 
-        # score-percent：
-        #   - default（48×50 白色 % 图标）：放在 acc 数字右侧，整体右对齐；
-        #   - middle（1320×50 透明长条）：长条水平居中于屏幕，ACC 数字也居中
-        #     （官方做法：长条把百分比数字顶到画面中间区域）。
-        # 判断依据是原版 score-percent.png 的宽度（>500 视为 middle）。
+        # score-percent（按 osu!lazer 的实际渲染，而不是“按屏幕动态居中”）：
+        #   lazer 的 LegacySpriteText 把准确率文本里的 '%' 映射到 score-percent 贴图
+        #   （LegacyGlyphStore: '%' -> "percent"）；它只是紧跟在数字后的一个字形：
+        #   - 大小 = 贴图 1x 逻辑尺寸 × 准确率计数器缩放（LegacyAccuracyCounter.Scale
+        #     = 0.6 × 0.96）；@2x 已在 _open_skin_image 里折半；
+        #   - 整个“数字 + %”以 TopRight 锚点右对齐，右边距 17（x768 基准，÷1.6 换到
+        #     x480 预览）；数字紧贴 % 左侧，间距 = -ScoreOverlap；
+        #   - 所以宽透明长条（middle）就按自己的固有宽度把准确率数字往左顶——它不会
+        #     随画面比例拉伸/居中；画面比例只影响预览屏幕的宽度（sx/screen_w）。
+        # 为和预览里分数数字（按 1x 显示）保持一致，准确率相对其缩放取 0.6（= 0.576/0.96）。
+        ACC_REL = 0.6
+        acc_right = sx + screen_w - 17 / 1.6 * scale    # lazer: Margin.Horizontal = 17
         sp_path = self._img_path_exact("score-percent")
         sp_img = self._open_img_or_none(sp_path) if sp_path else None
         sp_w = 0.0
         sp_photo = None
-        if sp_img is not None and sp_img.size[0] > 0:
-            sp_w = sp_img.size[0] / 1.6 * scale
-            sp_h = max(1, int(sp_img.size[1] / 1.6 * scale))
-            sp_photo = self._photo(sp_img, max(1, int(sp_w)), sp_h)
-        is_middle = sp_img is not None and sp_img.size[0] > 500
-
-        # ACC 数字：比官方 0.6 略大（0.75）并下移，避免与上方分数挤在一起；
-        # 百分比符号/长条跟着 acc_y 走，保持同一行。
-        acc_h = score_h * 0.75
+        if sp_img is not None and sp_img.size[0] > 0 and sp_img.size[1] > 0:
+            sp_w = sp_img.size[0] * ACC_REL / 1.6 * scale
+            sp_h = max(1, int(round(sp_img.size[1] * ACC_REL / 1.6 * scale)))
+            sp_photo = self._photo(sp_img, max(1, int(round(sp_w))), sp_h)
+        acc_h = score_h * ACC_REL
         acc_y = sy + 60 / 1.6 * scale
-        if is_middle:
-            # 真实布局：HUD 以屏幕右侧为渲染原点；middle 长条占据 [ACC 右缘, 屏幕右缘]，
-            # 把 ACC 顶到面板中轴。长条宽度按当前分辨率动态计算（不是固定素材宽），
-            # 所以换分辨率时长条跟着变、ACC 始终落在面板中间。
-            acc_w = self._draw_number(self.acc_text, score_prefix, stage_cx,
-                                      acc_y, "center", acc_h, score_overlap,
-                                      tag="score-0")
-            right_edge = sx + screen_w - hud_right
-            bar_x = stage_cx + acc_w / 2
-            bar_w = max(1.0, right_edge - bar_x)
-            if sp_img is not None:
-                bar_h = max(1, int(sp_img.size[1] / 1.6 * scale))
-                bar_photo = self._photo(sp_img, max(1, int(bar_w)), bar_h)
-                if bar_photo is not None:
-                    self.canvas.create_image(bar_x, acc_y, image=bar_photo,
-                                             anchor="nw",
-                                             tags=("pick:score-percent",))
-        else:
-            # default：% 图标右对齐，ACC 数字在图标左侧
-            if sp_photo is not None:
-                self.canvas.create_image(sx + screen_w - hud_right, acc_y,
-                                         image=sp_photo, anchor="ne",
-                                         tags=("pick:score-percent",))
-            acc_x = sx + screen_w - hud_right - sp_w - 4 / 1.6 * scale
-            self._draw_number(self.acc_text, score_prefix, acc_x, acc_y,
-                              "right", acc_h, score_overlap, tag="score-0")
+        if sp_photo is not None:
+            self.canvas.create_image(acc_right, acc_y, image=sp_photo,
+                                     anchor="ne", tags=("pick:score-percent",))
+        # 数字在 % 字形左侧；lazer 的 Spacing = -ScoreOverlap（这里 overlap 已换算成预览像素）
+        acc_x = acc_right - sp_w + score_overlap
+        self._draw_number(self.acc_text, score_prefix, acc_x, acc_y,
+                          "right", acc_h, score_overlap, tag="score-0")
 
         # 连击计数（场地水平居中，ComboPosition 为数字中心 Y）
         # 官方规则：游戏内 mania 连击数字会被缩小（skin.ini v2.4 "Downscale combo
@@ -1377,4 +1361,3 @@ class SkinPreview:
 
 # 说明：原版 _draw 里对失败界面/暂停界面的分支保留（page 固定为游玩界面不会走），
 # 方便以后接入其它页面预览。
-

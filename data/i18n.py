@@ -131,17 +131,18 @@ _ZH = {
     "Select a long-note style first.": "请先选择一个长条样式。",
     # ---- Score Percent tab ----
     "Aspect:": "画面比例：",
-    "Enter e.g. 1600x1024; shared with the .ini editor preview":
-        "（可输入 1600x1024；.ini editor 的预览共用此比例）",
+    "e.g. 1600x1024": "例如 1600x1024",
     "Where the accuracy / percentage icon is placed.":
         "准确率 / 百分比数字的显示位置。",
     "shown at the top-right corner.": "显示在右上角。",
-    "a wider transparent image places the icon at the horizontal centre of a "
-    "General-width playfield under 16:9, at the same vertical height as the default.":
-        "用更宽的透明图把百分比数字顶到面板水平中轴（16:9 黄金分割宽面板），垂直位置与默认一致。",
+    "a wide transparent score-percent.png is drawn as the '%' glyph of the "
+    "accuracy counter at its intrinsic size (not stretched or auto-centred to "
+    "the screen aspect); the wider it is, the further left the accuracy digits sit.":
+        "宽透明 score-percent.png 会按自身固有尺寸作为准确率计数器的 '%' 字形绘制"
+        "（不随画面比例拉伸、也不会自动居中）；图越宽，准确率数字越靠左。",
     "alternative score-percent placement.": "其他百分比位置方案。",
     "Default (top-right)": "默认（右上角）",
-    "Middle (16:9 centered)": "中间（16:9 居中）",
+    "Middle (wide transparent bar)": "中间（宽透明长条）",
     "Apply Score Percent": "应用百分比",
     # ---- Selection Mod tab ----
     "Which set of mod icons is used on the song-select screen.":
@@ -198,7 +199,7 @@ _ZH = {
 
     # ---- judgement line style (line / hollow ring) ----
     "Judgement line style": "判定线样式",
-    "The ring judgement line currently only supports the ball (circle) note style.\n"
+    "The ring judgement line currently only supports the circle note style.\n"
     "Apply LN&Tap- circle first (or switch to a Circle preset).":
         "圆环判定线目前只支持圆球（circle）音符样式。\n"
         "请先应用 LN&Tap- circle（或切到 Circle 预设）。",
@@ -206,11 +207,11 @@ _ZH = {
         "缺少圆环贴图：%s\n请确认皮肤里有预烘焙的 Assets/JudgementLine 目录。",
     "Judgement line switched to ring mode.": "判定线已切到圆环模式。",
     "Judgement line switched to line mode.": "判定线已切到横线模式。",
-    "Note style is not the ball (circle) one — judgement line switched back to line mode.":
+    "Note style is not the circle one — judgement line switched back to line mode.":
         "当前音符不是圆球样式——判定线已自动切回横线模式。",
 
-    # ---- judgement line mode frame (ball notes only) ----
-    "Ball-skin judgement line mode": "球皮的判定线模式切换",
+    # ---- judgement line mode frame (circle notes only) ----
+    "Circle skin judgement line mode": "球皮的判定线模式切换",
     "Line mode": "横线模式",
     "Ring mode": "圆环模式",
     "In ring mode, adjusting ini column widths yourself is not recommended.":

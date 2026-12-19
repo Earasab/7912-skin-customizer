@@ -628,7 +628,7 @@ class SkinModel:
             subp = os.path.join(sp_dir, sub)
             if os.path.isdir(subp) and os.path.isfile(os.path.join(subp, "score-percent.png")):
                 self.score_percent.append({
-                    "name": sub, "label": f"{sub.capitalize()} (16:9 centered)",
+                    "name": sub, "label": f"{sub.capitalize()} (wide transparent bar)",
                     "path": subp, "file": os.path.join(subp, "score-percent.png"),
                 })
 
@@ -905,7 +905,7 @@ def current_notes_selection(root):
 #   empty.png                    1x1 transparent (ring mode: hides the horizontal line)
 #   ring-circle-w{W}-h{HIT}[@2x] pre-baked hollow rings (one pair per ColumnWidth x HitPosition)
 # The program only picks the matching files and writes StageHint / KeyImageN /
-# KeyImageND into each [Mania] section.  Rings exist for the ball (circle) style only.
+# KeyImageND into each [Mania] section.  Rings exist for the circle note style only.
 JUDGE_RING_DIR = "Assets/JudgementLine"
 JUDGE_LINE_HINT = "Assets/JudgementLine/mania-stage-hint"   # horizontal line (line mode)
 JUDGE_EMPTY_HINT = "Assets/JudgementLine/empty"            # transparent (ring mode)
@@ -914,7 +914,7 @@ JUDGE_RING_END = "// <<< Judge ring <<<"
 
 
 def is_circle_ring_style(scheme_name):
-    """Only the ball (circle) note style has pre-baked hollow-ring textures."""
+    """Only the circle note style has pre-baked hollow-ring textures."""
     return bool(scheme_name) and "circle" in str(scheme_name).lower()
 
 
@@ -2652,7 +2652,7 @@ class App(tk.Tk):
                 w.destroy()
 
         if not hasattr(self, "aspect_var"):
-            # 画面比例是全局设置：Score Percent 页签编辑，.ini editor 预览共用
+            # 画面比例是全局设置：在 .ini 编辑器顶部工具行编辑，预览共用
             self.aspect_var = tk.StringVar(value="16:9")
 
         self.notebook = ttk.Notebook(self)
@@ -3991,15 +3991,33 @@ class NotesTab(ttk.Frame):
             items.append(im)
         if not items:
             return None
-        # note 素材是 1px 高的纯色条（如 2×1、42×1），游戏里靠拉伸显示；
-        # 预览不能等比缩放（42×1 会变成 1680 宽），统一拉伸成方块。
+        # 预览格统一 40×40：
+        # - 1~4px 的细条（如 2×1、42×1）和极端细长的 LN 身体（138×32800）在游戏里靠拉伸显示，
+        #   这里也拉伸成方块显示颜色/长度（等比缩放会变成看不见的 1px 线）；
+        # - 正常比例图（圆球 210×190、42×20 等）按原比例居中放进格子——圆球才不会被拉成椭圆。
         th = 40
-        scaled = [im.resize((th, th), Image.BILINEAR) for im in items]
+        cells = []
+        for im in items:
+            w, h = im.size
+            if w <= 0 or h <= 0:
+                continue
+            if min(w, h) <= 4 or max(w, h) / float(min(w, h)) >= 20:
+                disp = im.resize((th, th), Image.BILINEAR)      # 细条：拉伸成方块
+            else:
+                ratio = th / float(max(w, h))
+                dw = max(1, int(round(w * ratio)))
+                dh = max(1, int(round(h * ratio)))
+                disp = im.resize((dw, dh), Image.LANCZOS)       # 正常图：保持长宽比
+            cell = Image.new("RGBA", (th, th), (0, 0, 0, 0))
+            cell.alpha_composite(disp, ((th - disp.width) // 2, (th - disp.height) // 2))
+            cells.append(cell)
+        if not cells:
+            return None
         pad = 8
-        total_w = sum(im.width for im in scaled) + pad * (len(scaled) + 1)
+        total_w = sum(im.width for im in cells) + pad * (len(cells) + 1)
         out = Image.new("RGBA", (total_w, th + pad * 2), (24, 26, 32, 255))
         x = pad
-        for im in scaled:
+        for im in cells:
             out.alpha_composite(im, (x, pad))
             x += im.width + pad
         return out
@@ -4132,7 +4150,7 @@ class NotesTab(ttk.Frame):
 
     # -- 球皮的判定线模式：横线模式 <-> 圆环模式 （只适用于圆球 note） ------ #
     def _build_judge_style_area(self):
-        lf = tk.LabelFrame(self, text=t("Ball-skin judgement line mode"))
+        lf = tk.LabelFrame(self, text=t("Circle skin judgement line mode"))
         lf.pack(side="bottom", fill="x", padx=12, pady=(0, 4))
         row = tk.Frame(lf)
         row.pack(fill="x", padx=6, pady=(2, 4))
@@ -4166,7 +4184,7 @@ class NotesTab(ttk.Frame):
                 self._refresh_judge_style_ui()
                 messagebox.showinfo(
                     t("Judgement line style"),
-                    t("The ring judgement line currently only supports the ball (circle) note style.\n"
+                    t("The ring judgement line currently only supports the circle note style.\n"
                       "Apply LN&Tap- circle first (or switch to a Circle preset)."))
                 return
             missing = missing_ring_assets(root)
@@ -4249,7 +4267,7 @@ class NotesTab(ttk.Frame):
             tab.reload_ini()
         if auto_line:
             self._refresh_judge_style_ui()
-            self.app.set_status(t("Note style is not the ball (circle) one — judgement line switched back to line mode."))
+            self.app.set_status(t("Note style is not the circle one — judgement line switched back to line mode."))
         else:
             self._refresh_judge_style_ui()
             self.app.set_status(t("Applied."))
@@ -4328,22 +4346,13 @@ class ScorePercentTab(ttk.Frame):
         self.app = app
         tk.Label(self, text=t("Score Percent"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
 
-        # 画面比例（全局设置）：影响 score-percent 长条在屏幕上的定位与预览
-        asp_row = tk.Frame(self)
-        asp_row.pack(anchor="w", padx=12, pady=(4, 0))
-        tk.Label(asp_row, text=t("Aspect:")).pack(side="left")
-        ttk.Combobox(asp_row, textvariable=self.app.aspect_var, width=9, state="normal",
-                     values=["16:9", "16:10", "4:3", "5:4", "5:3", "25:16"]).pack(
-            side="left", padx=(4, 0))
-        tk.Label(asp_row, text=t("Enter e.g. 1600x1024; shared with the .ini editor preview"),
-                 fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(6, 0))
         # Dynamic description: prefix = label (matches the radio buttons),
         # suffix = static text kept as-is. Same pattern as Selection Mod.
         sp_desc = {
             "default": t("shown at the top-right corner."),
-            "middle": t("a wider transparent image places the icon at the horizontal "
-                        "centre of a General-width playfield under 16:9, at the same "
-                        "vertical height as the default."),
+            "middle": t("a wide transparent score-percent.png is drawn as the '%' glyph of the "
+                        "accuracy counter at its intrinsic size (not stretched or auto-centred to "
+                        "the screen aspect); the wider it is, the further left the accuracy digits sit."),
         }
         desc_lines = []
         for sp in model.score_percent:
@@ -5179,12 +5188,17 @@ class SkinEditorTab(ttk.Frame):
         self.keys_var = tk.StringVar(value="4")
         ttk.Combobox(top, textvariable=self.keys_var, width=4, state="readonly",
                      values=[str(i) for i in range(1, 19)]).pack(side="left")
-        # Aspect 是全局画面比例（在 Score Percent 页签编辑），这里共用同一个变量
+        # 画面比例（全局）：预览屏幕宽高比，和 Keys / Client / Layout 下拉框放同一行
         self.aspect_var = app.aspect_var
         self.mode_var = tk.StringVar(value="stable")
         tk.Label(top, text="  " + t("Client:")).pack(side="left")
         ttk.Combobox(top, textvariable=self.mode_var, width=7, state="readonly",
                      values=["stable", "lazer"]).pack(side="left")
+        tk.Label(top, text="  " + t("Aspect:")).pack(side="left")
+        ttk.Combobox(top, textvariable=self.aspect_var, width=8, state="normal",
+                     values=["16:9", "16:10", "4:3", "5:4", "5:3", "25:16"]).pack(side="left")
+        tk.Label(top, text=t("e.g. 1600x1024"), fg="#666",
+                 font=("Segoe UI", 8)).pack(side="left", padx=(3, 0))
 
         # 布局规则（原 Column Width 页签的核心功能搬到此处）
         tk.Label(top, text="  " + t("Layout:")).pack(side="left")
@@ -5271,7 +5285,6 @@ class SkinEditorTab(ttk.Frame):
         self.doc_text.configure(state="disabled")
 
         self.keys_var.trace_add("write", lambda *a: self._on_keys_changed())
-        self.aspect_var.trace_add("write", lambda *a: self.render())
         self.mode_var.trace_add("write", lambda *a: self.render())
         self.layout_var.trace_add("write", lambda *a: self._on_layout_changed())
         self.four_six_var.trace_add("write", lambda *a: self._on_layout_changed())
@@ -5281,16 +5294,27 @@ class SkinEditorTab(ttk.Frame):
         self._syncing_layout = False
         self.after(300, self._place_sashes)
         self.after(250, self.reload_ini)
+        # 画面比例变量挂在 App 上（跨 _build 保留）；重建界面时旧页签的 trace 要摘掉，
+        # 否则改比例会回调到已销毁的 canvas 报 invalid command name。
+        self._aspect_trace = self.aspect_var.trace_add("write", lambda *a: self.render())
 
     def _on_destroy(self, event):
-        if event.widget is self:
-            cat = getattr(self, "_catalog", None)
-            if cat is not None:
-                try:
-                    cat.close()
-                except Exception:
-                    pass
-                self._catalog = None
+        if event.widget is not self:
+            return
+        tid = getattr(self, "_aspect_trace", None)
+        if tid:
+            try:
+                self.aspect_var.trace_remove("write", tid)
+            except Exception:
+                pass
+            self._aspect_trace = None
+        cat = getattr(self, "_catalog", None)
+        if cat is not None:
+            try:
+                cat.close()
+            except Exception:
+                pass
+            self._catalog = None
 
     def _place_sashes(self):
         """左预览 ~55%、右栏 ~45%。布局还没完成时自动重试。"""

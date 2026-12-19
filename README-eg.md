@@ -90,7 +90,7 @@ Tint a chosen part and adjust its opacity:
 1. **Target**: pick what to tint — `note 1` / `note 2` / `note S` / `LN 1H` / `LN 2H` / `LN SH` / `LN 1L` / `LN 2L` / `LN SL`
 2. **Color mode**: `RGB` (Hex + R/G/B + `Pick…`) / `HSL` (H°/S%/L%) / `OKLCH` (L/C/H°)
 3. **Opacity**: 0–100 (100% = fully opaque)
-4. Preview: the selected target after tinting
+4. Preview: the selected target after tinting (normal-proportion sprites such as the round balls keep their aspect ratio; only 1–4px strips / extremely long LN bodies are stretched into a swatch)
 5. Press **Apply color** / **Restore default**
 
 | Button | What it does |
@@ -106,9 +106,9 @@ Tint a chosen part and adjust its opacity:
 
 ## 5. Score Percent
 
-- **Aspect**: `16:9` `16:10` `4:3` `5:4` `5:3` `25:16`, or type e.g. `1600x1024` / `1.5625`. Affects the percentage placement and is shared with the `.ini editor` preview.
 - **Default (top-right)**: percentage at the top-right, under the score
-- **Middle (16:9 centered)**: a transparent bar pushes the percentage to the playfield's horizontal axis (16:9 golden ratio)
+- **Middle (wide transparent bar)**: a wide transparent `score-percent.png` is the `%` glyph at the end of the accuracy text in lazer, drawn at the texture's intrinsic size — the wider it is, the further left the accuracy digits sit; it is **not** stretched or force-centred by the screen aspect
+- **Aspect**: moved to the `.ini editor` top toolbar (same row as Keys / Client / Layout); `16:9` `16:10` `4:3` `5:4` `5:3` `25:16`, or type `1600x1024` / `1.5625`. It only changes the aspect ratio of the preview screen, never the intrinsic size of `score-percent.png`
 
 | Button | What it does |
 |---|---|
@@ -137,6 +137,7 @@ Left: **live preview**. Right: **parameter table** and **parameter help**.
 |---|---|
 | **Keys** | 1–18K; switching updates the preview and the parameter table to that key count's `[Mania]` section |
 | **Client** | `stable` / `lazer` (affects some help texts and hints) |
+| **Aspect** | Preview screen aspect ratio: `16:9` `16:10` `4:3` `5:4` `5:3` `25:16`, or type `1600x1024` / `1.5625` (previously on the Score Percent tab; now on the same row as Keys / Client / Layout) |
 | **Layout** | `Fixed Lane` / `Fixed Playfield` (rules below) |
 | **4+6K** | 10K only: switches to the 4+6 layout (ten 100-wide lanes with negative spacing) |
 | **Apply Layout** | Writes the current layout rule into the root `skin.ini` (all key-count sections) |
@@ -151,6 +152,8 @@ Left: **live preview**. Right: **parameter table** and **parameter help**.
 
 > The dropdown is only the **preview/edit target**: selecting Fixed Lane while the file is still Fixed Playfield shows the Fixed-Lane rule values in the table and preview — **without writing anything**. Press **Apply Layout** to write it.
 > **Refresh** or a restart syncs the dropdown back to the file's actual layout.
+
+> **score-percent is shown the way lazer really draws it**: `score-percent.png` is the `%` glyph of the accuracy text (lazer's `LegacySpriteText` maps `%` to `percent`). Its size = the texture's 1x logical size × `LegacyAccuracyCounter.Scale` (0.6 × 0.96), and the whole "digits + %" is right-aligned 17px from the HUD's right edge (x768 base). A wide transparent bar (the `middle` variant) therefore just pushes the accuracy digits left by its own intrinsic width — **the preview does not lock the digits to the panel centre and does not stretch the bar by the screen aspect** (this tool has no such auto-fit algorithm, and lazer doesn't do that either). Changing Aspect only changes the preview screen's aspect ratio; the percentage texture keeps its intrinsic size.
 
 ### Parameter table
 
