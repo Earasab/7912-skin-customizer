@@ -6,10 +6,11 @@
 * 作用域（“可写皮肤状态”）：
     - 皮肤根目录下的**所有顶层文件**（skin.ini、tweaks.json、combo/hit/score-percent/
       selection-mod 等图……）；
-    - ``Assets/Custom/**``（派生贴图：notes 染色、Combo/Hit 的 orig 出厂快照等）；
-    - 旧位置 ``Custom/**``（仅兼容；启动迁移后不存在）；
+    - 可写目录 ``Custom/**``（派生贴图：notes 染色、Combo/Hit 的 orig 出厂快照、
+      动态生成的 JudgementLine 圆环贴图等）；
+    - 上一开发版位置 ``Assets/Custom/**``（仅兼容旧快照，启动迁移后不存在）；
     - 程序目录的 ``state.json``（单独作为 state 副本存入快照）。
-  不含：只读素材（Assets/Notes、score-percent、selection-mod、JudgementLine 等）、
+  不含：只读素材（Assets/Notes、score-percent、selection-mod、Assets/JudgementLine 等）、
   预设目录、settings.json、程序本体。
 * 目录布局（``<程序目录>/backup/latest``）::
 
@@ -37,8 +38,9 @@ MANIFEST = "manifest.json"
 FILES_DIR = "files"
 STATE_COPY = "state.json"
 
-# 皮肤根下会被本程序写入/删除的目录（相对路径，posix 风格）；第二个是旧版位置（迁移前兼容）
-RUNTIME_SUBDIRS = ("Assets/Custom", "Custom")
+# 皮肤根下会被本程序写入/删除的目录（相对路径，posix 风格）。
+# 第一个 Custom/ 是当前可写区（空目录保留）；第二个 Assets/Custom/ 是上一开发版位置（仅旧快照兼容）。
+RUNTIME_SUBDIRS = ("Custom", "Assets/Custom")
 
 
 def same_root(a, b):
@@ -323,8 +325,8 @@ class SnapshotStore:
                 if os.path.isfile(p):
                     os.remove(p)
                     removed += 1
-        # 清掉作用域目录里因删除文件留下的空子目录；Assets/Custom 这个“家”目录本身保留，
-        # 旧位置的 Custom/ 若已空则整个移除。
+        # 清掉作用域目录里因删除文件留下的空子目录；Custom 这个“家”目录本身保留，
+        # 旧位置 Assets/Custom/ 若已空则整个移除。
         for sub in RUNTIME_SUBDIRS:
             base = os.path.join(root, *sub.split("/"))
             if not os.path.isdir(base):
@@ -337,7 +339,7 @@ class SnapshotStore:
                         os.rmdir(dp)
                 except OSError:
                     pass
-            if sub == RUNTIME_SUBDIRS[-1]:
+            if sub != RUNTIME_SUBDIRS[0]:
                 try:
                     if not os.listdir(base):
                         os.rmdir(base)
@@ -383,9 +385,9 @@ def format_log(manifest, diff, t, backup_dir="", root_ok=True, current_root="", 
     add("meta", "%-14s %s" % (t("Skin root") + ":", manifest.get("root", "")))
     if backup_dir:
         add("meta", "%-14s %s" % (t("Backup store") + ":", backup_dir))
-    add("meta", "%-14s %s" % (t("Snapshot") + ":", t("%d file(s) / %.2f MB — top-level files + Assets/Custom/** + state.json")
+    add("meta", "%-14s %s" % (t("Snapshot") + ":", t("%d file(s) / %.2f MB — top-level files + Custom/** + state.json")
                                 % (len(files), total / 1048576.0)))
-    add("dim", "               " + t("Scope: top-level files of the skin root + Assets/Custom/** + state.json. "
+    add("dim", "               " + t("Scope: top-level files of the skin root + Custom/** + state.json. "
                                      "Read-only Assets, presets and the program folder are not included."))
     add("dim", "               " + t("The snapshot was taken right before the operation above; restoring = undoing that operation."))
     add("sep", "-" * 78)
@@ -462,7 +464,7 @@ def format_empty_log(t, lang=None):
         ("meta", "[INFO] " + t("No backup yet — apply something first (a note style, preset, judgement line mode, tint, texture tweaks…). "
                                 "The state before that operation will be saved here.")),
         ("dim", "       " + t("Snapshots are recorded automatically before every operation that can change the skin.")),
-        ("dim", "       " + t("Scope: top-level files of the skin root + Assets/Custom/** + state.json. "
+        ("dim", "       " + t("Scope: top-level files of the skin root + Custom/** + state.json. "
                                 "Read-only Assets, presets and the program folder are not included.")),
     ]
     return lines

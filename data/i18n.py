@@ -84,13 +84,14 @@ _ZH = {
     "Backup is empty.": "备份为空。",
     "Nothing matched the selected target.": "未找到匹配所选目标的贴图字段。",
     # ---- Preset tab ----
-    "A preset bundles your current choices from the other four tabs into one fixed combo.\n"
-    "Set up Notes / skin.ini / Score Percent / Selection Mod the way you like, "
-    "then click \"New preset\" to snapshot them. Applying a preset re-applies every "
-    "category it stored; skipped categories are left untouched.":
-        "预设会把你在其他四个页签里的当前选择打包成一个固定组合。\n"
-        "先按喜好设置 音符 / skin.ini / 百分比 / 选择模组，再点“新建预设”把它们快照下来。\n"
+    "A preset bundles your current choices from the other tabs into one fixed combo.\n"
+    "Set up Notes / skin.ini / Score Percent / Selection Mod / Judgment line the "
+    "way you like, then click \"New preset\" to snapshot them. Applying a preset "
+    "re-applies every category it stored; skipped categories are left untouched.":
+        "预设会把你在其他页签里的当前选择打包成一个固定组合。\n"
+        "先按喜好设置 音符 / skin.ini / 百分比 / 选择模组 / 判定线，再点“新建预设”把它们快照下来。\n"
         "应用预设会重新应用它保存的每个类别；未保存的类别保持原样。",
+    "Judgment line": "判定线",
     "New preset": "新建预设",
     "Delete": "删除",
     "Edit": "编辑",
@@ -171,9 +172,9 @@ _ZH = {
     "Tweaks": "贴图调整",
     "Texture tweaks": "贴图调整",
     "Combo numbers and mania hit textures: tint, opacity and size. "
-    "Apply overwrites the skin root files (originals are kept in Assets/Custom/orig).":
+    "Apply overwrites the skin root files (originals are kept in Custom/orig).":
         "Combo 数字与 mania hit 贴图：颜色（染色）、透明度、尺寸。"
-        "应用会覆盖皮肤根目录文件（原图保存在 Assets/Custom/orig）。",
+        "应用会覆盖皮肤根目录文件（原图保存在 Custom/orig）。",
     "Combo numbers (one group)": "Combo 数字（一组）",
     "@2x follows scale": "@2x 跟随缩放",
     "@2x scale:": "@2x 缩放：",
@@ -186,7 +187,7 @@ _ZH = {
     "Restore Hit": "还原 Hit",
     "Applied: %d file(s)": "已应用：%d 个文件",
     "Restored %d file(s)": "已还原 %d 个文件",
-    "No originals to restore (Assets/Custom/orig missing).": "没有可还原的出厂图（Assets/Custom/orig 缺失）。",
+    "No originals to restore (Custom/orig missing).": "没有可还原的出厂图（Custom/orig 缺失）。",
     # ---- parameter groups ----
     "Tracks": "轨道",
     "Judgement line": "判定线",
@@ -203,19 +204,23 @@ _ZH = {
     "Apply LN&Tap- circle first (or switch to a Circle preset).":
         "圆环判定线目前只支持圆球（circle）音符样式。\n"
         "请先应用 LN&Tap- circle（或切到 Circle 预设）。",
-    "Missing ring textures: %s\nPlease make sure the skin contains the pre-baked Assets/JudgementLine folder.":
-        "缺少圆环贴图：%s\n请确认皮肤里有预烘焙的 Assets/JudgementLine 目录。",
+    "Could not generate ring textures: %s": "无法生成圆环贴图：%s",
     "Judgement line switched to ring mode.": "判定线已切到圆环模式。",
+    "Judgement line switched to ring mode (static fallback).": "判定线已切到圆环模式（使用静态烘焙图兜底）。",
     "Judgement line switched to line mode.": "判定线已切到横线模式。",
     "Note style is not the circle one — judgement line switched back to line mode.":
         "当前音符不是圆球样式——判定线已自动切回横线模式。",
+    "Ring textures could not be regenerated — judgement line switched back to line mode: %s":
+        "圆环贴图重新生成失败——判定线已自动切回横线模式：%s",
 
     # ---- judgement line mode frame (circle notes only) ----
     "Circle skin judgement line mode": "球皮的判定线模式切换",
     "Line mode": "横线模式",
     "Ring mode": "圆环模式",
-    "In ring mode, adjusting ini column widths yourself is not recommended.":
-        "在圆环模式下，不推荐自行调整 ini 轨道宽度",
+    "Apply mode": "应用该模式",
+    "Current: %s": "当前：%s",
+    "Pending: %s (click Apply mode)": "待应用：%s（点「应用该模式」生效）",
+    "Already in %s.": "当前已是%s。",
     "Switch judgement line mode → %s": "切换判定线模式 → %s",
 
     # ---- unified snapshot / restore log ----
@@ -227,11 +232,11 @@ _ZH = {
     "Skin root": "皮肤根目录",
     "Backup store": "备份位置",
     "Snapshot": "快照",
-    "%d file(s) / %.2f MB — top-level files + Assets/Custom/** + state.json":
-        "%d 个文件 / %.2f MB — 根目录顶层文件 + Assets/Custom/** + state.json",
-    "Scope: top-level files of the skin root + Assets/Custom/** + state.json. "
+    "%d file(s) / %.2f MB — top-level files + Custom/** + state.json":
+        "%d 个文件 / %.2f MB — 根目录顶层文件 + Custom/** + state.json",
+    "Scope: top-level files of the skin root + Custom/** + state.json. "
     "Read-only Assets, presets and the program folder are not included.":
-        "作用域：皮肤根目录顶层文件 + Assets/Custom/** + state.json；不含只读素材、预设、程序目录。",
+        "作用域：皮肤根目录顶层文件 + Custom/** + state.json；不含只读素材、预设、程序目录。",
     "The snapshot was taken right before the operation above; restoring = undoing that operation.":
         "快照取自上一步操作之前；恢复 = 精确撤销这次操作。",
     "This backup belongs to another skin folder; it cannot be restored into the current output root.":

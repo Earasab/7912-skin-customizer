@@ -59,7 +59,7 @@ The preset folder (`presets/{id}/`) stores:
 
 - **Preset name**: required
 - **Preset description / note**: free text
-- **Include categories**: `Notes` / `skin.ini` / `Score Percent` / `Selection Mod` (Combo/hit tweaks are stored automatically when present)
+- **Include categories**: `Notes` / `skin.ini` / `Score Percent` / `Selection Mod` / `Judgment line` (`ring` hollow ring / `line` horizontal line; Combo/hit tweaks are stored automatically when present)
   - ticked = stored, unticked = skipped
   - at least one category must be ticked
 - **Cover image**: optional; `Choose…` to pick one
@@ -83,6 +83,18 @@ The preset folder (`presets/{id}/`) stores:
 
 > Recommended order: **Apply Tap first, then Apply Long** (hold heads have priority; wrong order triggers a confirmation dialog).
 
+### Judgement line mode (line / ring)
+
+In the "Circle skin judgement line mode" box at the bottom of the Notes tab, **the radio only expresses which mode you want** (the hint shows `Current: …` / `Pending: …`). **Nothing happens until you click `Apply mode`** — this avoids regenerating textures while you click back and forth between the two radios.
+
+- **Line mode**: `StageHint` points back at the read-only `Assets/JudgementLine/mania-stage-hint`, `KeysUnderNotes: 1`, the KeyImage block is removed.
+- **Ring mode** (circle notes only): clicking Apply reads **every `[Mania]` section** of the current root `skin.ini` (each `ColumnWidth` / `HitPosition`) plus the alpha outline of the current circle ball texture, **dynamically bakes** a set of `ring-circle-w{W}-h{HIT}@2x.png` + `-glow@2x.png` into the writable `Custom/JudgementLine/`, then writes `KeyImageN` / `KeyImageND`, `StageHint: Assets/JudgementLine/empty`, `KeysUnderNotes: 0`.
+  - Combinations already generated with the same recipe and ball outline are reused from cache (`manifest.json` records `W/HIT`, ball alpha signature, recipe version, pixel density). First 4K ring apply takes roughly 0.1–0.3 s.
+  - **Auto-follow**: while ring mode is on, editing `ColumnWidth` / `HitPosition` in the `.ini editor`, pressing Apply Layout, applying a preset with different widths/heights, or switching to another circle texture (e.g. with more transparent padding) automatically re-bakes / re-points the rings inside the same snapshot transaction; generated files for widths no longer needed are removed. Switching back to a non-circle note style auto-switches to line mode.
+  - **Ball size is detected dynamically**: the ring inner diameter is not hard-coded — it comes from the alpha bounding box of the current circle ball PNG (`NoteImage1`). Adding transparent padding around the ball shrinks the visible ball, and the ring shrinks/re-centres to match. The old "don't edit column widths in ring mode" footnote is gone.
+  - **Static baked images**: the read-only `Assets/JudgementLine/ring-circle-*` stay in this intermediate version as a **pixel-exact validation golden + fallback**: only when dynamic generation fails and the ball still has the default outline (210×190 / alpha 190×190) does it fall back to them (status bar says `static fallback`). Dynamic output is pixel-identical to all 21 baked pairs. A final version can drop these static ring files (`empty.png` and the line `mania-stage-hint.png` are still required).
+  - **Pixel density**: `@2x` at **3.2 px/unit** (2× the 1.6 logical density), which stays crisp at 1440p/2K; native 4K density is left for later.
+
 ### Custom color (tint)
 
 Tint a chosen part and adjust its opacity:
@@ -95,7 +107,7 @@ Tint a chosen part and adjust its opacity:
 
 | Button | What it does |
 |---|---|
-| **Apply color** | Tints the target → writes derived textures to `Assets/Custom/notes/{id}/` → points that target's paths in `skin.ini` at them → refreshes the `.ini editor` preview |
+| **Apply color** | Tints the target → writes derived textures to `Custom/notes/{id}/` → points that target's paths in `skin.ini` at them → refreshes the `.ini editor` preview |
 | **Restore default** | Points the paths back at `Assets/Notes/...` and clears the custom color parameters |
 
 > Tinting is **multiplicative** (source color × target color, alpha preserved): solid sprites become the target color; the alpha gradient of hold bodies is kept.
@@ -193,18 +205,18 @@ Adjust the root's **Combo numbers** and **mania hit textures**: color, opacity, 
 | Button | What it does |
 |---|---|
 | **Apply Combo** | Overwrites the root `combo-*.png` (including @2x) with the Combo adjustments |
-| **Restore Combo** | Restores Combo to the factory images (from `Assets/Custom/orig/combo/`) |
+| **Restore Combo** | Restores Combo to the factory images (from `Custom/orig/combo/`) |
 | **Apply Hit** | Overwrites the current hit image with its adjustments |
-| **Restore Hit** | Restores the hit images to the factory ones (from `Assets/Custom/orig/hit/`) |
+| **Restore Hit** | Restores the hit images to the factory ones (from `Custom/orig/hit/`) |
 
 **How it works:**
 
-- Before the first apply, the root originals are saved to **`Assets/Custom/orig/`** (factory snapshot)
+- Before the first apply, the root originals are saved to **`Custom/orig/`** (factory snapshot)
 - Apply regenerates from the factory snapshot and overwrites the root files (repeated edits never stack)
 - **Opacity 100% = fully opaque**: the original combo digits are only ~20% opaque and hits ~75%; 100% makes them fully opaque
 - After applying, the `.ini editor` preview is refreshed
 
-> ⚠️ Do not delete `Assets/Custom/orig/` — it is the factory reference for Restore. If it is missing, Restore reports that there are no factory originals to restore (it never substitutes uncertain images). Use Restore last backup to undo the most recent operation, or re-apply Combo/Hit once while the root images are still the factory ones to recreate `orig/`.
+> ⚠️ Do not delete `Custom/orig/` — it is the factory reference for Restore. If it is missing, Restore reports that there are no factory originals to restore (it never substitutes uncertain images). Use Restore last backup to undo the most recent operation, or re-apply Combo/Hit once while the root images are still the factory ones to recreate `orig/`.
 
 ---
 
@@ -212,18 +224,18 @@ Adjust the root's **Combo numbers** and **mania hit textures**: color, opacity, 
 
 | Feature | What it does |
 |---|---|
-| **Auto snapshot** | Before every operation that can change the skin (Apply preset / notes / layout / score percent / selection mod / judgement line mode / tint / Combo / Hit / Restore default / Restore Combo, Hit / `.ini` parameter edits…), the whole writable state *before* the operation is saved to `backup/latest/` |
+| **Auto snapshot** | Before every operation that can change the skin (Apply preset / notes / layout / score percent / selection mod / judgement line mode / tint / Combo / Hit / Restore default / Restore Combo, Hit / `.ini` parameter edits…), the whole writable state *before* the operation is saved to `backup/latest/`; rings that are re-baked/cleaned while ring mode is on are part of the same transaction |
 | **Restore last backup** (bottom-right) | Switches to the **always-present rightmost** "Operation log" tab (debug-log style): what the last operation overwrote, deleted, or newly created, and which `state.json` keys changed. The actual restore button ("Restore this backup", bottom-right of the page) performs the restore. With no snapshot the page shows guidance and disables the button |
-| **Restore = exact undo** | Writes back overwritten/deleted files; removes files created by that operation (e.g. tint output under `Assets/Custom/notes/…`, `Assets/Custom/orig/…`); restores `state.json` (`last_tap` / `last_ln` / `judge_style`); refreshes every tab (Notes selection, judgement line mode, `.ini` editor) |
+| **Restore = exact undo** | Writes back overwritten/deleted files; removes files created by that operation (e.g. tint output under `Custom/notes/…`, `Custom/orig/…`); restores `state.json` (`last_tap` / `last_ln` / `judge_style`); refreshes every tab (Notes selection, judgement line mode, `.ini` editor) |
 | **The restore itself can be undone** | The pre-restore state becomes the new `backup/latest`: click Restore last backup → Restore this backup again to undo the restore (the log label shows "Restore last backup (undo/redo: …)") |
-| **`Assets/Custom/orig/`** | Factory snapshot of Combo / Hit used by Restore Combo / Restore Hit (also inside the snapshot scope) |
-| **Notes → Restore default** | Points note paths back at `Assets/...` (originals were never modified; tint files previously generated under `Assets/Custom/notes/…` stay until a snapshot restore removes them as files created by that operation) |
+| **`Custom/orig/`** | Factory snapshot of Combo / Hit used by Restore Combo / Restore Hit (also inside the snapshot scope) |
+| **Notes → Restore default** | Points note paths back at `Assets/...` (originals were never modified; tint files previously generated under `Custom/notes/…` stay until a snapshot restore removes them as files created by that operation) |
 
 **What the snapshot covers**
 
 - **Status bar vs. Operation log**: the bottom status bar is a **one-line transient notice for the current tab** (`Ready.`, Applied, Restored, saved, switched, error…); it lists no files, no timestamps and has no restore control. The **Operation log** page is the **persistent, detailed record of the last operation plus the restore entry**. They only share a short confirmation that something was applied/restored — counts and lists are no longer duplicated. The three path lines under the tabs and `Skin root` in the log both point at the output skin (the log uses it to prove which skin the snapshot belongs to).
-- **Scope**: every top-level file of the skin root (`skin.ini`, `tweaks.json`, Combo/Hit, score-percent, selection-mod icons…) + `Assets/Custom/**` (tint outputs, orig factory snapshots) + `state.json`.
-- **Not included**: read-only material folders (`Assets/Notes` and the other three), presets, `settings.json`, the program itself.
+- **Scope**: every top-level file of the skin root (`skin.ini`, `tweaks.json`, Combo/Hit, score-percent, selection-mod icons…) + `Custom/**` (tint outputs, orig factory snapshots, `JudgementLine/` generated rings + manifest) + `state.json`.
+- **Not included**: read-only material folders (`Assets/Notes`, `Assets/JudgementLine` etc.), presets, `settings.json`, the program itself.
 - **No change, no overwrite**: an operation that changes nothing (e.g. Restore default on an untinted skin) keeps the previous snapshot.
 - **Every extra file gets removed**: on restore, any file in scope that is not in the snapshot (including files you manually dropped in after the operation) is deleted — the "new files" section of the log lists each one, so check it before restoring.
 - **One slot**: `backup/latest/` holds only the most recent operation; there is no history stack.
@@ -242,7 +254,7 @@ Adjust the root's **Combo numbers** and **mania hit textures**: color, opacity, 
 4. **Don't run two instances at once** (both would write `skin.ini` and backups).
 5. **Switch skins or restart osu! after applying**: osu! caches textures.
 6. **Moving the program**: `presets/`, `settings.json`, `state.json` live next to the program; copying only the exe won't bring presets. In standalone mode the skin path is absolute — if osu! moves, use `Settings…` → `Relocate / re-detect all paths`.
-7. **Don't manually delete `Assets/Custom/`** (especially `orig/`). Restore default only re-points notes at `Assets/`; it does not delete derived tint files.
+7. **`Custom/` is the only writable area; `Assets/` is read-only material.** Don't manually delete `Custom/orig/` (factory snapshots) or `Custom/JudgementLine/manifest.json` (cache index). Restore default only re-points notes at `Assets/`; it does not delete derived tint files.
 8. **Presets get bigger**: modified textures are copied into the preset folder (modified only).
 9. To go back to the default textures: `Restore` for Combo/Hit; `Restore default` for Notes.
 
@@ -266,10 +278,12 @@ Skin root (`7912 v1.5/`):
 ```
 skin.ini                # root config (written by the .ini editor)
 tweaks.json             # texture tweak parameters
-Assets/                 # material folders
-  Notes/ …              # read-only materials (plus score-percent / selection-mod / JudgementLine)
-  Custom/               # created on demand (first tint, Combo or Hit apply)
-    notes/{id}/…        # custom note color scheme (derived PNGs + meta.json + mapping.json)
-    orig/combo/         # Combo factory snapshot
-    orig/hit/           # Hit factory snapshot
+Custom/                 # the only writable derived area (created on demand; inside snapshot scope)
+  notes/{id}/…          # custom note color scheme (derived PNGs + meta.json + mapping.json)
+  orig/combo/           # Combo factory snapshot
+  orig/hit/             # Hit factory snapshot
+  JudgementLine/        # dynamically generated ring textures (ring-circle-*.png + manifest.json)
+Assets/                 # read-only materials
+  Notes/ …              # originals (score-percent / selection-mod likewise)
+  JudgementLine/        # line mania-stage-hint, empty; static ring golden library kept for this intermediate version
 ```

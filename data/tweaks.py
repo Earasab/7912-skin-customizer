@@ -1,10 +1,11 @@
 """贴图调整（tweaks）底层：颜色空间转换、染色/透明/缩放、自定义 note 方案与原始快照。
 
 约定（见对话中的设计确认）：
-- Assets/ 里的只读素材（Notes、score-percent、selection-mod、JudgementLine）永不修改；
-  派生/自建贴图统一放 Assets/Custom/（与那 4 个素材目录并排）。
-- Note 自定义配色 → 派生图放 Assets/Custom/notes/{id}/，改 ini 的 NoteImage 路径指向它。
-- Combo / Hit → 覆盖根目录原图；首次覆盖前把根目录原图存 Assets/Custom/orig/{combo,hit}/（出厂快照）。
+- Assets/ 是只读素材（Notes、score-percent、selection-mod、JudgementLine 的出厂图），永不写入；
+  派生/自建贴图统一放皮肤根目录的可写区 Custom/（与 skin.ini / Assets 同级）。
+- Note 自定义配色 → 派生图放 Custom/notes/{id}/，改 ini 的 NoteImage 路径指向它。
+- Combo / Hit → 覆盖根目录原图；首次覆盖前把根目录原图存 Custom/orig/{combo,hit}/（出厂快照）。
+- 动态生成的圆环判定线 → Custom/JudgementLine/（见 data/judge_rings.py）。
 - tweaks.json 在皮肤根（与 skin.ini 同级），记录参数。
 - 染色 = 乘色（RGB × 目标色，alpha 保留）；纯色图下 ≈ 平涂，gradient LN 的 alpha 渐变保留。
 """
@@ -18,11 +19,12 @@ import shutil
 
 from PIL import Image
 
-CUSTOM_DIR = "Assets/Custom"
-ORIG_DIR = "Assets/Custom/orig"
-NOTES_DIR = "Assets/Custom/notes"
-LEGACY_CUSTOM_DIR = "Custom"          # 旧位置（仅迁移兼容）
-LEGACY_NOTES_DIR = "Custom/notes"
+CUSTOM_DIR = "Custom"
+ORIG_DIR = "Custom/orig"
+NOTES_DIR = "Custom/notes"
+# 上一个开发版曾把派生贴图放进 Assets/Custom/；现在迁回根目录 Custom/（Assets 保持只读）。
+LEGACY_CUSTOM_DIR = "Assets/Custom"
+LEGACY_NOTES_DIR = "Assets/Custom/notes"
 TWEAKS_JSON = "tweaks.json"
 NOTE_SUFFIXES = ("", "H", "L")
 
@@ -43,7 +45,7 @@ def is_custom_note_value(value):
 
 
 def _fix_mapping_keys(data):
-    """mapping.json 的 key：旧 Custom/notes/... → Assets/Custom/notes/...（兼容反斜杠/大小写）。"""
+    """mapping.json 的 key：旧 Assets/Custom/notes/... → Custom/notes/...（兼容反斜杠/大小写）。"""
     nd, changed = {}, False
     legacy = LEGACY_NOTES_DIR.lower() + "/"
     for k, v in data.items():
@@ -56,18 +58,19 @@ def _fix_mapping_keys(data):
 
 
 def migrate_legacy_custom(root):
-    """把旧版 皮肤根/Custom/ 搬到 Assets/Custom/，并改写 skin.ini / mapping.json 里的旧路径。
+    """把上一个开发版的 Assets/Custom/ 搬到 皮肤根/Custom/，并改写 skin.ini / mapping.json 里的旧路径。
 
     安全性：
     - 先容错解码（errors="replace"，与 _read_ini 一致）并在内存里算好新 ini，再动文件；
     - 目标已存在：内容相同则去重删旧文件；内容不同则保留新位置版本、旧文件原地保留（不静默覆盖）；
     - 移动中途出错：把已移动的文件移回原位，再抛出（ini 尚未写，保持旧状态可用）。
-    只做一次（以后再调用：Custom 不存在、ini 里也无旧路径 → 0 改动）。返回搬动/去重的文件数。
+    只做一次（以后再调用：Assets/Custom 不存在、ini 里也无旧路径 → 0 改动）。返回搬动/去重的文件数。
+    更早的 皮肤根/Custom/ 现在就是正式位置，无需迁移。
     """
     old = os.path.join(root, *LEGACY_CUSTOM_DIR.split("/"))
     new = os.path.join(root, *CUSTOM_DIR.split("/"))
     moved = 0
-    # 1) 预计算 skin.ini 改写（不写盘）：NoteImage 值 Custom/notes/... 或 Custom\notes\... → Assets/Custom/notes/
+    # 1) 预计算 skin.ini 改写（不写盘）：NoteImage 值 Assets/Custom/notes/... → Custom/notes/...
     ini_p = os.path.join(root, "skin.ini")
     ini_new = None
     if os.path.isfile(ini_p):
@@ -77,7 +80,6 @@ def migrate_legacy_custom(root):
         crlf = "\r\n" in text
         norm = text.replace("\r\n", "\n")
         legacy_prefix = LEGACY_NOTES_DIR.lower() + "/"
-        new_prefix = NOTES_DIR.lower() + "/"
 
         def _fix_note_line(m):
             prefix, value = m.group(1), m.group(2)
@@ -85,9 +87,9 @@ def migrate_legacy_custom(root):
             low = v.lower()
             if low.startswith(legacy_prefix):
                 return prefix + NOTES_DIR + "/" + v[len(legacy_prefix):]
-            if low.startswith(new_prefix):
-                return prefix + NOTES_DIR + "/" + v[len(new_prefix):]
-            return m.group(0)                  # 普通 Assets/Notes 行原样不动
+            # 已经是规范位置 Custom/notes/... 的行（即使旧式反斜杠/大小写）保持原样；
+            # 普通 Assets/Notes 行也原样不动。
+            return m.group(0)
 
         fixed = re.sub(r"(?im)^(\s*NoteImage[^:\n]*:\s*)(.*?)\s*$", _fix_note_line, norm)
         if fixed != norm:
@@ -114,7 +116,7 @@ def migrate_legacy_custom(root):
                         if same:
                             os.remove(src)
                             moved += 1
-                        continue              # 冲突：保留新版本，旧文件留在 Custom/
+                        continue              # 冲突：保留新位置版本，旧文件留在 Assets/Custom/
                     os.makedirs(os.path.dirname(dst), exist_ok=True)
                     shutil.move(src, dst)
                     moved_files.append((src, dst))
@@ -128,7 +130,7 @@ def migrate_legacy_custom(root):
                 except Exception:
                     pass
             raise
-        # 只删空目录；有冲突文件留下的 Custom/ 保留
+        # 只删空目录；有冲突文件留下的 Assets/Custom/ 保留
         for dp, _dn, _fns in os.walk(old, topdown=False):
             try:
                 if not os.listdir(dp):
@@ -414,7 +416,7 @@ def save_tweaks(root, data):
 # Custom/orig（Combo/Hit 的出厂快照）
 # --------------------------------------------------------------------------- #
 def ensure_orig(root, inputs):
-    """首次覆盖前把根目录原图存进 Assets/Custom/orig（只存一次，不覆盖已有快照）。
+    """首次覆盖前把根目录原图存进 Custom/orig（只存一次，不覆盖已有快照）。
 
     inputs: [(src_filename, group)]，group ∈ {"combo", "hit"}。
     返回新存的文件列表。
@@ -434,7 +436,7 @@ def ensure_orig(root, inputs):
 
 
 def restore_orig(root, group, backup_fn=None):
-    """把 Assets/Custom/orig/<group> 的出厂图拷回根目录（还原/重置）。返回恢复的文件列表。"""
+    """把 Custom/orig/<group> 的出厂图拷回根目录（还原/重置）。返回恢复的文件列表。"""
     d = os.path.join(root, ORIG_DIR, group)
     if not os.path.isdir(d):
         return []
@@ -503,7 +505,7 @@ def _file_list(root, group):
 
 
 def ensure_group_orig(root, group):
-    """首次覆盖前把根目录当前图存 Assets/Custom/orig/<group>/（只存一次）。"""
+    """首次覆盖前把根目录当前图存 Custom/orig/<group>/（只存一次）。"""
     files = _file_list(root, group)
     return ensure_orig(root, [(fn, group) for fn in files])
 
@@ -528,7 +530,7 @@ def _rgb_from_params(params):
 
 
 def apply_combo(root, params):
-    """按参数（从 Assets/Custom/orig 源重新生成，幂等）覆盖根目录 combo 图。返回写文件数。"""
+    """按参数（从 Custom/orig 源重新生成，幂等）覆盖根目录 combo 图。返回写文件数。"""
     ensure_group_orig(root, "combo")
     rgb = _rgb_from_params(params)
     alpha = float((params or {}).get("alpha", 1.0))
@@ -546,7 +548,7 @@ def apply_combo(root, params):
 
 
 def apply_hit(root, key, params):
-    """按参数（从 Assets/Custom/orig 源）覆盖某个 hit 图（含 @2x）。key ∈ HIT_FILES。返回写文件数。"""
+    """按参数（从 Custom/orig 源）覆盖某个 hit 图（含 @2x）。key ∈ HIT_FILES。返回写文件数。"""
     files = _hit_files_for_key(root, key)
     if not files:
         return 0
@@ -566,7 +568,7 @@ def apply_hit(root, key, params):
 def restore_hit(root, key):
     """仅还原单个 hit 键（如 '300'）对应的出厂图（含 @2x），不影响其他 hit 图。
 
-    只认 Assets/Custom/orig/hit/ 的出厂快照；orig 被删就返回 0（不再拿 backup/latest 顶替：
+    只认 Custom/orig/hit/ 的出厂快照；orig 被删就返回 0（不再拿 backup/latest 顶替：
     撤销首次着色后 latest 里是着色图，当作出厂图写回会假还原）。"""
     fn_base = HIT_FILES.get(key)
     if not fn_base:
@@ -584,7 +586,7 @@ def restore_hit(root, key):
 
 
 def restore_group(root, group):
-    """从 Assets/Custom/orig/<group>/ 拷回根目录。返回恢复的文件数。
+    """从 Custom/orig/<group>/ 拷回根目录。返回恢复的文件数。
 
     只认出厂快照；orig 缺失（例如被误删）返回 0，UI 提示无出厂快照。
     不再回退 backup/latest：统一快照让「恢复上次备份」可精确撤销最近操作，
@@ -702,7 +704,7 @@ def _note_source_value(root, value, mapping, palette, tap, ln):
     """Return the pre-tint (Assets/Notes/...) ini value for a NoteImage field.
 
     Re-applying a color must always start from the original asset, never from
-    the already-tinted Assets/Custom/notes image (that would compound the tint).
+    the already-tinted Custom/notes image (that would compound the tint).
     The old destination -> source mapping is reused when usable; otherwise the
     original path is rebuilt from the palette / tap / ln scheme convention.
     """
@@ -738,7 +740,7 @@ def _note_source_value(root, value, mapping, palette, tap, ln):
 
 def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="tint",
                       target=None):
-    """对当前 ini 引用的 note 贴图染色/透明 → 生成 Assets/Custom/notes/{id}/ → 改 ini 路径。
+    """对当前 ini 引用的 note 贴图染色/透明 → 生成 Custom/notes/{id}/ → 改 ini 路径。
 
     - target: None = 全部；或 NOTE_TARGETS 的值（如 "1" / "1H" / "1L"）只处理该目标。
     - 源图只读（Assets/...）；不修改（重复染色始终从原图重新生成）。
@@ -804,7 +806,7 @@ def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="t
 
 
 def active_note_scheme(root, ini):
-    """检测 ini 当前是否指向某个 Assets/Custom/notes/{id} 方案（识别旧路径）；返回 id 或 None。"""
+    """检测 ini 当前是否指向某个 Custom/notes/{id} 方案（识别旧路径）；返回 id 或 None。"""
     for _sec, _field, value in _note_paths(ini):
         sid = custom_note_scheme(value)
         if sid:
@@ -813,7 +815,7 @@ def active_note_scheme(root, ini):
 
 
 def restore_note_scheme(root, ini, scheme_id=None):
-    """把 ini 里指向 Assets/Custom/notes/{id}（或旧 Custom/notes/）的路径改回源（Assets/...）。返回改回字段数。"""
+    """把 ini 里指向 Custom/notes/{id}（或旧 Custom/notes/）的路径改回源（Assets/...）。返回改回字段数。"""
     if scheme_id:
         sids_filter = {scheme_id}
     else:

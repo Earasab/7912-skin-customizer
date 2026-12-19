@@ -61,7 +61,7 @@
 
 - **预设名称**：必填
 - **预设描述 / 备注**：随便写
-- **包含类别**：`音符` / `skin.ini` / `百分比` / `选择模组`（Combo/Hit 的贴图调整有内容时会自动一起存）
+- **包含类别**：`音符` / `skin.ini` / `百分比` / `选择模组` / `判定线`（`ring` 圆环 / `line` 横线；Combo/Hit 的贴图调整有内容时会自动一起存）
   - 勾上 = 存这一类；取消 = 不存
   - 至少勾一个类别才能保存
 - **封面图片**：可选，点 `选择…` 挑一张图
@@ -85,6 +85,18 @@
 
 > 推荐顺序：**先应用单点，再应用长键**（长键头优先级更高，顺序不对会弹窗确认）。
 
+### 判定线模式（横线 / 圆环）
+
+Notes 页底部的「球皮的判定线模式切换」：**单选只表示想用哪种**（右边显示 `当前：…` / `待应用：…`），**点「应用该模式」才真正生效**——避免在两种模式间来回试选时反复生成贴图。
+
+- **横线模式**：`StageHint` 指回只读的 `Assets/JudgementLine/mania-stage-hint`，`KeysUnderNotes: 1`，移除 KeyImage 块。
+- **圆环模式**（仅圆球音符）：点应用时按当前根 `skin.ini` 的**全部 `[Mania]` 段**（每个 `ColumnWidth` / `HitPosition`）和当前圆球贴图的 alpha 轮廓**动态生成**一套 `ring-circle-w{W}-h{HIT}@2x.png` + `-glow@2x.png` 到可写区 `Custom/JudgementLine/`，再写 `KeyImageN` / `KeyImageND`、`StageHint: Assets/JudgementLine/empty`、`KeysUnderNotes: 0`。
+  - 已生成且配方 / 球轮廓没变的组合直接复用缓存（`manifest.json` 记录每组的 `W/HIT`、球 alpha 签名、配方版本、像素密度）；首次 4K 全部段约 0.1–0.3 秒。
+  - **自动跟随**：圆环模式开着时，再用 `.ini 编辑器` 改 `ColumnWidth` / `HitPosition`、点「应用布局」、套用改了宽度/高度的预设、或换成另一种圆球贴图（例如加了透明边距）→ 同一个快照事务里自动重生成 / 重指向环图；不再需要的旧宽度生成图会被清掉。换回非圆球音符 → 自动切回横线。
+  - **圆球大小动态检测**：环的内径不是写死的，按当前圆球贴图（`NoteImage1` 指向的 PNG）的 alpha 包围盒量；给圆球四周加透明边距 → 可见球变小，环自动收小并对准新球心。已不再需要“圆环模式下不要自行修改轨道宽度”的脚注。
+  - **静态烘焙图**：中间版本保留只读的 `Assets/JudgementLine/ring-circle-*` 作为**逐像素校验基准 + 兜底**：只有当动态生成失败、且球仍是默认轮廓（210×190 / alpha 190×190）时才回退到静态图（状态栏会注明 `static fallback`）；动态生成已与全部 21 组烘焙图逐像素一致。最终版本可去掉这些静态圆环图（`empty.png`、横线 `mania-stage-hint.png` 仍需保留）。
+  - **像素密度**：`@2x` 按 **3.2 px/单位**（逻辑 1.6 的 2×）生成，1440p/2K 下仍清晰；4K 原生密度暂不做。
+
 ### 自定义颜色（染色）
 
 给指定部分的贴图染色 + 调整透明度：
@@ -97,7 +109,7 @@
 
 | 按钮 | 作用 |
 |---|---|
-| **应用颜色** | 把所选目标染色 → 生成派生图到 `Assets/Custom/notes/{id}/` → 改 `skin.ini` 里该目标的路径 → 刷新 `.ini 编辑器` 预览 |
+| **应用颜色** | 把所选目标染色 → 生成派生图到 `Custom/notes/{id}/` → 改 `skin.ini` 里该目标的路径 → 刷新 `.ini 编辑器` 预览 |
 | **还原默认** | 把路径改回 `Assets/Notes/...`，清掉自定义颜色参数 |
 
 > 染色是"乘色"（原图颜色 × 目标色，保留透明度）：纯色贴图会变成目标色；渐变长条的透明渐变会保留。
@@ -195,18 +207,18 @@
 | 按钮 | 作用 |
 |---|---|
 | **应用 Combo** | 把 Combo 调整覆盖写入根目录 `combo-*.png`（含 @2x） |
-| **还原 Combo** | 把 Combo 恢复为出厂图（从 `Assets/Custom/orig/combo/`） |
+| **还原 Combo** | 把 Combo 恢复为出厂图（从 `Custom/orig/combo/`） |
 | **应用 Hit** | 把当前 hit 图调整覆盖写入根目录 |
-| **还原 Hit** | 把 hit 图恢复为出厂图（从 `Assets/Custom/orig/hit/`） |
+| **还原 Hit** | 把 hit 图恢复为出厂图（从 `Custom/orig/hit/`） |
 
 **机制：**
 
-- 首次应用前，根目录原图会存进 **`Assets/Custom/orig/`**（出厂快照）
+- 首次应用前，根目录原图会存进 **`Custom/orig/`**（出厂快照）
 - 应用 = 从出厂快照重新生成并覆盖根目录（连续改多次不会叠加）
 - **透明度 100% = 不透明实色**：原 combo 数字本身只有约 20% 不透明、hit 约 75%，拉到 100% 会变成完全不透明
 - 应用后会刷新 `.ini 编辑器` 的大预览
 
-> ⚠️ 不要手动删除 `Assets/Custom/orig/`——它是还原的出厂依据。若被删，还原会直接提示没有可还原的出厂图（不会拿不确定的图顶替）；可用「恢复上次备份」撤销最近一次操作，或在根图仍是出厂图时重新应用一次 Combo/Hit 重建 `orig/`。
+> ⚠️ 不要手动删除 `Custom/orig/`——它是还原的出厂依据。若被删，还原会直接提示没有可还原的出厂图（不会拿不确定的图顶替）；可用「恢复上次备份」撤销最近一次操作，或在根图仍是出厂图时重新应用一次 Combo/Hit 重建 `orig/`。
 
 ---
 
@@ -214,18 +226,18 @@
 
 | 功能 | 作用 |
 |---|---|
-| **自动快照** | 每次会修改皮肤的操作（应用预设 / 音符 / 布局 / 百分比 / 选择模组 / 判定线模式 / 染色 / Combo / Hit / 还原默认 / 还原 Combo、Hit / `.ini` 改参数…）执行前，自动把「操作前的可写皮肤状态」整份存进 `backup/latest/` |
+| **自动快照** | 每次会修改皮肤的操作（应用预设 / 音符 / 布局 / 百分比 / 选择模组 / 判定线模式 / 染色 / Combo / Hit / 还原默认 / 还原 Combo、Hit / `.ini` 改参数…）执行前，自动把「操作前的可写皮肤状态」整份存进 `backup/latest/`；圆环模式下自动重生成/清理的环图也在这个事务里 |
 | **恢复上次备份**（窗口右下角） | 切到**最右侧常驻**的「操作日志」标签页（调试日志风格）：列出上次操作覆盖 / 删除了哪些文件、新增了哪些文件、`state.json` 变了什么；页内右下角的「恢复这次备份」按钮才真正执行恢复；没有快照时页内显示引导说明并禁用按钮 |
-| **恢复 = 精确撤销** | 写回被覆盖/删除的文件；删除该操作新增的文件（如染色生成的 `Assets/Custom/notes/…`、Combo/Hit 的 `Assets/Custom/orig/…`）；恢复 `state.json`（`last_tap` / `last_ln` / `judge_style`）；并刷新各页（Notes 选中、判定线模式、`.ini` 编辑器） |
+| **恢复 = 精确撤销** | 写回被覆盖/删除的文件；删除该操作新增的文件（如染色生成的 `Custom/notes/…`、Combo/Hit 的 `Custom/orig/…`）；恢复 `state.json`（`last_tap` / `last_ln` / `judge_style`）；并刷新各页（Notes 选中、判定线模式、`.ini` 编辑器） |
 | **恢复本身也可撤销** | 恢复前的状态同样记作新的 `backup/latest`：再点一次「恢复上次备份」→「恢复这次备份」就是撤销刚才的恢复（日志里的操作名显示为「恢复上次备份（撤销/重做：…）」） |
-| **`Assets/Custom/orig/`** | Combo / Hit 的出厂快照，用于「还原 Combo / 还原 Hit」（也在快照作用域内） |
-| **音符 → 还原默认** | 把 note 路径改回 `Assets/...`（原图从未被改；之前染色留下的 `Assets/Custom/notes/…` 文件会保留，恢复该次操作时若它们属于“新增文件”才会被删掉） |
+| **`Custom/orig/`** | Combo / Hit 的出厂快照，用于「还原 Combo / 还原 Hit」（也在快照作用域内） |
+| **音符 → 还原默认** | 把 note 路径改回 `Assets/...`（原图从未被改；之前染色留下的 `Custom/notes/…` 文件会保留，恢复该次操作时若它们属于“新增文件”才会被删掉） |
 
 **快照记录什么**
 
 - **状态栏 vs 操作日志**：底部状态栏是给当前页看的**一行瞬时反馈**（`Ready.`、Applied、Restored、已保存、已切换、错误…），不列文件、不列时间、不能恢复；「操作日志」页是**持久、详细的上次操作记录 + 恢复入口**。两者只在“某操作成功/已恢复”这件事上各有一次短确认，不再重复计数与清单。底部三行路径与日志页的 `Skin root` 同指输出皮肤（日志页用来自证“这份备份属于哪个皮肤”）。
-- **作用域**：皮肤根目录的**所有顶层文件**（`skin.ini`、`tweaks.json`、Combo/Hit、score-percent、selection-mod 图标…）+ `Assets/Custom/**`（染色派生图、orig 出厂快照）+ `state.json`。
-- **不包含**：只读素材（`Assets/Notes` 等 4 个素材目录）、预设、`settings.json`、程序本体。
+- **作用域**：皮肤根目录的**所有顶层文件**（`skin.ini`、`tweaks.json`、Combo/Hit、score-percent、selection-mod 图标…）+ `Custom/**`（染色派生图、orig 出厂快照、`JudgementLine/` 动态生成的圆环图与 manifest）+ `state.json`。
+- **不包含**：只读素材（`Assets/Notes`、`Assets/JudgementLine` 等）、预设、`settings.json`、程序本体。
 - **没改动就不占槽**：没有产生任何变化（例如对未染色状态点「还原默认」）的操作不会覆盖旧快照。
 - **新增文件都会被清掉**：恢复时，凡是当前比快照多出来的作用域内文件（包括操作之后才手动放进去的）都会删除——日志的「新增文件」区会逐条列出，恢复前先看一眼。
 - **单槽**：`backup/latest/` 只保留最近一次操作；没有历史栈，更早的状态无法再恢复。
@@ -244,7 +256,7 @@
 4. **不要同时开两个程序实例**（会同时写 `skin.ini` 和备份）。
 5. **套用后切换皮肤或重启 osu!**：osu! 会缓存贴图。
 6. **移动程序**：`presets/`、`settings.json`、`state.json` 在程序目录里；只拷 exe 不会带预设。独立运行时皮肤路径存的是绝对路径，osu! 搬家请用 `设置…` 的 `重新检测全部路径`。
-7. **不要手动删 `Assets/Custom/`**（尤其 `orig/` 出厂快照）；还原默认只把 note 路径改回 `Assets/`，不会删除染色派生图。
+7. **可写区只有 `Custom/`**；`Assets/` 是只读素材。不要手动删 `Custom/orig/`（出厂快照）或 `Custom/JudgementLine/manifest.json`（缓存索引）；还原默认只把 note 路径改回 `Assets/`，不会删除染色派生图。
 8. **预设会变大**：改过的图会复制进预设目录（只存改过的）。
 9. 要换回默认贴图：Combo/Hit 点「还原」；Note 点「还原默认」。
 
@@ -268,10 +280,12 @@
 ```
 skin.ini                # 根目录配置（.ini 编辑器写这里）
 tweaks.json             # 贴图调整参数
-Assets/                 # 素材目录
-  Notes/ …              # 只读素材（score-percent / selection-mod / JudgementLine 同）
-  Custom/               # 运行时生成（首次染色 / 应用 Combo、Hit 时创建）
-    notes/{id}/…        # 自定义 note 配色方案（派生 PNG + meta.json + mapping.json）
-    orig/combo/         # Combo 出厂快照
-    orig/hit/           # Hit 出厂快照
+Custom/                 # 唯一可写派生区（首次染色 / 应用 Combo、Hit / 圆环模式时创建；在快照作用域内）
+  notes/{id}/…          # 自定义 note 配色方案（派生 PNG + meta.json + mapping.json）
+  orig/combo/           # Combo 出厂快照
+  orig/hit/             # Hit 出厂快照
+  JudgementLine/        # 动态生成的圆环贴图（ring-circle-*.png + manifest.json）
+Assets/                 # 只读素材
+  Notes/ …              # 原图（score-percent / selection-mod 同）
+  JudgementLine/        # 横线 mania-stage-hint、empty；中间版本保留的静态圆环校验图
 ```

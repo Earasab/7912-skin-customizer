@@ -77,6 +77,7 @@ try:
     from data.commands import NOTE_LAYOUT
     from data.param_help import WIKI_URL, help_for, client_diff_for
     from data import tweaks as _tw
+    from data import judge_rings as _jr
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
     from data.catalog import Catalog
     from render.mania_skin_preview import SkinPreview
@@ -865,7 +866,7 @@ def current_notes_selection(root):
         if palette and tap and ln:
             break
     if not (palette and tap and ln):
-        # A recolored note set points every NoteImage at Assets/Custom/notes/...; the
+# A recolored note set points every NoteImage at Custom/notes/...; the
         # palette/tap/ln it was derived from is recorded in tweaks.json.
         try:
             with open(os.path.join(root, "tweaks.json"), "r", encoding="utf-8") as f:
@@ -897,29 +898,32 @@ def current_notes_selection(root):
 
 
 # --------------------------------------------------------------------------- #
+# --------------------------------------------------------------------------- #
 # Judgement-line style: horizontal line (default) <-> hollow ring (KeyImage)
 # --------------------------------------------------------------------------- #
-# All judgement-line assets live in <skin>/Assets/JudgementLine/ (osu!mania
-# calls the line the "Judgement line"; the image is StageHint / mania-stage-hint):
-#   mania-stage-hint.png         original horizontal line (line mode)
-#   empty.png                    1x1 transparent (ring mode: hides the horizontal line)
-#   ring-circle-w{W}-h{HIT}[@2x] pre-baked hollow rings (one pair per ColumnWidth x HitPosition)
-# The program only picks the matching files and writes StageHint / KeyImageN /
-# KeyImageND into each [Mania] section.  Rings exist for the circle note style only.
-JUDGE_RING_DIR = "Assets/JudgementLine"
-JUDGE_LINE_HINT = "Assets/JudgementLine/mania-stage-hint"   # horizontal line (line mode)
-JUDGE_EMPTY_HINT = "Assets/JudgementLine/empty"            # transparent (ring mode)
+# 只读素材在 <skin>/Assets/JudgementLine/：
+#   mania-stage-hint.png  横线模式（line）的判定线贴图
+#   empty.png             1x1 透明（ring 模式：隐藏横线）
+#   ring-circle-*.png     中间版本保留的静态烘焙图 —— 只作动态生成的校验基准与
+#                         生成失败时的兜底；正常 ring 模式引用的是动态生成物。
+# 圆环模式的可写生成物在 <skin>/Custom/JudgementLine/（data/judge_rings.py）：
+#   每次按当前根 skin.ini 的全部 [Mania] 段（ColumnWidth / HitPosition）和当前圆球
+#   贴图的 alpha 轮廓按需烘焙；程序只负责生成 PNG + 写 StageHint / KeyImageN / ND。
+JUDGE_RING_DIR = _jr.STATIC_DIR
+JUDGE_GEN_DIR = _jr.GEN_DIR
+JUDGE_LINE_HINT = "Assets/JudgementLine/mania-stage-hint"   # 横线模式 StageHint
+JUDGE_EMPTY_HINT = "Assets/JudgementLine/empty"             # 圆环模式 StageHint（透明）
 JUDGE_RING_START = "// >>> Judge ring >>>"
 JUDGE_RING_END = "// <<< Judge ring <<<"
 
 
 def is_circle_ring_style(scheme_name):
-    """Only the circle note style has pre-baked hollow-ring textures."""
+    """Only the circle note style supports the hollow-ring judgement line."""
     return bool(scheme_name) and "circle" in str(scheme_name).lower()
 
 
 def current_judge_style(root):
-    """'ring' when the root ini has the baked ring block, else 'line'."""
+    """'ring' when the root ini has the ring block, else 'line'."""
     ini = os.path.join(root, "skin.ini")
     if not os.path.isfile(ini):
         return "line"
@@ -930,61 +934,24 @@ def current_judge_style(root):
     return "ring" if JUDGE_RING_START in text else "line"
 
 
-def _section_widths(block, k):
-    """ColumnWidth list for a [Mania] section (padded to k entries), or None."""
-    raw = _section_field(block, "ColumnWidth") or ""
-    vals = []
-    for part in raw.split(","):
-        part = part.strip()
-        if not part:
-            continue
-        try:
-            vals.append(float(part))
-        except ValueError:
-            pass
-    if not vals:
-        return None
-    if len(vals) < k:
-        vals += [vals[-1]] * (k - len(vals))
-    return vals[:k]
-
-
-def _section_hit(block):
-    raw = _section_field(block, "HitPosition")
-    try:
-        return float(raw) if raw not in (None, "") else 402.0
-    except ValueError:
-        return 402.0
-
-
 def ring_asset_base(W, HIT):
-    return "%s/ring-circle-w%g-h%g" % (JUDGE_RING_DIR, round(float(W), 3), round(float(HIT), 3))
+    """当前圆环模式下 KeyImage 引用的可写生成物路径（Custom/JudgementLine/...）。"""
+    return _jr.gen_base(W, HIT)
 
 
 def _judge_asset_exists(root, base):
+    """静态烘焙图（只读、校验/兜底用）是否存在。"""
     return (os.path.isfile(os.path.join(root, base + "@2x.png"))
             or os.path.isfile(os.path.join(root, base + ".png")))
 
 
 def missing_ring_assets(root):
-    """List of (W, HitPosition) ring assets referenced by the ini but not baked."""
-    ini = os.path.join(root, "skin.ini")
-    if not os.path.isfile(ini):
-        return []
-    text, _, _ = _read_ini(ini)
+    """静态烘焙库没覆盖的 (W, HitPosition) 组合；只用于提示/测试（动态模式不再必需）。"""
     missing = set()
-    for b in re.split(r"(?m)(?=^\[Mania\]\s*$)", text)[1:]:
-        k = _section_key(b)
-        if k is None:
-            continue
-        widths = _section_widths(b, k)
-        if not widths:
-            continue
-        hit = _section_hit(b)
-        for w in sorted(set(widths)):
-            base = ring_asset_base(w, hit)
-            if not _judge_asset_exists(root, base):
-                missing.add("w%g-h%g" % (w, hit))
+    for sec in _jr.parse_sections(root):
+        for w in sorted(set(sec["widths"])):
+            if not _judge_asset_exists(root, _jr.static_base(w, sec["hit"])):
+                missing.add("w%g-h%g" % (w, sec["hit"]))
     return sorted(missing)
 
 
@@ -1023,14 +990,14 @@ def _set_section_value(lines, key, value):
     return lines
 
 
-def _judge_ring_block(k, widths, hit):
+def _judge_ring_block(k, widths, hit, base_map):
     """KeyImage block for one [Mania] section (one ring per column; white)."""
     lines = [JUDGE_RING_START,
              "=======================",
              "// Key Images (hollow ring judge) //",
              "======================="]
     for i, w in enumerate(widths):
-        base = ring_asset_base(w, hit)
+        base = base_map[(round(float(w), 3), round(float(hit), 3))]
         lines.append("   KeyImage%d: %s" % (i, base))
         lines.append("   KeyImage%dD: %s-glow" % (i, base))
     lines.append(JUDGE_RING_END)
@@ -1041,16 +1008,16 @@ def apply_judge_style(root, mode, dry_run=False):
     """Switch the judgement line between the default horizontal line and the
     hollow-ring (KeyImage) style by editing the ROOT skin.ini.
 
-    ring : insert KeyImageN / KeyImageND (pre-baked Assets/JudgementLine/ring-circle-*),
-           set StageHint to the transparent 1x1, KeysUnderNotes -> 0.
-    line : remove the ring block, set StageHint back to the original horizontal
-           line (Assets/JudgementLine/mania-stage-hint), KeysUnderNotes -> 1.
-    HitPosition is NOT touched here: the inis already use 475 (456 for bars),
-    and the baked rings are matched to the section's current ColumnWidth/Hit.
+    ring : 按当前 ini + 当前圆球 alpha 轮廓动态生成/复用 Custom/JudgementLine/ 贴图，
+           再写 KeyImageN / KeyImageND、StageHint=empty、KeysUnderNotes=0；
+           中间版本仅当动态生成失败且静态烘焙库齐全（球仍默认轮廓）时回退只读静态图。
+    line : remove the ring block, set StageHint back to the horizontal line,
+           KeysUnderNotes -> 1.
+    ColumnWidth / HitPosition 不在这里改：按 ini 现有值生成/匹配。
     """
     ini = os.path.join(root, "skin.ini")
-    info = {"ok": True, "scheme": "judge/%s" % mode, "deleted": [], "written": ["skin.ini"],
-            "dry_run": dry_run, "sections": 0}
+    info = {"ok": True, "scheme": "judge/%s" % mode, "deleted": [],
+            "written": [], "dry_run": dry_run, "sections": 0}
     if not os.path.isfile(ini):
         info.update(ok=False, error="skin.ini not found")
         return info
@@ -1058,10 +1025,32 @@ def apply_judge_style(root, mode, dry_run=False):
         raise ValueError("unknown judge style: %r" % (mode,))
     if dry_run:
         return info
+    base_map = None
     if mode == "ring":
-        missing = missing_ring_assets(root)
-        if missing:
-            raise ValueError(t("Missing ring textures: %s\nPlease make sure the skin contains the pre-baked Assets/JudgementLine folder.") % ", ".join(missing[:6]))
+        try:
+            res = _jr.ensure_ring_assets(root)
+            base_map = res["bases"]
+            info.update(generated=res["generated"], reused=res["reused"],
+                        ball=res["ball"], ring_source="generated")
+        except Exception as e:
+            # 中间版本兜底：只有球仍是默认轮廓、且静态库覆盖全部组合时才用只读烘焙图。
+            fb = None
+            try:
+                pairs = _jr.collect_pairs(root)
+                ball = None
+                try:
+                    ball = _jr.detect_ball(root)
+                except Exception:
+                    pass
+                if _jr.is_default_ball(ball):
+                    fb = _jr.static_fallback(root, pairs)
+            except Exception:
+                fb = None
+            if not fb:
+                raise ValueError(t("Could not generate ring textures: %s") % e)
+            base_map = fb
+            info.update(ring_source="static_fallback", fallback_reason=str(e),
+                        generated=[], reused=[])
     text, bom, crlf = _read_ini(ini)
     parts = re.split(r"(?m)(?=^\[Mania\]\s*$)", text)
     head, sections = parts[0], parts[1:]
@@ -1076,14 +1065,14 @@ def apply_judge_style(root, mode, dry_run=False):
         # drop any stray KeyImage lines (e.g. hand-edited) before rebuilding
         lines = [l for l in lines if not re.match(r"(?i)^\s*KeyImage\d+D?\s*:", l)]
         if mode == "ring":
-            widths = _section_widths(b, k)
+            widths = _jr.section_widths(b, k)
             if not widths:
                 out.append("\n".join(lines).strip("\n"))
                 continue
-            hit = _section_hit(b)
+            hit = round(_jr.section_hit(b), 3)
             lines = _set_section_value(lines, "KeysUnderNotes", "0")
             lines = _set_section_value(lines, "StageHint", JUDGE_EMPTY_HINT)
-            block = _judge_ring_block(k, widths, hit)
+            block = _judge_ring_block(k, widths, hit, base_map)
             idx = next((i for i, l in enumerate(lines) if l.strip() == "// Notes //"), None)
             if idx is None:
                 idx = next((i for i, l in enumerate(lines) if re.match(r"(?i)^\s*NoteImage\d+", l)), None)
@@ -1096,9 +1085,61 @@ def apply_judge_style(root, mode, dry_run=False):
             lines = _set_section_value(lines, "StageHint", JUDGE_LINE_HINT)
         out.append("\n".join(lines).strip("\n"))
     new = head.rstrip("\n") + "\n\n" + "\n\n".join(out) + "\n"
-    _write_ini(ini, new, bom, crlf)
     info["sections"] = changed
+    if new != text:
+        _write_ini(ini, new, bom, crlf)
+        info["written"] = ["skin.ini"]
     return info
+
+
+def refresh_ring_after_change(root, dry_run=False):
+    """圆环模式开着时，几何/球贴图相关写入之后调用：按最新 ini/球轮廓重生成并重写引用。
+
+    不是 ring 模式 → None。动态生成/写 ini 成功 → apply_judge_style 的 info。
+    生成失败 → 自动切回横线（不引用缺失或错位的环图），返回 {"auto_line": True, "error": ...}。
+    """
+    if dry_run or current_judge_style(root) != "ring":
+        return None
+    cur = current_notes_selection(root)
+    if not (cur and is_circle_ring_style(cur[1])):
+        try:
+            apply_judge_style(root, "line")
+        except Exception:
+            pass
+        return {"ok": False, "auto_line": True, "error": "note style is not the circle one"}
+    try:
+        return apply_judge_style(root, "ring")
+    except Exception as e:
+        try:
+            apply_judge_style(root, "line")
+        except Exception:
+            pass
+        return {"ok": False, "auto_line": True, "error": str(e)}
+
+
+def apply_preset_judge_line(root, mode, dry_run=False):
+    """预设应用里的 Judgment line 类别（在 notes 之后执行）。
+
+    ring 需要当前音符是圆球；不满足或动态生成失败时切回横线并返回 skipped 原因，
+    不让整个预设应用失败到一半。
+    """
+    if mode == "line":
+        return apply_judge_style(root, "line", dry_run=dry_run)
+    if mode != "ring":
+        return {"ok": False, "error": "unknown judgement line mode: %r" % (mode,)}
+    base = {"ok": True, "scheme": "judge/ring", "deleted": [], "written": [],
+            "dry_run": dry_run, "sections": 0}
+    cur = current_notes_selection(root)
+    if not (cur and is_circle_ring_style(cur[1])):
+        apply_judge_style(root, "line", dry_run=dry_run)
+        base["skipped"] = "judgment line: ring mode needs circle notes — switched to line mode"
+        return base
+    try:
+        return apply_judge_style(root, "ring", dry_run=dry_run)
+    except Exception as e:
+        apply_judge_style(root, "line", dry_run=dry_run)
+        base["skipped"] = "judgment line: ring generation failed (%s) — switched to line mode" % e
+        return base
 
 
 def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True,
@@ -1112,7 +1153,7 @@ def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True
     scheme has no head file for a note, the existing head path is kept.
     `exclude_heads=True` ("Apply tap only") always preserves existing heads.
     `keep_custom=True` keeps columns currently pointing at a Tweaks tint
-    (Assets/Custom/notes/...) — only for preset apply, where the preset's own tint
+    (Custom/notes/...) — only for preset apply, where the preset's own tint
     images are restored first and must survive the Notes rewrite. Manual
     "Apply Tap / Apply Long" replaces the whole note look, tint included.
     """
@@ -1311,7 +1352,7 @@ def geometry_for(mode, k, four_six=False):
 def apply_width_rule(root, mode, four_six=False, dry_run=False):
     """Rewrite the geometry of the ROOT skin.ini from the rule (no ini template).
 
-    Preserves existing NoteImage paths (including Assets/Custom/notes/... custom colors)
+    Preserves existing NoteImage paths (including Custom/notes/... custom colors)
     across all key counts. Only touches 10K NoteImage lines when toggling 4+6K
     on or off.
     """
@@ -1423,8 +1464,14 @@ def apply_width_rule(root, mode, four_six=False, dry_run=False):
         out.append('\n'.join(result).strip('\n'))
     new = head.rstrip('\n') + '\n\n' + '\n\n'.join(out) + '\n'
     _write_ini(ini, new, bom, crlf)
-    return {'ok': True, 'scheme': 'columnwidth/%s%s' % (mode, '+4&6K' if four_six else ''),
+    info = {'ok': True, 'scheme': 'columnwidth/%s%s' % (mode, '+4&6K' if four_six else ''),
             'deleted': [], 'written': ['skin.ini']}
+    # 圆环模式开着时，列宽/布局变了 → 环图与 KeyImage/Hit 一起跟着重算（同一快照事务内）
+    rinfo = refresh_ring_after_change(root)
+    if isinstance(rinfo, dict) and rinfo.get("auto_line"):
+        info["auto_line"] = True
+        info["auto_line_error"] = rinfo.get("error") or ""
+    return info
 
 
 def _snapshot_preset_tweaks(root, preset_dir):
@@ -1501,7 +1548,7 @@ def _apply_preset_tweaks(root, preset_dir):
     for group in ("combo", "hit"):
         gdir = os.path.join(src, group)
         if os.path.isdir(gdir):
-            # Snapshot factory originals into Assets/Custom/orig/<group>/ BEFORE
+    # Snapshot factory originals into Custom/orig/<group>/ BEFORE
             # overwriting root files with preset's tweaked images!
             _tw.ensure_group_orig(root, group)
             for fn in os.listdir(gdir):
@@ -1566,7 +1613,7 @@ def apply_ini_snapshot(root, variant, dry_run=False):
     if dry_run:
         return info
     shutil.copy2(src, dest)
-    # 旧预设的 ini 快照可能仍写着 Custom/notes/...；迁到 Assets/Custom/notes/...
+    # 旧预设的 ini 快照可能仍写着 Assets/Custom/notes/...；迁到 Custom/notes/...
     try:
         _tw.migrate_legacy_custom(root)
     except Exception:
@@ -2001,16 +2048,17 @@ def _make_layout_apply_fn(method, col, score, combo, hit, variant=None, forced_1
 
 
 def save_preset(presets_dir, name, notes, columnwidth_ini_src,
-                score_percent, selection_mod, cover_src, desc=""):
+                score_percent, selection_mod, cover_src, desc="", judgment_line=None):
     """Create a new preset subfolder and return its metadata dict.
 
     * name                 — display name (may repeat; the folder id is unique).
     * notes                — {"palette","tap","ln"} (tap/ln each may be None) or None.
     * columnwidth_ini_src  — path to the root skin.ini to snapshot, or None to skip.
     * score_percent        — variant name str or None.
-    * selection_mod        — variant name str or None.
-    * cover_src            — path to a cover image to copy in, or None.
-    * desc                 — free-text description / note (optional).
+     * selection_mod        — variant name str or None.
+     * cover_src            — path to a cover image to copy in, or None.
+     * desc                 — free-text description / note (optional).
+     * judgment_line        — "ring" / "line" / None (None = skip this category).
     """
     os.makedirs(presets_dir, exist_ok=True)
     preset_id = "p_" + uuid.uuid4().hex[:12]
@@ -2044,6 +2092,7 @@ def save_preset(presets_dir, name, notes, columnwidth_ini_src,
         "columnwidth": cw_ref,
         "score_percent": score_percent,
         "selection_mod": selection_mod,
+        "judgment_line": judgment_line if judgment_line in ("ring", "line") else None,
     }
     with open(os.path.join(pdir, PRESET_META), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
@@ -2052,7 +2101,7 @@ def save_preset(presets_dir, name, notes, columnwidth_ini_src,
 
 
 def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
-                score_percent, selection_mod, cover_src):
+                score_percent, selection_mod, cover_src, judgment_line=None):
     """Update an EXISTING preset in place, keeping its id and created date.
 
     * cw_mode        — "remove" (drop Column Width) | "keep" (leave stored
@@ -2064,6 +2113,7 @@ def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
     * notes / score_percent / selection_mod — final values to store (already
                        resolved by the caller: keep stored, None to drop, or the
                        current tab snapshot for a newly-enabled category).
+    * judgment_line  — "ring" / "line" / None (None = drop this category).
     """
     pdir = os.path.join(presets_dir, preset_id)
     mpath = os.path.join(pdir, PRESET_META)
@@ -2124,6 +2174,7 @@ def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
     meta["columnwidth"] = cw_ref
     meta["score_percent"] = score_percent
     meta["selection_mod"] = selection_mod
+    meta["judgment_line"] = judgment_line if judgment_line in ("ring", "line") else None
     with open(mpath, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
     meta["dir"] = pdir
@@ -2186,6 +2237,8 @@ def preset_summary(meta):
                  if meta.get("score_percent") else "Score Percent: — (skip)")
     lines.append(f"Selection Mod: {meta['selection_mod']}"
                  if meta.get("selection_mod") else "Selection Mod: — (skip)")
+    jl = meta.get("judgment_line")
+    lines.append(f"Judgment line: {jl} mode" if jl else "Judgment line: — (skip)")
     return "\n".join(lines)
 
 
@@ -3017,7 +3070,7 @@ class App(tk.Tk):
         self.status.set(msg)
 
     def snapshot_selection(self):
-        """Read what is currently selected in the four other tabs. Used when
+        """Read what is currently selected in the other tabs (+ Notes' judgement-line mode). Used when
         creating a new preset. Returns a dict; each category may be None/empty
         so the New-preset dialog can offer to skip it."""
         # Notes: capture BOTH the tap style and the long-note style so Apply
@@ -3042,7 +3095,8 @@ class App(tk.Tk):
         sp = self.tab_sp.var.get() or None
         sm = self.tab_sm.var.get() or None
         return {"notes": notes, "columnwidth_ini": cw_ini,
-                "score_percent": sp, "selection_mod": sm}
+                "score_percent": sp, "selection_mod": sm,
+                "judgment_line": current_judge_style(self.output_root)}
 
     def run_apply(self, func, *args, tag="apply", label=None, inside=None, **kwargs):
         """所有单步 Apply 的统一入口：整状态快照 → func(root, …, dry_run=False) → 提交快照。
@@ -3176,6 +3230,17 @@ class App(tk.Tk):
             else:
                 skipped.append(f"selection-mod {smn} (not found in source)")
 
+        # -- Judgment line（圆环 / 横线）--
+        jln = meta.get("judgment_line")
+        if jln in ("ring", "line"):
+            ops.append((apply_preset_judge_line, (self.output_root, jln)))
+        elif jln:
+            skipped.append(f"judgment-line {jln} (unknown)")
+        # 最后按最终 ini/圆球轮廓再对齐一次环生成物：覆盖
+        #   - 旧预设（无 judgment_line 字段）的 ini 快照里自带的 ring block；
+        #   - 预设 notes 把圆球贴图换成了不同透明边距的圆球。
+        ops.append((refresh_ring_after_change, (self.output_root,)))
+
         if not ops:
             messagebox.showinfo(t("Apply preset"),
                                 "Nothing to apply — this preset has no stored "
@@ -3189,13 +3254,22 @@ class App(tk.Tk):
                     self.state.set_tap(f"{notes.get('palette')}/{notes['tap']}")
                 if notes.get("ln"):
                     self.state.set_ln(f"{notes.get('palette')}/{notes['ln']}")
-                self.state.save()
+            self.state.data["judge_style"] = current_judge_style(self.output_root)
+            self.state.save()
 
         infos = self.run_apply_batch(ops, tag="preset.apply",
                                      label=t_pair("Apply preset: %s", meta.get("name", "")),
                                      inside=_save_preset_state)
         if infos is None:
             return
+        for inf in infos:
+            if not isinstance(inf, dict):
+                continue
+            if inf.get("skipped"):
+                skipped.append(inf["skipped"])
+            if inf.get("auto_line"):
+                skipped.append("judgment line: ring textures could not be regenerated — switched to line mode (%s)"
+                               % (inf.get("auto_line_error") or ""))
         self.sync_all_tabs()
         # 状态栏只报“应用了哪个预设 + 跳过了什么”；文件/state 明细看「操作日志」页
         msg = t("Preset applied: %s") % meta.get("name", "")
@@ -3221,12 +3295,12 @@ class PresetTab(ttk.Frame):
         tk.Label(self, text=t("Preset"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(10, 2))
         tk.Label(self,
-                 text=t("A preset bundles your current choices from the other four "
-                        "tabs into one fixed combo.\n"
-                        "Set up Notes / skin.ini / Score Percent / Selection Mod the "
-                        "way you like, then click \"New preset\" to snapshot them. "
-                        "Applying a preset re-applies every category it stored; skipped "
-                        "categories are left untouched."),
+                 text=t("A preset bundles your current choices from the other tabs "
+                        "into one fixed combo.\n"
+                        "Set up Notes / skin.ini / Score Percent / Selection Mod / "
+                        "Judgment line the way you like, then click \"New preset\" to "
+                        "snapshot them. Applying a preset re-applies every category it "
+                        "stored; skipped categories are left untouched."),
                  justify="left", wraplength=760, padx=12).pack(anchor="w")
 
         toolbar = tk.Frame(self)
@@ -3327,11 +3401,11 @@ class PresetTab(ttk.Frame):
         not stored) grabs the current tab selection."""
         editing = meta is not None
         snap = self.app.snapshot_selection()
-        CATS = ["notes", "columnwidth", "score_percent", "selection_mod"]
+        CATS = ["notes", "columnwidth", "score_percent", "selection_mod", "judgment_line"]
 
         dlg = tk.Toplevel(self)
         dlg.title(t("Edit preset") if editing else t("New preset"))
-        dlg.geometry("520x540")
+        dlg.geometry("520x590")
         dlg.transient(self)
         dlg.grab_set()
 
@@ -3365,6 +3439,9 @@ class PresetTab(ttk.Frame):
             if key == "selection_mod":
                 return (bool(meta.get("selection_mod")) if editing
                         else bool(snap["selection_mod"]))
+            if key == "judgment_line":
+                return (bool(meta.get("judgment_line")) if editing
+                        else bool(snap.get("judgment_line")))
             return False
 
         pre_enabled = {k: stored_cat(k) for k in CATS}
@@ -3392,6 +3469,9 @@ class PresetTab(ttk.Frame):
                 return s["score_percent"] or "— none"
             elif key == "selection_mod":
                 return s["selection_mod"] or "— none"
+            elif key == "judgment_line":
+                v = s.get("judgment_line")
+                return (t("Ring mode") if v == "ring" else t("Line mode") if v == "line" else "—")
             return "—"
 
         def add_check(key, title, value_text, initial_checked, disabled):
@@ -3434,6 +3514,9 @@ class PresetTab(ttk.Frame):
                       else "— none stored")
             sp_txt = meta.get("score_percent") or "— none stored"
             sm_txt = meta.get("selection_mod") or "— none stored"
+            jl = meta.get("judgment_line")
+            jl_txt = (t("Ring mode") if jl == "ring" else t("Line mode")
+                      if jl == "line" else "— none stored")
         else:
             n = snap["notes"]
             notes_txt = "— nothing selected"
@@ -3448,6 +3531,8 @@ class PresetTab(ttk.Frame):
                       else "— no root skin.ini")
             sp_txt = snap["score_percent"] or "— none"
             sm_txt = snap["selection_mod"] or "— none"
+            jl = snap.get("judgment_line")
+            jl_txt = t("Ring mode") if jl == "ring" else t("Line mode")
 
         # new mode disables a category with nothing to store; edit mode keeps
         # every category enabled so a previously-skipped one can be ticked on.
@@ -3459,6 +3544,8 @@ class PresetTab(ttk.Frame):
                   (not editing) and not pre_enabled["score_percent"])
         add_check("selection_mod", "Selection Mod", sm_txt, pre_enabled["selection_mod"],
                   (not editing) and not pre_enabled["selection_mod"])
+        add_check("judgment_line", "Judgment line", jl_txt, pre_enabled["judgment_line"],
+                  (not editing) and not pre_enabled["judgment_line"])
 
         # cover chooser.
         # NB: when EDITING, we do NOT pre-load the existing cover path into
@@ -3517,6 +3604,9 @@ class PresetTab(ttk.Frame):
             r_sm = resolve("selection_mod", snap["selection_mod"],
                            (meta.get("selection_mod") if editing else None))
             sm = None if r_sm == "EXCLUDE" else r_sm
+            r_jl = resolve("judgment_line", snap.get("judgment_line"),
+                           (meta.get("judgment_line") if editing else None))
+            jl = None if r_jl == "EXCLUDE" else r_jl
             # Column width: handle separately because the stored value is a
             # *dict* {"skin_ini": ...} — NOT a file path.  Passing it to
             # edit_preset's cw_ini_src would crash on os.path.isfile(dict).
@@ -3547,19 +3637,20 @@ class PresetTab(ttk.Frame):
                     return
                 try:
                     saved = edit_preset(self.app.presets_dir, meta["id"], name, desc,
-                                        notes, cw_mode, cw_ini, sp, sm, cover_state["path"])
+                                        notes, cw_mode, cw_ini, sp, sm, cover_state["path"],
+                                        judgment_line=jl)
                 except Exception as e:
                     messagebox.showerror(title, f"Could not save preset:\n{e}")
                     return
                 self.app.set_status(f"Preset '{name}' updated.")
             else:
-                if not (notes or cw_ini or sp or sm):
+                if not (notes or cw_ini or sp or sm or jl):
                     messagebox.showwarning(title,
                                            t("Select at least one category to store."))
                     return
                 try:
                     saved = save_preset(self.app.presets_dir, name, notes, cw_ini, sp, sm,
-                                        cover_state["path"], desc=desc)
+                                        cover_state["path"], desc=desc, judgment_line=jl)
                 except Exception as e:
                     messagebox.showerror(title, f"Could not save preset:\n{e}")
                     return
@@ -4155,27 +4246,51 @@ class NotesTab(ttk.Frame):
         row = tk.Frame(lf)
         row.pack(fill="x", padx=6, pady=(2, 4))
         self.judge_var = tk.StringVar(value=current_judge_style(self.app.output_root))
-        # 与“百分比 / 选择模组”页一致的 Radiobutton（勾选式单选）
+        # 单选只表达“想用哪种模式”；真正生效要按「应用该模式」：
+        # 圆环模式每次都要按当前 ini 生成一圈贴图，不能像以前静态切换那样随点随切。
         tk.Radiobutton(row, text=t("Line mode"), variable=self.judge_var, value="line",
-                       font=("Segoe UI", 11), command=self._on_judge_mode_pick).pack(side="left")
+                       font=("Segoe UI", 11)).pack(side="left")
         tk.Radiobutton(row, text=t("Ring mode"), variable=self.judge_var, value="ring",
-                       font=("Segoe UI", 11), command=self._on_judge_mode_pick).pack(side="left", padx=(14, 0))
-        self.judge_note_lb = tk.Label(row, text=t("In ring mode, adjusting ini column widths yourself is not recommended."),
-                                      fg="#b26a00", anchor="w")
-        self.judge_note_lb.pack(side="left", padx=(10, 0))
+                       font=("Segoe UI", 11)).pack(side="left", padx=(14, 0))
+        self.judge_apply_btn = tk.Button(row, text=t("Apply mode"), command=self._apply_judge_mode,
+                                         bg="#2e7d32", fg="white")
+        self.judge_apply_btn.pack(side="left", padx=(14, 0))
+        self.judge_state_lb = tk.Label(row, text="", fg="#666", anchor="w")
+        self.judge_state_lb.pack(side="left", padx=(10, 0))
+        self.judge_var.trace_add("write", lambda *a: self._update_judge_hint())
         self._refresh_judge_style_ui()
+
+    def _judge_mode_label(self, mode):
+        return t("Ring mode") if mode == "ring" else t("Line mode")
+
+    def _update_judge_hint(self):
+        if not hasattr(self, "judge_state_lb"):
+            return
+        target = self.judge_var.get()
+        current = current_judge_style(self.app.output_root)
+        if target == current:
+            self.judge_state_lb.configure(text=t("Current: %s") % self._judge_mode_label(current),
+                                          fg="#666")
+        else:
+            self.judge_state_lb.configure(text=t("Pending: %s (click Apply mode)") % self._judge_mode_label(target),
+                                          fg="#b26a00")
 
     def _refresh_judge_style_ui(self):
         if not hasattr(self, "judge_var"):
             return
         self.judge_var.set(current_judge_style(self.app.output_root))
+        self._update_judge_hint()
 
-    def _on_judge_mode_pick(self):
-        """复选框选择“横线模式 / 圆环模式”后立即应用（失败则把勾选拨回当前实际模式）。"""
+    def _apply_judge_mode(self):
+        """按「应用该模式」：确认后再生效；圆环模式在这里按当前 ini 动态生成贴图。"""
         root = self.app.output_root
         target = self.judge_var.get()
         current = current_judge_style(root)
-        if target not in ("line", "ring") or target == current:
+        if target not in ("line", "ring"):
+            return
+        if target == current:
+            self._refresh_judge_style_ui()
+            self.app.set_status(t("Already in %s.") % self._judge_mode_label(target))
             return
         if target == "ring":
             cur = current_notes_selection(root)
@@ -4186,14 +4301,6 @@ class NotesTab(ttk.Frame):
                     t("Judgement line style"),
                     t("The ring judgement line currently only supports the circle note style.\n"
                       "Apply LN&Tap- circle first (or switch to a Circle preset)."))
-                return
-            missing = missing_ring_assets(root)
-            if missing:
-                self._refresh_judge_style_ui()
-                messagebox.showerror(
-                    t("Judgement line style"),
-                    t("Missing ring textures: %s\nPlease make sure the skin contains the pre-baked Assets/JudgementLine folder.")
-                    % ", ".join(missing[:4]))
                 return
         ring_en, ring_zh = t_pair("Ring mode")
         line_en, line_zh = t_pair("Line mode")
@@ -4214,8 +4321,12 @@ class NotesTab(ttk.Frame):
         if tab is not None:
             tab.reload_ini()
         self._refresh_judge_style_ui()
-        self.app.set_status(t("Judgement line switched to ring mode.") if target == "ring"
-                            else t("Judgement line switched to line mode."))
+        if target == "ring" and info.get("ring_source") == "static_fallback":
+            self.app.set_status(t("Judgement line switched to ring mode (static fallback)."))
+        elif target == "ring":
+            self.app.set_status(t("Judgement line switched to ring mode."))
+        else:
+            self.app.set_status(t("Judgement line switched to line mode."))
 
     def _apply_notes(self, palette, tap, ln, exclude_heads=False, head_mode="preserve",
                      set_tap_label=None, set_ln_label=None):
@@ -4232,6 +4343,7 @@ class NotesTab(ttk.Frame):
         else:
             tag, label = "notes.apply", t_pair("Apply notes: %s / %s / %s", palette, tap, ln)
         auto_line = False
+        auto_line_error = None
         try:
             with self.app.change(tag, label):
                 info = rewrite_notes(root, palette, tap, ln,
@@ -4251,12 +4363,19 @@ class NotesTab(ttk.Frame):
                     self.app.state.set_ln(set_ln_label)
                 if set_tap_label or set_ln_label:
                     self.app.state.save()
-                # 圆环判定线只烘焙了圆球的；换成其它 note 样式 → 同一操作里自动切回横线
+                # 圆环判定线只支持圆球 note：换成其它样式 → 同一操作里自动切回横线；
+                # 仍是圆球 → 按新的圆球 alpha 轮廓自动重生成环图并重写 KeyImage 引用。
                 if current_judge_style(root) == "ring":
                     cur = current_notes_selection(root)
                     if not (cur and is_circle_ring_style(cur[1])):
                         apply_judge_style(root, "line")
                         auto_line = True
+                    else:
+                        rinfo = refresh_ring_after_change(root)
+                        if isinstance(rinfo, dict) and rinfo.get("auto_line"):
+                            auto_line = True
+                            auto_line_error = rinfo.get("error") or ""
+                    if auto_line:
                         self.app.state.data["judge_style"] = "line"
                         self.app.state.save()
         except Exception as e:
@@ -4265,7 +4384,10 @@ class NotesTab(ttk.Frame):
         tab = getattr(self.app, "tab_skin", None)
         if tab is not None:
             tab.reload_ini()
-        if auto_line:
+        if auto_line and auto_line_error:
+            self._refresh_judge_style_ui()
+            self.app.set_status(t("Ring textures could not be regenerated — judgement line switched back to line mode: %s") % auto_line_error)
+        elif auto_line:
             self._refresh_judge_style_ui()
             self.app.set_status(t("Note style is not the circle one — judgement line switched back to line mode."))
         else:
@@ -4668,7 +4790,7 @@ class TweaksTab(ttk.Frame):
     """Combo 数字（一组）与 mania hit 贴图（逐个）：颜色（乘色）/ 透明度 / 缩放。
 
     Combo 的 @2x 可连锁跟随缩放（默认），取消后可单独调 @2x 缩放。
-    应用会覆盖根目录文件（源 = Assets/Custom/orig 出厂快照，保证幂等）；可还原为默认。
+    应用会覆盖根目录文件（源 = Custom/orig 出厂快照，保证幂等）；可还原为默认。
     """
 
     MODES = (("rgb", "RGB"), ("hsl", "HSL"), ("oklch", "OKLCH"))
@@ -4684,7 +4806,7 @@ class TweaksTab(ttk.Frame):
         tk.Label(self, text=t("Texture tweaks"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(10, 2))
         tk.Label(self, text=t("Combo numbers and mania hit textures: tint, opacity and size. "
-                              "Apply overwrites the skin root files (originals are kept in Assets/Custom/orig)."),
+    "Apply overwrites the skin root files (originals are kept in Custom/orig)."),
                  justify="left", wraplength=900, fg="#555").pack(anchor="w", padx=12)
 
         body = tk.Frame(self)
@@ -5096,7 +5218,7 @@ class TweaksTab(ttk.Frame):
             messagebox.showerror(t("Apply failed"), str(e))
             return
         if not n:
-            self._c_status.configure(text=t("No originals to restore (Assets/Custom/orig missing)."))
+            self._c_status.configure(text=t("No originals to restore (Custom/orig missing)."))
             return
         self._load_controls()
         self._refresh("combo")
@@ -5137,7 +5259,7 @@ class TweaksTab(ttk.Frame):
             messagebox.showerror(t("Apply failed"), str(e))
             return
         if not n:
-            self._h_status.configure(text=t("No originals to restore (Assets/Custom/orig missing)."))
+            self._h_status.configure(text=t("No originals to restore (Custom/orig missing)."))
             return
         self._load_controls()
         self._refresh("hit")
@@ -5334,15 +5456,29 @@ class SkinEditorTab(ttk.Frame):
         suffix = " + 4+6K" if self.four_six_var.get() else ""
         layout_label = t_pair_lang("Apply Layout: %s", (base_layout + suffix,),
                                    (t(base_layout) + suffix,))
+        def _after_layout(info):
+            # 环模式自动跟随失败 → apply_width_rule 已把 ini 切回横线；state 在快照提交前同步
+            if info.get("auto_line"):
+                self.app.state.data["judge_style"] = "line"
+                self.app.state.save()
+
         info = self.app.run_apply(apply_width_rule, self.app.output_root,
                                   mode, self.four_six_var.get(),
                                   tag="ini.layout",
-                                  label=layout_label)
+                                  label=layout_label,
+                                  inside=_after_layout)
         if info:
-            self.app.set_status("Layout applied: %s%s" %
-                                (self.layout_var.get(),
-                                 " + 4+6K" if self.four_six_var.get() else ""))
             self.reload_ini()
+            if info.get("auto_line"):
+                notes_tab = getattr(self.app, "tab_notes", None)
+                if notes_tab is not None:
+                    notes_tab._refresh_judge_style_ui()
+                self.app.set_status(t("Ring textures could not be regenerated — judgement line switched back to line mode: %s")
+                                    % (info.get("auto_line_error") or ""))
+            else:
+                self.app.set_status("Layout applied: %s%s" %
+                                    (self.layout_var.get(),
+                                     " + 4+6K" if self.four_six_var.get() else ""))
 
     # -- 数据 --------------------------------------------------------------
     def ini_path(self):
@@ -5446,7 +5582,7 @@ class SkinEditorTab(ttk.Frame):
             pref["ln"] = m.group(2)
             ln_matched = True
         if not (tap_matched and ln_matched):
-            # Recolored notes live under Assets/Custom/notes/...; tweaks.json still
+        # Recolored notes live under Custom/notes/...; tweaks.json still
             # records which palette/tap/ln they were derived from.
             notes = _tw.load_tweaks(self.app.output_root).get("notes") or {}
             if not tap_matched:
@@ -5733,6 +5869,7 @@ class SkinEditorTab(ttk.Frame):
         value = self.edit_var.get().strip()
         # 空值 = 删除该行，回到 osu 默认
         path = self.ini_path()
+        ring_fallback = None
         try:
             removed_en, removed_zh = t_pair("(removed)")
             with self.app.change("ini.edit", t_pair_lang("Edit skin.ini: %s = %s",
@@ -5743,11 +5880,24 @@ class SkinEditorTab(ttk.Frame):
                 else:
                     sec.set(key, value)
                 self._ini.save(path)
+                # 圆环模式开着时：ColumnWidth/HitPosition 等改了 → 按新 ini 重算环图并重写 KeyImage
+                rinfo = refresh_ring_after_change(self.app.output_root)
+                if isinstance(rinfo, dict) and rinfo.get("auto_line"):
+                    ring_fallback = rinfo.get("error") or ""
+                    self.app.state.data["judge_style"] = "line"
+                    self.app.state.save()
         except Exception as e:
             messagebox.showerror(t("Apply failed"), str(e))
             return
         self.reload_ini()
-        self.app.set_status("Skin Editor: %s = %s (saved)" % (key, value or "removed"))
+        if ring_fallback is not None:
+            notes_tab = getattr(self.app, "tab_notes", None)
+            if notes_tab is not None:
+                notes_tab._refresh_judge_style_ui()
+            self.app.set_status(t("Ring textures could not be regenerated — judgement line switched back to line mode: %s")
+                                % ring_fallback)
+        else:
+            self.app.set_status("Skin Editor: %s = %s (saved)" % (key, value or "removed"))
 
 
 # --------------------------------------------------------------------------- #
@@ -5765,7 +5915,7 @@ def main():
     set_lang(settings.get("language", "en"))
 
     source_root, output_root, relocated = resolve_roots(settings, args.skin_root)
-    # 旧版把派生贴图放在 皮肤根/Custom/；现在统一到 Assets/Custom/（一次性迁移）
+    # 上一个开发版把派生贴图放在 Assets/Custom/；现在统一迁回 皮肤根/Custom/（一次性迁移）
     try:
         _tw.migrate_legacy_custom(output_root)
     except Exception:
