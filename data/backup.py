@@ -296,14 +296,26 @@ class SnapshotStore:
 
     def restore(self, root, state_path=None):
         """按 latest manifest 精确还原到快照状态。返回统计；无快照返回 None。"""
-        m = self.load()
+        return self._restore_from(root, self.latest_dir, self.load(), state_path)
+
+    def restore_pending(self, root, state_path=None):
+        """把未提交的 pending 捕获写回（大应用/预设批次失败时整批回滚用）。
+
+        不碰旧 latest；调用方应在回滚成功后 abort() 丢弃 pending。
+        """
+        m = _read_json(os.path.join(self.pending_dir, MANIFEST))
+        if not isinstance(m, dict) or not isinstance(m.get("files"), dict):
+            return None
+        return self._restore_from(root, self.pending_dir, m, state_path)
+
+    def _restore_from(self, root, src_dir, m, state_path=None):
         if not m:
             return None
         if not same_root(m.get("root", ""), root):
             raise ValueError("backup belongs to another skin root: %s" % m.get("root", ""))
         before = m.get("files", {})
         cur = _scan(root)
-        fdir = self.files_dir
+        fdir = os.path.join(src_dir, FILES_DIR)
         written = 0
         missing = []
         for rel, meta in before.items():
@@ -350,7 +362,7 @@ class SnapshotStore:
         sp = state_path or self.state_path or m.get("state_path")
         meta = m.get("state") or {}
         if sp:
-            scopy = os.path.join(self.latest_dir, STATE_COPY)
+            scopy = os.path.join(src_dir, STATE_COPY)
             if meta.get("exists"):
                 if (os.path.isfile(scopy)
                         and (not os.path.isfile(sp) or _sha256(sp) != meta.get("sha256"))):
@@ -364,9 +376,6 @@ class SnapshotStore:
                 "missing": missing}
 
 
-# --------------------------------------------------------------------------- #
-# 调试日志风格文本（UI 用 Tk Text 上色；测试可直接拼字符串）
-# kinds: title / meta / sep / section / overwrite / delete / create / state / dim / ok / warn
 # --------------------------------------------------------------------------- #
 def format_log(manifest, diff, t, backup_dir="", root_ok=True, current_root="", lang=None, missing=None):
     lines = []

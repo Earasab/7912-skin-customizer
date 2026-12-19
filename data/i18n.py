@@ -304,6 +304,48 @@ _ZH = {
     "Skipped: %s": "跳过：%s",
     "backup root": "备份根目录",
     "current output": "当前输出",
+    "Customized (applied) — this cell overrides the Notes baseline.": "已自定义（已应用）— 该格覆盖 Notes 基准",
+    "Customized; new parameter changes are not applied yet — click Apply all.": "已自定义；新改的参数还没应用 — 点「应用全部」写入",
+    # ---- Tweaks v2: Combo / Hit / Custom Note / Judgement line style ----
+    "Save preset": "保存预设",
+    "Apply all": "应用全部",
+    "Restore defaults": "恢复默认",
+    "Apply texture tweaks": "应用贴图调整",
+    "Restore texture tweaks defaults": "恢复贴图调整默认",
+    "Texture tweaks applied.": "贴图调整已应用。",
+    "Texture tweaks restored to defaults.": "贴图调整已恢复默认。",
+    "Combo": "Combo",
+    "Hit": "Hit",
+    "Custom Note": "自定义 Note",
+    "Four items: Combo, Hit, Custom Note and Judgement line style. The big Apply writes all four in one go; Restore defaults undoes every custom override.":
+        "四项：Combo、Hit、自定义 Note、判定线样式。大「应用全部」一次写入四项；大「恢复默认」撤销全部自定义覆盖。",
+    "Custom Note: nine cells by note type. Tap/H are generated from scratch (color, width, height, corner radius, opacity); LN bodies keep the currently applied style, recolor it cleanly and only scale width (color, width, opacity).":
+        "自定义 Note：按 note 类型分九格。tap/H 从零生成（颜色、宽、高、圆角、透明度）；LN 身体保留当前应用的样式底色，只重新上色并横向缩放（颜色、宽、透明度）。",
+    "Preview (4 lanes, current cell; outline preview follows the selected judgement line style)":
+        "预览（4 轨、当前格；描边预览跟随所选的判定线样式）",
+    "Tap": "单点 tap",
+    "LN head": "长条头 H",
+    "LN body": "长条身体 L",
+    "Width:": "宽：",
+    "Height:": "高：",
+    "Corner radius:": "圆角：",
+    "Opacity:": "透明度：",
+    "Lock aspect (visible W:H)": "锁定宽高比（可见 W:H）",
+    "Hint: cells left at their default values are not customized; they follow the current Notes scheme. Changing a previously customized cell back to its default values and clicking Apply all restores that cell.":
+        "提示：参数保持默认值的格子不算自定义，沿用 Notes 当前方案；已自定义的格子改回默认值再点「应用全部」会撤销该格覆盖、恢复其 Notes 基准。",
+    "Cell: %s — %s": "当前格：%s — %s",
+    "Not customized — follows the current Notes scheme.": "未自定义（沿用 Notes 当前方案）",
+    "Unsaved changes: will be written for this cell on Apply all.": "参数已修改，点「应用全部」后写入该格",
+    "Customized (stored); equals default now — Apply all will drop this cell's override and restore Notes baseline.":
+        "已自定义（已存储）；当前参数已回到默认值 — 点「应用全部」将撤销该格覆盖并恢复 Notes 基准。",
+    "Line judgement line style": "横线判定线样式",
+    "Outline judgement line style": "环形判定线样式",
+    "Line style: the default horizontal mania-stage-hint. Outline style: a ring/frame around each column's current tap silhouette (per column; LN heads are not followed). Press Apply all to commit.":
+        "横线样式：默认的水平 mania-stage-hint 判定线。环形样式：按每列当前生效的 tap 轮廓生成圆环或圆角方框（逐列独立；不跟随长条头 H）。设置后点「应用全部」生效。",
+    "Current: %s": "当前：%s",
+    "Pending: %s (click Apply all)": "待应用：%s（点「应用全部」生效）",
+    "With the ring judgement line style, you should tick the current skin.ini. Are you sure you want to leave it unticked?":
+        "在使用环形判定线方式的情况下，你应该勾选当前 skin.ini，你确定要不勾选吗？",
 }
 
 _ZH_ALIASES = {

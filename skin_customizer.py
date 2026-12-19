@@ -78,6 +78,8 @@ try:
     from data.param_help import WIKI_URL, help_for, client_diff_for
     from data import tweaks as _tw
     from data import judge_rings as _jr
+    from data import judge_outline as _jo
+    from data import note_custom as _nc
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
     from data.catalog import Catalog
     from render.mania_skin_preview import SkinPreview
@@ -866,11 +868,15 @@ def current_notes_selection(root):
         if palette and tap and ln:
             break
     if not (palette and tap and ln):
-# A recolored note set points every NoteImage at Custom/notes/...; the
+        # A recolored note set points every NoteImage at Custom/notes/...; the
         # palette/tap/ln it was derived from is recorded in tweaks.json.
+        # 自定义 Note 覆盖后同理，基准记在 tweaks.json["note_custom"]["baseline"]。
         try:
             with open(os.path.join(root, "tweaks.json"), "r", encoding="utf-8") as f:
-                notes = (json.load(f).get("notes") or {})
+                _td = json.load(f)
+                notes = (_td.get("notes") or {})
+                if not notes:
+                    notes = ((_td.get("note_custom") or {}).get("baseline") or {})
             palette = palette or notes.get("palette") or None
             tap = tap or notes.get("tap") or None
             ln = ln or notes.get("ln") or None
@@ -990,14 +996,16 @@ def _set_section_value(lines, key, value):
     return lines
 
 
-def _judge_ring_block(k, widths, hit, base_map):
-    """KeyImage block for one [Mania] section (one ring per column; white)."""
+def _judge_ring_block(k, widths, hit, base_list):
+    """KeyImage block for one [Mania] section (per-column ring/frame base list)."""
     lines = [JUDGE_RING_START,
              "=======================",
-             "// Key Images (hollow ring judge) //",
+             "// Key Images (outline judge) //",
              "======================="]
     for i, w in enumerate(widths):
-        base = base_map[(round(float(w), 3), round(float(hit), 3))]
+        base = base_list[i] if i < len(base_list) else None
+        if not base:
+            continue
         lines.append("   KeyImage%d: %s" % (i, base))
         lines.append("   KeyImage%dD: %s-glow" % (i, base))
     lines.append(JUDGE_RING_END)
@@ -1025,30 +1033,23 @@ def apply_judge_style(root, mode, dry_run=False):
         raise ValueError("unknown judge style: %r" % (mode,))
     if dry_run:
         return info
-    base_map = None
+    base_by_sec = None
     if mode == "ring":
         try:
-            res = _jr.ensure_ring_assets(root)
-            base_map = res["bases"]
+            res = _jo.ensure_outline_assets(root)
+            base_by_sec = res["columns"]
             info.update(generated=res["generated"], reused=res["reused"],
-                        ball=res["ball"], ring_source="generated")
+                        ball=res.get("circle_ball"), ring_source="generated")
         except Exception as e:
-            # 中间版本兜底：只有球仍是默认轮廓、且静态库覆盖全部组合时才用只读烘焙图。
+            # 中间版本兜底：只有所有列仍是默认圆球、且静态库覆盖全部组合时才用只读烘焙图。
             fb = None
             try:
-                pairs = _jr.collect_pairs(root)
-                ball = None
-                try:
-                    ball = _jr.detect_ball(root)
-                except Exception:
-                    pass
-                if _jr.is_default_ball(ball):
-                    fb = _jr.static_fallback(root, pairs)
+                fb = _jo.static_columns(root)
             except Exception:
                 fb = None
             if not fb:
                 raise ValueError(t("Could not generate ring textures: %s") % e)
-            base_map = fb
+            base_by_sec = fb
             info.update(ring_source="static_fallback", fallback_reason=str(e),
                         generated=[], reused=[])
     text, bom, crlf = _read_ini(ini)
@@ -1056,7 +1057,7 @@ def apply_judge_style(root, mode, dry_run=False):
     head, sections = parts[0], parts[1:]
     out = []
     changed = 0
-    for b in sections:
+    for sec_i, b in enumerate(sections):
         k = _section_key(b)
         if k is None:
             out.append(b.strip("\n"))
@@ -1072,7 +1073,7 @@ def apply_judge_style(root, mode, dry_run=False):
             hit = round(_jr.section_hit(b), 3)
             lines = _set_section_value(lines, "KeysUnderNotes", "0")
             lines = _set_section_value(lines, "StageHint", JUDGE_EMPTY_HINT)
-            block = _judge_ring_block(k, widths, hit, base_map)
+            block = _judge_ring_block(k, widths, hit, (base_by_sec or {}).get(sec_i) or [])
             idx = next((i for i, l in enumerate(lines) if l.strip() == "// Notes //"), None)
             if idx is None:
                 idx = next((i for i, l in enumerate(lines) if re.match(r"(?i)^\s*NoteImage\d+", l)), None)
@@ -1100,13 +1101,6 @@ def refresh_ring_after_change(root, dry_run=False):
     """
     if dry_run or current_judge_style(root) != "ring":
         return None
-    cur = current_notes_selection(root)
-    if not (cur and is_circle_ring_style(cur[1])):
-        try:
-            apply_judge_style(root, "line")
-        except Exception:
-            pass
-        return {"ok": True, "auto_line": True, "error": "note style is not the circle one"}
     try:
         return apply_judge_style(root, "ring")
     except Exception as e:
@@ -1455,7 +1449,9 @@ def _snapshot_preset_tweaks(root, preset_dir):
     if os.path.isdir(dst):
         shutil.rmtree(dst)
     tdata = _tw.load_tweaks(root)
-    if not (tdata.get("notes") or tdata.get("combo") or tdata.get("hit")):
+    ncd = tdata.get("note_custom") or {}
+    if not (tdata.get("notes") or tdata.get("combo") or tdata.get("hit")
+            or ncd.get("applied")):
         return 0
     os.makedirs(dst, exist_ok=True)
     n = 0
@@ -1482,6 +1478,18 @@ def _snapshot_preset_tweaks(root, preset_dir):
                 if os.path.isfile(sf):
                     shutil.copy2(sf, os.path.join(gdir, fn))
                     n += 1
+    # 自定义 Note：打包被覆盖格子的生成图（tap/H 与 LN 身体）
+    for rel in _nc.custom_files(root):
+        src_f = os.path.join(root, *rel.split("/"))
+        if not os.path.isfile(src_f):
+            continue
+        sub = rel
+        if sub.startswith(_nc.CUSTOM_DIR + "/"):
+            sub = sub[len(_nc.CUSTOM_DIR) + 1:]
+        tf = os.path.join(dst, "note_custom", *sub.split("/"))
+        os.makedirs(os.path.dirname(tf), exist_ok=True)
+        shutil.copy2(src_f, tf)
+        n += 1
     return n
 
 
@@ -1497,7 +1505,8 @@ def _sync_preset_tweaks(root, preset_dir, editing, refresh_tweaks=False):
     if editing and not refresh_tweaks:
         return 0
     tdata = _tw.load_tweaks(root)
-    has = bool(tdata.get("notes") or tdata.get("combo") or tdata.get("hit"))
+    has = bool(tdata.get("notes") or tdata.get("combo") or tdata.get("hit")
+               or (tdata.get("note_custom") or {}).get("applied"))
     tw_dir = os.path.join(preset_dir, "tweaks")
     if editing and not has and os.path.isdir(tw_dir):
         return 0
@@ -1520,6 +1529,16 @@ def _apply_preset_tweaks(root, preset_dir):
                 os.makedirs(os.path.dirname(tf), exist_ok=True)
                 shutil.copy2(sf, tf)
                 n += 1
+    ncdir = os.path.join(src, "note_custom")
+    if os.path.isdir(ncdir):
+        for dp, _dn, fns in os.walk(ncdir):
+            for fn in fns:
+                sf = os.path.join(dp, fn)
+                tf = os.path.join(root, *_nc.CUSTOM_DIR.split("/"),
+                                  os.path.relpath(sf, ncdir))
+                os.makedirs(os.path.dirname(tf), exist_ok=True)
+                shutil.copy2(sf, tf)
+                n += 1
     for group in ("combo", "hit"):
         gdir = os.path.join(src, group)
         if os.path.isdir(gdir):
@@ -1538,6 +1557,8 @@ def _apply_preset_tweaks(root, preset_dir):
                 tdata = json.load(f)
             cur = _tw.load_tweaks(root)
             cur.update(tdata)
+            if "note_custom" not in tdata:
+                cur.pop("note_custom", None)
             _tw.save_tweaks(root, cur)
         except Exception:
             pass
@@ -1570,6 +1591,60 @@ def apply_preset_tweaks(root, preset_dir, dry_run=False):
         return info
     _apply_preset_tweaks(root, preset_dir)
     return info
+
+
+def apply_preset_note_custom(root, preset_dir, baseline_restored=False, dry_run=False):
+    """预设应用的最后一步：对齐自定义 Note。
+
+    - 预设保存时带自定义覆盖 → 把状态/生成图重新应用到根 ini（Notes 重写/快照之后可覆盖回自定义）；
+    - 预设保存时是 Notes 基准 → 清掉当前自定义覆盖（ini 快照/Notes 重写已经给了基线；
+      如果预设既没带 ini 也没带 Notes，则按当前自定义记录还原基线字段）。
+    """
+    if dry_run:
+        return {"scheme": "note_custom/preset", "deleted": [], "written": [],
+                "dry_run": True}
+    want = None
+    tp = os.path.join(preset_dir, "tweaks", "tweaks.json")
+    if os.path.isfile(tp):
+        try:
+            with open(tp, "r", encoding="utf-8") as f:
+                want = ((json.load(f).get("note_custom") or {}).get("applied") or None)
+        except Exception:
+            want = None
+    st = _nc.load_state(root)
+    if want:
+        inf = _nc.reapply_state(root)
+        inf["ok"] = True
+        return inf
+    if st.get("applied"):
+        if baseline_restored:
+            return _nc.drop_state_only(root)
+        return _nc.revert_all(root)
+    return {"ok": True, "changed": [], "reverted": [], "skipped": [], "ini_written": False}
+
+
+def preset_ring_without_ini(root, presets_dir, editing, meta, skin_ticked):
+    """预设保存确认：将保存环形样式但未勾 skin.ini 时返回 True。"""
+    if skin_ticked:
+        return False
+    try:
+        if editing:
+            pdir = (meta or {}).get("dir") or os.path.join(presets_dir, (meta or {}).get("id", ""))
+            return (os.path.isfile(os.path.join(pdir, PRESET_INI))
+                    and current_judge_style(pdir) == "ring")
+        return current_judge_style(root) == "ring"
+    except Exception:
+        return False
+
+
+def confirm_preset_ring_without_ini(root, presets_dir, editing, meta, skin_ticked, title=""):
+    """点保存前的确认：环形样式 + 未勾 skin.ini → askokcancel；取消返回 False。"""
+    if not preset_ring_without_ini(root, presets_dir, editing, meta, skin_ticked):
+        return True
+    return bool(messagebox.askokcancel(
+        title or t("Save preset"),
+        t("With the ring judgement line style, you should tick the current skin.ini. "
+          "Are you sure you want to leave it unticked?")))
 
 
 def apply_ini_snapshot(root, variant, dry_run=False):
@@ -2947,21 +3022,36 @@ class App(tk.Tk):
                                       extra=ext)
 
     @contextlib.contextmanager
-    def change(self, tag, label):
+    def change(self, tag, label, rollback_on_error=False):
         """统一修改入口：先整状态快照到 backup/.pending，操作结束提交。
 
         没有改动（作用域文件与 state.json 都没变）→ 丢弃 pending，旧 latest 保留；
         有改动 → pending 成为新的 backup/latest（“上一次操作” = 本次，备份 = 操作前状态）。
-        异常退出时若已产生改动也会提交，保证仍可恢复。
+        rollback_on_error=False：异常退出时若已产生改动也会提交，保证仍可恢复（单步操作）。
+        rollback_on_error=True：异常退出时把 pending 捕获整批写回并丢弃 pending，
+        不产生任何改动、不覆盖旧 latest（大「应用全部」/「恢复默认」/预设批次）。
         """
         self._capture_snapshot(tag, label)
         try:
             yield
         except Exception:
-            try:
-                self.snapshots.commit(self.output_root)
-            except Exception:
-                self.snapshots.abort()
+            if rollback_on_error:
+                try:
+                    res = self.snapshots.restore_pending(self.output_root)
+                    if res and res.get("state_restored"):
+                        self.state.reload()
+                    self.snapshots.abort()
+                except Exception:
+                    # 回滚本身失败（磁盘异常）：保守地提交 pending，至少仍能用恢复备份手工还原。
+                    try:
+                        self.snapshots.commit(self.output_root)
+                    except Exception:
+                        self.snapshots.abort()
+            else:
+                try:
+                    self.snapshots.commit(self.output_root)
+                except Exception:
+                    self.snapshots.abort()
             self._refresh_log_tab()
             raise
         else:
@@ -3087,11 +3177,15 @@ class App(tk.Tk):
         return info
 
     def run_apply_batch(self, ops, tag="apply_batch", label=None, inside=None):
-        """多步操作（如应用预设）共用同一个快照：所有 ops 都在同一个 change() 里执行。"""
+        """多步操作（大应用/恢复默认/应用预设）共用同一个快照：所有 ops 在同一个 change() 里执行。
+
+        任一步抛错或返回 ok=False → 整批回滚到 pending 捕获（文件、tweaks、state 全回退），
+        旧 latest 不被污染；失败弹窗后在界面同步回滚后的磁盘状态。
+        """
         label = label or tag
         infos = []
         try:
-            with self.change(tag, label):
+            with self.change(tag, label, rollback_on_error=True):
                 for func, args in ops:
                     inf = func(*args, dry_run=False)
                     if isinstance(inf, dict) and inf.get("ok") is False:
@@ -3101,6 +3195,10 @@ class App(tk.Tk):
                     inside(infos)
         except Exception as e:
             messagebox.showerror(t("Apply failed"), str(e))
+            try:
+                self.sync_all_tabs()
+            except Exception:
+                pass
             return None
         return infos
 
@@ -3180,6 +3278,9 @@ class App(tk.Tk):
             skipped += n_skipped
         elif cw:
             skipped.append("column width (snapshot missing)")
+
+        baseline_restored = bool(notes or (cw and os.path.isfile(preset_ini_paths)))
+        ops.append((apply_preset_note_custom, (self.output_root, preset_dir, baseline_restored)))
 
         # -- Score Percent --
         spn = meta.get("score_percent")
@@ -3581,6 +3682,12 @@ class PresetTab(ttk.Frame):
                 cw_mode, cw_ini = "keep", None
 
             title = "Edit preset" if editing else "New preset"
+            # 环形判定线依赖 skin.ini（KeyImage/StageHint 块）。保存环形样式却不带
+            # skin.ini 快照时确认：确认后仍保存，但预设不含判定线样式/环框图。
+            if not confirm_preset_ring_without_ini(
+                    self.app.output_root, self.app.presets_dir, editing, meta,
+                    bool(inc["columnwidth"].get()), title):
+                return
             saved = None
             if editing:
                 if not any(inc[k].get() for k in CATS):
@@ -3673,9 +3780,6 @@ class NotesTab(ttk.Frame):
             self.pal_var.set(model.palettes[0])
         self.pal_cb.bind("<<ComboboxSelected>>", lambda e: self.refresh_lists())
 
-        # 判定线样式：pack 在底部并优先占位，窗口较矮时也不会被预览区挤掉
-        self._build_judge_style_area()
-
         body = tk.Frame(self)
         body.pack(fill="both", expand=True, padx=12, pady=4)
 
@@ -3727,7 +3831,6 @@ class NotesTab(ttk.Frame):
         self.sel_ln = None       # remembered long-note Scheme (persists across clicks)
         self.active_list = "tap"
         self.refresh_lists(restore_palette=True)
-        self._build_tw_area()
 
     def _fill(self, lb, schemes):
         lb.delete(0, tk.END)
@@ -3764,7 +3867,6 @@ class NotesTab(ttk.Frame):
         elif self.sel_ln is not None:
             self.active_list = "ln"
         self.refresh_preview()
-        self._refresh_judge_style_ui()
 
     def _applied_palette(self):
         """Return the palette of the currently-applied note scheme (tap
@@ -3823,327 +3925,6 @@ class NotesTab(ttk.Frame):
         self.refresh_preview()
 
     # -- 自定义颜色（note 染色 + 透明度） ---------------------------------- #
-    def _build_tw_area(self):
-        lf = tk.LabelFrame(self, text=t("Custom color (tint)"))
-        lf.pack(fill="x", padx=12, pady=(0, 2))
-        self._tw_mode = tk.StringVar(value="rgb")
-        self._tw_rgb = [255, 255, 255]
-        self._tw_alpha = tk.DoubleVar(value=100.0)
-        self._tw_busy = True
-        self._tw_img = None
-
-        top = tk.Frame(lf)
-        top.pack(fill="x", padx=6, pady=(2, 0))
-        tk.Label(top, text=t("Color mode:")).pack(side="left")
-        for m, label in (("rgb", "RGB"), ("hsl", "HSL"), ("oklch", "OKLCH")):
-            tk.Radiobutton(top, text=label, value=m, variable=self._tw_mode,
-                           command=self._on_tw_mode).pack(side="left", padx=(6, 0))
-
-        trow = tk.Frame(lf)
-        trow.pack(fill="x", padx=6, pady=(2, 0))
-        tk.Label(trow, text=t("Target:")).pack(side="left")
-        self._tw_target = tk.StringVar(value="1")
-        ttk.Combobox(trow, textvariable=self._tw_target, state="readonly", width=10,
-                     values=[v for v, _lab in _tw.NOTE_TARGETS]).pack(side="left", padx=(4, 0))
-        tk.Label(trow, text=t("(only the selected note/LN part is tinted)"),
-                 fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(8, 0))
-        self._tw_target.trace_add("write", lambda *a: self._tw_refresh())
-
-        self._tw_rgb_frame = tk.Frame(lf)
-        self._tw_hsl_frame = tk.Frame(lf)
-        self._tw_oklch_frame = tk.Frame(lf)
-        self._tw_hex = tk.StringVar(value="#ffffff")
-        self._tw_r = tk.StringVar(value="255")
-        self._tw_g = tk.StringVar(value="255")
-        self._tw_b = tk.StringVar(value="255")
-        tk.Label(self._tw_rgb_frame, text="Hex:").pack(side="left")
-        tk.Entry(self._tw_rgb_frame, textvariable=self._tw_hex, width=9).pack(side="left", padx=(2, 6))
-        for lab, var in (("R", self._tw_r), ("G", self._tw_g), ("B", self._tw_b)):
-            tk.Label(self._tw_rgb_frame, text=lab).pack(side="left")
-            tk.Entry(self._tw_rgb_frame, textvariable=var, width=4).pack(side="left", padx=(2, 4))
-        tk.Button(self._tw_rgb_frame, text=t("Pick…"), command=self._tw_pick).pack(side="left", padx=(4, 0))
-        for key, var in (("hex", self._tw_hex), ("r", self._tw_r),
-                         ("g", self._tw_g), ("b", self._tw_b)):
-            var.trace_add("write", lambda *a, k=key: self._on_tw_input("rgb", k))
-
-        self._tw_h = tk.StringVar(value="0")
-        self._tw_s = tk.StringVar(value="0")
-        self._tw_l = tk.StringVar(value="100")
-        for lab, var in (("H°", self._tw_h), ("S%", self._tw_s), ("L%", self._tw_l)):
-            tk.Label(self._tw_hsl_frame, text=lab).pack(side="left")
-            tk.Entry(self._tw_hsl_frame, textvariable=var, width=5).pack(side="left", padx=(2, 6))
-        for var in (self._tw_h, self._tw_s, self._tw_l):
-            var.trace_add("write", lambda *a: self._on_tw_input("hsl"))
-
-        self._tw_ok_l = tk.StringVar(value="1.0")
-        self._tw_ok_c = tk.StringVar(value="0.0")
-        self._tw_ok_h = tk.StringVar(value="0")
-        for lab, var in (("L", self._tw_ok_l), ("C", self._tw_ok_c), ("H°", self._tw_ok_h)):
-            tk.Label(self._tw_oklch_frame, text=lab).pack(side="left")
-            tk.Entry(self._tw_oklch_frame, textvariable=var, width=5).pack(side="left", padx=(2, 6))
-        for var in (self._tw_ok_l, self._tw_ok_c, self._tw_ok_h):
-            var.trace_add("write", lambda *a: self._on_tw_input("oklch"))
-
-        self._tw_rgb_frame.pack(fill="x", padx=6, pady=(2, 0))
-
-        row = tk.Frame(lf)
-        row.pack(fill="x", padx=6, pady=(2, 0))
-        tk.Label(row, text=t("Opacity:")).pack(side="left")
-        tk.Scale(row, from_=0, to=100, orient="horizontal", variable=self._tw_alpha,
-                 length=160, command=lambda *a: self._tw_refresh()).pack(side="left")
-        self._tw_alpha_lbl = tk.Label(row, text="100%")
-        self._tw_alpha_lbl.pack(side="left", padx=(4, 0))
-
-        row2 = tk.Frame(lf)
-        row2.pack(fill="x", padx=6, pady=(2, 0))
-        self._tw_preview = tk.Label(row2, bg="#181a20")
-        self._tw_preview.pack(side="left")
-        btns = tk.Frame(row2)
-        btns.pack(side="left", padx=(10, 0))
-        tk.Button(btns, text=t("Apply color"), command=self.apply_tw_color,
-                  bg="#2e7d32", fg="white").pack(anchor="w")
-        tk.Button(btns, text=t("Restore default"), command=self.restore_tw_color).pack(anchor="w", pady=(4, 0))
-        self._tw_status = tk.Label(btns, text="", fg="#666", font=("Segoe UI", 8))
-        self._tw_status.pack(anchor="w")
-        self._tw_busy = False
-        self._tw_refresh()
-
-    def _on_tw_mode(self):
-        mode = self._tw_mode.get()
-        for f in (self._tw_rgb_frame, self._tw_hsl_frame, self._tw_oklch_frame):
-            f.pack_forget()
-        frame = {"rgb": self._tw_rgb_frame, "hsl": self._tw_hsl_frame,
-                 "oklch": self._tw_oklch_frame}.get(mode, self._tw_rgb_frame)
-        frame.pack(fill="x", padx=6, pady=(4, 0))
-        self._tw_sync_inputs(mode)
-        self._tw_refresh()
-
-    def _tw_sync_inputs(self, mode):
-        self._tw_busy = True
-        try:
-            if mode == "rgb":
-                self._tw_hex.set(_tw.rgb_to_hex(self._tw_rgb))
-                self._tw_r.set(str(self._tw_rgb[0]))
-                self._tw_g.set(str(self._tw_rgb[1]))
-                self._tw_b.set(str(self._tw_rgb[2]))
-            elif mode == "hsl":
-                h, s, l = _tw.rgb_to_hsl(self._tw_rgb)
-                self._tw_h.set("%.0f" % h)
-                self._tw_s.set("%.0f" % s)
-                self._tw_l.set("%.0f" % l)
-            else:
-                L, C, H = _tw.rgb_to_oklch(self._tw_rgb)
-                self._tw_ok_l.set("%.2f" % L)
-                self._tw_ok_c.set("%.3f" % C)
-                self._tw_ok_h.set("%.0f" % H)
-        finally:
-            self._tw_busy = False
-
-    def _on_tw_input(self, mode, which=None):
-        if self._tw_busy:
-            return
-        try:
-            if mode == "rgb":
-                if which == "hex":
-                    if not _valid_hex_color(self._tw_hex.get()):
-                        return
-                    self._tw_rgb = list(_tw.hex_to_rgb(self._tw_hex.get()))
-                    self._tw_busy = True
-                    try:
-                        self._tw_r.set(str(self._tw_rgb[0]))
-                        self._tw_g.set(str(self._tw_rgb[1]))
-                        self._tw_b.set(str(self._tw_rgb[2]))
-                    finally:
-                        self._tw_busy = False
-                else:
-                    try:
-                        self._tw_rgb = [max(0, min(255, int(float(self._tw_r.get() or 0)))),
-                                        max(0, min(255, int(float(self._tw_g.get() or 0)))),
-                                        max(0, min(255, int(float(self._tw_b.get() or 0))))]
-                    except ValueError:
-                        return
-                    self._tw_busy = True
-                    try:
-                        self._tw_hex.set(_tw.rgb_to_hex(self._tw_rgb))
-                    finally:
-                        self._tw_busy = False
-            elif mode == "hsl":
-                self._tw_rgb = list(_tw.hsl_to_rgb(float(self._tw_h.get() or 0),
-                                                   float(self._tw_s.get() or 0),
-                                                   float(self._tw_l.get() or 0)))
-            else:
-                self._tw_rgb = list(_tw.oklch_to_rgb(float(self._tw_ok_l.get() or 0),
-                                                     float(self._tw_ok_c.get() or 0),
-                                                     float(self._tw_ok_h.get() or 0)))
-        except ValueError:
-            return
-        self._tw_refresh()
-
-    def _tw_pick(self):
-        try:
-            from tkinter import colorchooser
-            rgb, _hex = colorchooser.askcolor(color=_tw.rgb_to_hex(self._tw_rgb), parent=self)
-        except Exception:
-            rgb = None
-        if rgb:
-            self._tw_rgb = [int(round(c)) for c in rgb]
-            self._tw_sync_inputs(self._tw_mode.get())
-            self._tw_refresh()
-
-    def _tw_refresh(self):
-        if getattr(self, "_tw_busy", False):
-            return
-        self._tw_alpha_lbl.configure(text="%d%%" % int(round(self._tw_alpha.get())))
-        scheme = self.sel_tap if self.active_list == "tap" else self.sel_ln
-        tgt = self._tw_target.get() if getattr(self, "_tw_target", None) is not None else "1"
-        if tgt.endswith("L") and self.sel_ln is not None:
-            scheme = self.sel_ln
-        elif tgt.endswith("H") and scheme is not None:
-            lum = os.path.join(scheme.path, "mania-note" + tgt + ".png")
-            if not os.path.isfile(lum) and self.sel_ln is not None:
-                scheme = self.sel_ln
-        im = self._tw_preview_image(scheme) if scheme else None
-        self._tw_img = None
-        if im is not None:
-            self._tw_img = ImageTk.PhotoImage(im)
-            self._tw_preview.configure(image=self._tw_img, text="", bg="#181a20")
-        else:
-            self._tw_preview.configure(image="", text="—", bg="#181a20", fg="#666")
-
-    def _tw_preview_image(self, scheme):
-        target = self._tw_target.get() if getattr(self, "_tw_target", None) is not None else "1"
-        stem = "mania-note" + (target or "1")
-        p0 = os.path.join(scheme.path, stem + ".png")
-        if not os.path.isfile(p0):
-            # Animated LN fallback (e.g. Vivid Palette / LN- o2jam: mania-note1L-0.png)
-            frames = sorted(glob.glob(os.path.join(scheme.path, stem + "-*.png")))
-            p0 = frames[0] if frames else p0
-        paths = [p0]
-        items = []
-        for p in paths:
-            if not os.path.isfile(p):
-                continue
-            try:
-                with Image.open(p) as raw:
-                    im = raw.convert("RGBA")
-            except Exception:
-                continue
-            im = _tw.apply_transform(im, rgb=self._tw_rgb,
-                                     alpha=float(self._tw_alpha.get()) / 100.0)
-            items.append(im)
-        if not items:
-            return None
-        # 预览格统一 40×40：
-        # - 1~4px 的细条（如 2×1、42×1）和极端细长的 LN 身体（138×32800）在游戏里靠拉伸显示，
-        #   这里也拉伸成方块显示颜色/长度（等比缩放会变成看不见的 1px 线）；
-        # - 正常比例图（圆球 210×190、42×20 等）按原比例居中放进格子——圆球才不会被拉成椭圆。
-        th = 40
-        cells = []
-        for im in items:
-            w, h = im.size
-            if w <= 0 or h <= 0:
-                continue
-            if min(w, h) <= 4 or max(w, h) / float(min(w, h)) >= 20:
-                disp = im.resize((th, th), Image.BILINEAR)      # 细条：拉伸成方块
-            else:
-                ratio = th / float(max(w, h))
-                dw = max(1, int(round(w * ratio)))
-                dh = max(1, int(round(h * ratio)))
-                disp = im.resize((dw, dh), Image.LANCZOS)       # 正常图：保持长宽比
-            cell = Image.new("RGBA", (th, th), (0, 0, 0, 0))
-            cell.alpha_composite(disp, ((th - disp.width) // 2, (th - disp.height) // 2))
-            cells.append(cell)
-        if not cells:
-            return None
-        pad = 8
-        total_w = sum(im.width for im in cells) + pad * (len(cells) + 1)
-        out = Image.new("RGBA", (total_w, th + pad * 2), (24, 26, 32, 255))
-        x = pad
-        for im in cells:
-            out.alpha_composite(im, (x, pad))
-            x += im.width + pad
-        return out
-
-    def _tw_build(self):
-        root = self.app.output_root
-        ip = os.path.join(root, "skin.ini")
-        if not os.path.isfile(ip):
-            return None, None
-        return SkinIni.load(ip), ip
-
-    def apply_tw_color(self):
-        pal = self.pal_var.get()
-        tap, ln = self.sel_tap, self.sel_ln
-        root = self.app.output_root
-        # Align scheme metadata with the actual assets referenced by skin.ini so
-        # Custom/notes/{id} and tweaks.json always match the real tinted source.
-        cur = current_notes_selection(root)
-        if cur:
-            eff_pal, eff_tap, eff_ln = cur
-        elif tap or ln:
-            eff_pal = pal
-            eff_tap = tap.name if tap else ""
-            eff_ln = ln.name if ln else ""
-        else:
-            self._tw_status.configure(text=t("Select a tap or long-note style first."))
-            return
-        ini, ip = self._tw_build()
-        if ini is None:
-            return
-        target = self._tw_target.get()
-        sid = _tw.note_scheme_id(eff_pal, eff_tap, eff_ln)
-        info = {}
-        try:
-            with self.app.change("notes.tint.apply", t_pair("Apply color: %s", sid)):
-                info = _tw.build_note_scheme(root, ini, eff_pal, eff_tap, eff_ln,
-                                             self._tw_rgb,
-                                             float(self._tw_alpha.get()) / 100.0,
-                                             target=target)
-                if info.get("fields"):
-                    ini.save(ip)
-                    data = _tw.load_tweaks(root)
-                    data["notes"] = {
-                        "scheme": info["id"], "palette": eff_pal,
-                        "tap": eff_tap, "ln": eff_ln,
-                        "color": _tw.rgb_to_hex(self._tw_rgb),
-                        "alpha": float(self._tw_alpha.get()) / 100.0,
-                        "target": target,
-                    }
-                    _tw.save_tweaks(root, data)
-        except Exception as e:
-            messagebox.showerror(t("Apply failed"), str(e))
-            return
-        if not info.get("fields"):
-            self._tw_status.configure(text=t("Nothing matched the selected target."))
-            return
-        self._tw_status.configure(text=t("Applied: %s") % info["id"])
-        self.app.set_status("Tweaks: note color applied")
-        tab = getattr(self.app, "tab_skin", None)
-        if tab is not None:
-            tab.reload_ini()
-
-    def restore_tw_color(self):
-        root = self.app.output_root
-        ini, ip = self._tw_build()
-        if ini is None:
-            return
-        n = 0
-        try:
-            with self.app.change("notes.tint.restore", t_pair("Restore default note path")):
-                n = _tw.restore_note_scheme(root, ini)
-                if n:
-                    ini.save(ip)
-                data = _tw.load_tweaks(root)
-                if data.pop("notes", None) is not None:
-                    _tw.save_tweaks(root, data)
-        except Exception as e:
-            messagebox.showerror(t("Apply failed"), str(e))
-            return
-        self._tw_status.configure(text=t("Restored default note path.") if n else t("Nothing to restore."))
-        tab = getattr(self.app, "tab_skin", None)
-        if tab is not None:
-            tab.reload_ini()
-
     def refresh_preview(self):
         # One "active" scheme (whichever list the user last clicked) drives all
         # three preview boxes. Each box independently detects whether its sprite
@@ -4190,95 +3971,6 @@ class NotesTab(ttk.Frame):
         else:
             self.pv_ln_body.configure(image="", text="", bg="#181a20")
 
-    # -- 球皮的判定线模式：横线模式 <-> 圆环模式 （只适用于圆球 note） ------ #
-    def _build_judge_style_area(self):
-        lf = tk.LabelFrame(self, text=t("Circle skin judgement line mode"))
-        lf.pack(side="bottom", fill="x", padx=12, pady=(0, 4))
-        row = tk.Frame(lf)
-        row.pack(fill="x", padx=6, pady=(2, 4))
-        self.judge_var = tk.StringVar(value=current_judge_style(self.app.output_root))
-        # 单选只表达“想用哪种模式”；真正生效要按「应用该模式」：
-        # 圆环模式每次都要按当前 ini 生成一圈贴图，不能像以前静态切换那样随点随切。
-        tk.Radiobutton(row, text=t("Line mode"), variable=self.judge_var, value="line",
-                       font=("Segoe UI", 11)).pack(side="left")
-        tk.Radiobutton(row, text=t("Ring mode"), variable=self.judge_var, value="ring",
-                       font=("Segoe UI", 11)).pack(side="left", padx=(14, 0))
-        self.judge_apply_btn = tk.Button(row, text=t("Apply mode"), command=self._apply_judge_mode,
-                                         bg="#2e7d32", fg="white")
-        self.judge_apply_btn.pack(side="left", padx=(14, 0))
-        self.judge_state_lb = tk.Label(row, text="", fg="#666", anchor="w")
-        self.judge_state_lb.pack(side="left", padx=(10, 0))
-        self.judge_var.trace_add("write", lambda *a: self._update_judge_hint())
-        self._refresh_judge_style_ui()
-
-    def _judge_mode_label(self, mode):
-        return t("Ring mode") if mode == "ring" else t("Line mode")
-
-    def _update_judge_hint(self):
-        if not hasattr(self, "judge_state_lb"):
-            return
-        target = self.judge_var.get()
-        current = current_judge_style(self.app.output_root)
-        if target == current:
-            self.judge_state_lb.configure(text=t("Current: %s") % self._judge_mode_label(current),
-                                          fg="#666")
-        else:
-            self.judge_state_lb.configure(text=t("Pending: %s (click Apply mode)") % self._judge_mode_label(target),
-                                          fg="#b26a00")
-
-    def _refresh_judge_style_ui(self):
-        if not hasattr(self, "judge_var"):
-            return
-        self.judge_var.set(current_judge_style(self.app.output_root))
-        self._update_judge_hint()
-
-    def _apply_judge_mode(self):
-        """按「应用该模式」：确认后再生效；圆环模式在这里按当前 ini 动态生成贴图。"""
-        root = self.app.output_root
-        target = self.judge_var.get()
-        current = current_judge_style(root)
-        if target not in ("line", "ring"):
-            return
-        if target == current:
-            self._refresh_judge_style_ui()
-            self.app.set_status(t("Already in %s.") % self._judge_mode_label(target))
-            return
-        if target == "ring":
-            cur = current_notes_selection(root)
-            tap_name = cur[1] if cur else ""
-            if not is_circle_ring_style(tap_name):
-                self._refresh_judge_style_ui()
-                messagebox.showinfo(
-                    t("Judgement line style"),
-                    t("The ring judgement line currently only supports the circle note style.\n"
-                      "Apply LN&Tap- circle first (or switch to a Circle preset)."))
-                return
-        ring_en, ring_zh = t_pair("Ring mode")
-        line_en, line_zh = t_pair("Line mode")
-        mode_en, mode_zh = (ring_en, ring_zh) if target == "ring" else (line_en, line_zh)
-
-        def _save_mode(_info):
-            self.app.state.data["judge_style"] = target
-            self.app.state.save()
-
-        info = self.app.run_apply(apply_judge_style, root, target, tag="notes.judge_mode",
-                                  label=t_pair_lang("Switch judgement line mode → %s",
-                                                    (mode_en,), (mode_zh,)),
-                                  inside=_save_mode)
-        if not info:
-            self._refresh_judge_style_ui()
-            return
-        tab = getattr(self.app, "tab_skin", None)
-        if tab is not None:
-            tab.reload_ini()
-        self._refresh_judge_style_ui()
-        if target == "ring" and info.get("ring_source") == "static_fallback":
-            self.app.set_status(t("Judgement line switched to ring mode (static fallback)."))
-        elif target == "ring":
-            self.app.set_status(t("Judgement line switched to ring mode."))
-        else:
-            self.app.set_status(t("Judgement line switched to line mode."))
-
     def _apply_notes(self, palette, tap, ln, exclude_heads=False, head_mode="preserve",
                      set_tap_label=None, set_ln_label=None):
         """v1.5: rewrite the ROOT ini's NoteImage paths (no texture copying).
@@ -4297,12 +3989,16 @@ class NotesTab(ttk.Frame):
         auto_line_error = None
         try:
             with self.app.change(tag, label):
+                # 手动应用只用 Notes 基准图：旧的自定义 Note 覆盖先全部撤销（恢复其保存的
+                # 基准字段），随后 rewrite_notes 写入本次新选择的 tap/H/L 基准路径。
+                # 顺序不能反：若先 rewrite 再 revert，会把旧基准写回、盖掉新选择。
+                _nc.revert_all(root)
                 info = rewrite_notes(root, palette, tap, ln,
                                      exclude_heads=exclude_heads, head_mode=head_mode,
                                      dry_run=False)
                 if isinstance(info, dict) and info.get("ok") is False:
                     raise RuntimeError(info.get("error") or "apply failed")
-                # 手动应用会重写全部 NoteImage（染色列也会被换掉）→ 旧的染色记录作废
+                # 旧的染色记录也作废（新界面已不再产生）
                 data = _tw.load_tweaks(root)
                 if data.pop("notes", None) is not None:
                     _tw.save_tweaks(root, data)
@@ -4314,18 +4010,12 @@ class NotesTab(ttk.Frame):
                     self.app.state.set_ln(set_ln_label)
                 if set_tap_label or set_ln_label:
                     self.app.state.save()
-                # 圆环判定线只支持圆球 note：换成其它样式 → 同一操作里自动切回横线；
-                # 仍是圆球 → 按新的圆球 alpha 轮廓自动重生成环图并重写 KeyImage 引用。
+                # 判定线样式保留在 Tweaks 页；环形样式按新的 tap 轮廓自动重生成环/框图。
                 if current_judge_style(root) == "ring":
-                    cur = current_notes_selection(root)
-                    if not (cur and is_circle_ring_style(cur[1])):
-                        apply_judge_style(root, "line")
+                    rinfo = refresh_ring_after_change(root)
+                    if isinstance(rinfo, dict) and rinfo.get("auto_line"):
                         auto_line = True
-                    else:
-                        rinfo = refresh_ring_after_change(root)
-                        if isinstance(rinfo, dict) and rinfo.get("auto_line"):
-                            auto_line = True
-                            auto_line_error = rinfo.get("error") or ""
+                        auto_line_error = rinfo.get("error") or ""
                     if auto_line:
                         self.app.state.data["judge_style"] = "line"
                         self.app.state.save()
@@ -4335,14 +4025,15 @@ class NotesTab(ttk.Frame):
         tab = getattr(self.app, "tab_skin", None)
         if tab is not None:
             tab.reload_ini()
+        twtab = getattr(self.app, "tab_tweaks", None)
+        if twtab is not None:
+            try:
+                twtab.reload_from_disk()
+            except Exception:
+                pass
         if auto_line and auto_line_error:
-            self._refresh_judge_style_ui()
             self.app.set_status(t("Ring textures could not be regenerated — judgement line switched back to line mode: %s") % auto_line_error)
-        elif auto_line:
-            self._refresh_judge_style_ui()
-            self.app.set_status(t("Note style is not the circle one — judgement line switched back to line mode."))
         else:
-            self._refresh_judge_style_ui()
             self.app.set_status(t("Applied."))
         return info
 
@@ -4753,19 +4444,43 @@ class TweaksTab(ttk.Frame):
         self._busy = True
         self._imgs = {}
         self._tp = self._load_params()
+        raw_tw = _tw.load_tweaks(app.output_root)
+        self._had_combo_apply = bool(raw_tw.get("combo"))
+        self._had_hit_keys = set((raw_tw.get("hit") or {}).keys())
+        self._note_controls = {}
+        self._note_defaults = {}
+        self._note_applied = set()
+        self._note_cell = "1"
+        self._note_ratio = 2.0
+        self._n_lock = tk.BooleanVar(value=True)
+        self._n_width = tk.DoubleVar(value=100.0)
+        self._n_height = tk.DoubleVar(value=50.0)
+        self._n_radius = tk.DoubleVar(value=0.0)
+        self._n_opacity = tk.DoubleVar(value=80.0)
+        self._n_rgb = [255, 255, 255]
+        self._n_mode = tk.StringVar(value="rgb")
+        self._judge_var = tk.StringVar(value="line")
 
         tk.Label(self, text=t("Texture tweaks"), font=("Segoe UI", 14, "bold")).pack(
-            anchor="w", padx=12, pady=(10, 2))
-        tk.Label(self, text=t("Combo numbers and mania hit textures: tint, opacity and size. "
-    "Apply overwrites the skin root files (originals are kept in Custom/orig)."),
-                 justify="left", wraplength=900, fg="#555").pack(anchor="w", padx=12)
+            anchor="w", padx=12, pady=(8, 2))
+        tk.Label(self, text=t("Four items: Combo, Hit, Custom Note and Judgement line style. "
+                              "The big Apply writes all four in one go; Restore defaults undoes every custom override."),
+                 justify="left", wraplength=940, fg="#555").pack(anchor="w", padx=12)
 
-        body = tk.Frame(self)
-        body.pack(fill="both", expand=True, padx=12, pady=8)
+        self._sub = ttk.Notebook(self)
+        self._sub.pack(fill="both", expand=True, padx=12, pady=(4, 4))
+        t_combo = tk.Frame(self._sub)
+        t_hit = tk.Frame(self._sub)
+        t_note = tk.Frame(self._sub)
+        t_judge = tk.Frame(self._sub)
+        self._sub.add(t_combo, text=t("Combo"))
+        self._sub.add(t_hit, text=t("Hit"))
+        self._sub.add(t_note, text=t("Custom Note"))
+        self._sub.add(t_judge, text=t("Judgement line style"))
 
         # ---------------- Combo ----------------
-        lf_c = tk.LabelFrame(body, text=t("Combo numbers (one group)"))
-        lf_c.pack(fill="x", pady=(0, 10))
+        lf_c = tk.LabelFrame(t_combo, text=t("Combo numbers (one group)"))
+        lf_c.pack(fill="x", padx=8, pady=8)
         self._c_mode = tk.StringVar(value="rgb")
         self._c_rgb = [255, 255, 255]
         self._c_alpha = tk.DoubleVar(value=100.0)
@@ -4773,7 +4488,6 @@ class TweaksTab(ttk.Frame):
         self._c_lock = tk.BooleanVar(value=True)
         self._c_scale2x = tk.DoubleVar(value=100.0)
         self._build_color_inputs(lf_c, "combo", self._c_rgb, self._c_mode)
-
         row = tk.Frame(lf_c)
         row.pack(fill="x", padx=6, pady=(4, 0))
         tk.Label(row, text=t("Opacity:")).pack(side="left")
@@ -4784,22 +4498,16 @@ class TweaksTab(ttk.Frame):
                        command=lambda: self._refresh("combo")).pack(side="left", padx=(10, 0))
         tk.Label(row, text=t("@2x scale:")).pack(side="left")
         self._pct_scale(row, self._c_scale2x, lambda: self._refresh("combo"), 10, 300, 120)
-
         prev = tk.Frame(lf_c)
-        prev.pack(fill="x", padx=6, pady=(4, 0))
+        prev.pack(fill="x", padx=6, pady=(4, 8))
         self._c_prev = tk.Label(prev, bg="#181a20")
         self._c_prev.pack(side="left")
-        btns = tk.Frame(prev)
-        btns.pack(side="left", padx=(10, 0))
-        tk.Button(btns, text=t("Apply Combo"), command=self.apply_combo,
-                  bg="#2e7d32", fg="white").pack(anchor="w")
-        tk.Button(btns, text=t("Restore Combo"), command=self.restore_combo).pack(anchor="w", pady=(4, 0))
-        self._c_status = tk.Label(btns, text="", fg="#666", font=("Segoe UI", 8))
-        self._c_status.pack(anchor="w")
+        self._c_status = tk.Label(prev, text="", fg="#666", font=("Segoe UI", 8))
+        self._c_status.pack(side="left", padx=(10, 0))
 
         # ---------------- Hit ----------------
-        lf_h = tk.LabelFrame(body, text=t("Mania hit textures (per image)"))
-        lf_h.pack(fill="x")
+        lf_h = tk.LabelFrame(t_hit, text=t("Mania hit textures (per image)"))
+        lf_h.pack(fill="x", padx=8, pady=8)
         top = tk.Frame(lf_h)
         top.pack(fill="x", padx=6, pady=(4, 0))
         tk.Label(top, text=t("Hit image:")).pack(side="left")
@@ -4813,31 +4521,453 @@ class TweaksTab(ttk.Frame):
         self._h_alpha = tk.DoubleVar(value=100.0)
         self._h_scale = tk.DoubleVar(value=100.0)
         self._build_color_inputs(lf_h, "hit", self._h_rgb, self._h_mode)
-
         row = tk.Frame(lf_h)
         row.pack(fill="x", padx=6, pady=(4, 0))
         tk.Label(row, text=t("Opacity:")).pack(side="left")
         self._pct_scale(row, self._h_alpha, lambda: self._refresh("hit"), 0, 100, 130)
         tk.Label(row, text=t("Scale:")).pack(side="left", padx=(8, 0))
         self._pct_scale(row, self._h_scale, lambda: self._refresh("hit"), 10, 300, 150)
-
         prev = tk.Frame(lf_h)
-        prev.pack(fill="x", padx=6, pady=(4, 0))
+        prev.pack(fill="x", padx=6, pady=(4, 8))
         self._h_prev = tk.Label(prev, bg="#181a20")
         self._h_prev.pack(side="left")
-        btns = tk.Frame(prev)
-        btns.pack(side="left", padx=(10, 0))
-        tk.Button(btns, text=t("Apply Hit"), command=self.apply_hit,
-                  bg="#2e7d32", fg="white").pack(anchor="w")
-        tk.Button(btns, text=t("Restore Hit"), command=self.restore_hit).pack(anchor="w", pady=(4, 0))
-        self._h_status = tk.Label(btns, text="", fg="#666", font=("Segoe UI", 8))
-        self._h_status.pack(anchor="w")
+        self._h_status = tk.Label(prev, text="", fg="#666", font=("Segoe UI", 8))
+        self._h_status.pack(side="left", padx=(10, 0))
+
+        self._build_note_ui(t_note)
+        self._build_judge_ui(t_judge)
+
+        bar = tk.Frame(self)
+        bar.pack(fill="x", padx=12, pady=(2, 8))
+        self._tw_status = tk.Label(bar, text="", fg="#666")
+        self._tw_status.pack(side="left")
+        self._reset_btn = tk.Button(bar, text=t("Restore defaults"), command=self.restore_defaults,
+                                    bg="#b23b3b", fg="white", padx=10)
+        self._reset_btn.pack(side="right")
+        self._apply_btn = tk.Button(bar, text=t("Apply all"), command=self.apply_all,
+                                    bg="#2e7d32", fg="white", padx=16, font=("Segoe UI", 10, "bold"))
+        self._apply_btn.pack(side="right", padx=(0, 8))
 
         self._busy = False
         self._load_controls()
         self._on_hit_key()
         self._refresh("combo")
         self._refresh("hit")
+        self._load_note_controls()
+        self._load_judge()
+
+    # -- 自定义 Note 九宫格 / 判定线样式（Tweaks 页） ----------------------- #
+    def _build_note_ui(self, parent):
+        tk.Label(parent, text=t("Custom Note: nine cells by note type. Tap/H are generated from scratch "
+                                "(color, width, height, corner radius, opacity); LN bodies keep the currently applied "
+                                "style, recolor it cleanly and only scale width (color, width, opacity)."),
+                 justify="left", wraplength=940, fg="#555").pack(anchor="w", padx=8, pady=(6, 2))
+        top = tk.Frame(parent)
+        top.pack(fill="x", padx=8, pady=(2, 0))
+        grid = tk.Frame(top)
+        grid.pack(side="left", anchor="n")
+        tk.Label(grid, text="", width=7).grid(row=0, column=0)
+        for ci, lab in enumerate(("1", "2", "S")):
+            tk.Label(grid, text=lab, font=("Segoe UI", 9, "bold")).grid(row=0, column=ci + 1, padx=2, pady=(0, 2))
+        row_labels = (t("Tap"), t("LN head"), t("LN body"))
+        self._note_btns = {}
+        for ri, row_t in enumerate(_nc.GRID_ROWS):
+            tk.Label(grid, text=row_labels[ri], anchor="w").grid(row=ri + 1, column=0, sticky="w", padx=(0, 4))
+            for ci, target in enumerate(row_t):
+                b = tk.Button(grid, text=_nc.TARGET_LABELS[target], width=9,
+                              command=lambda tg=target: self._note_select_cell(tg))
+                b.grid(row=ri + 1, column=ci + 1, padx=2, pady=2, sticky="ew")
+                self._note_btns[target] = b
+        pv = tk.Frame(top)
+        pv.pack(side="left", fill="x", expand=True, padx=(12, 0))
+        tk.Label(pv, text=t("Preview (4 lanes, current cell; outline preview follows the selected judgement line style)"),
+                 fg="#555", font=("Segoe UI", 8)).pack(anchor="w")
+        self._n_prev = tk.Label(pv, bg="#181a20", anchor="w")
+        self._n_prev.pack(anchor="w", pady=(2, 0))
+        self._n_hint = tk.Label(parent, text="", anchor="w", fg="#555")
+        self._n_hint.pack(anchor="w", padx=8, pady=(3, 2))
+
+        # 颜色（沿用 Combo/Hit 的 RGB/HSL/OKLCH/取色控件）
+        self._n_color_wrap = tk.Frame(parent)
+        self._n_color_wrap.pack(fill="x", padx=8)
+        self._build_color_inputs(self._n_color_wrap, "note", self._n_rgb, self._n_mode)
+
+        rows = tk.Frame(parent)
+        rows.pack(fill="x", padx=8, pady=(2, 6))
+        self._n_w_frame = tk.Frame(rows); self._n_w_frame.pack(side="left")
+        tk.Label(self._n_w_frame, text=t("Width:")).pack(side="left")
+        self._n_width_sc = self._pct_scale(self._n_w_frame, self._n_width,
+                                           lambda: self._note_on_scale("width"), 0, 100, 110)
+        self._n_h_frame = tk.Frame(rows); self._n_h_frame.pack(side="left", padx=(8, 0))
+        tk.Label(self._n_h_frame, text=t("Height:")).pack(side="left")
+        self._n_height_sc = self._pct_scale(self._n_h_frame, self._n_height,
+                                            lambda: self._note_on_scale("height"), 0, 100, 110)
+        self._n_r_frame = tk.Frame(rows); self._n_r_frame.pack(side="left", padx=(8, 0))
+        tk.Label(self._n_r_frame, text=t("Corner radius:")).pack(side="left")
+        self._n_radius_sc = self._pct_scale(self._n_r_frame, self._n_radius,
+                                            lambda: self._note_on_scale("radius"), 0, 100, 100)
+        self._n_lock_frame = tk.Frame(rows); self._n_lock_frame.pack(side="left", padx=(8, 0))
+        self._n_lock_cb = tk.Checkbutton(self._n_lock_frame, text=t("Lock aspect (visible W:H)"),
+                                         variable=self._n_lock, command=self._note_on_lock)
+        self._n_lock_cb.pack(side="left")
+        row2 = tk.Frame(parent)
+        row2.pack(fill="x", padx=8, pady=(0, 6))
+        tk.Label(row2, text=t("Opacity:")).pack(side="left")
+        self._n_opacity_sc = self._pct_scale(row2, self._n_opacity,
+                                             lambda: self._note_on_scale("opacity"), 0, 100, 130)
+        tk.Label(row2, text=t("Hint: cells left at their default values are not customized; they follow the current Notes scheme. "
+                              "Changing a previously customized cell back to its default values and clicking Apply all restores that cell."),
+                 fg="#555", font=("Segoe UI", 8)).pack(side="left", padx=(12, 0))
+
+    def _build_judge_ui(self, parent):
+        lf = tk.LabelFrame(parent, text=t("Judgement line style"))
+        lf.pack(fill="x", padx=8, pady=8)
+        tk.Label(lf, text=t("Line style: the default horizontal mania-stage-hint. Outline style: a ring/frame around each "
+                            "column's current tap silhouette (per column; LN heads are not followed). "
+                            "Press Apply all to commit."), justify="left", wraplength=900, fg="#555").pack(anchor="w", padx=6, pady=(4, 2))
+        row = tk.Frame(lf)
+        row.pack(fill="x", padx=6, pady=(2, 2))
+        self._judge_line_rb = tk.Radiobutton(row, text=t("Line judgement line style"), value="line",
+                                             variable=self._judge_var, command=self._judge_on_change)
+        self._judge_line_rb.pack(side="left")
+        self._judge_ring_rb = tk.Radiobutton(row, text=t("Outline judgement line style"), value="ring",
+                                             variable=self._judge_var, command=self._judge_on_change)
+        self._judge_ring_rb.pack(side="left", padx=(14, 0))
+        self._judge_hint = tk.Label(lf, text="", anchor="w")
+        self._judge_hint.pack(anchor="w", padx=6, pady=(0, 6))
+
+    def _load_judge(self):
+        cur = current_judge_style(self.app.output_root)
+        self._judge_var.set(cur)
+        self._judge_hint.configure(text=t("Current: %s") % self._judge_label(self._judge_var.get()))
+        self._note_preview_refresh()
+
+    @staticmethod
+    def _judge_label(mode):
+        return t("Outline judgement line style") if mode == "ring" else t("Line judgement line style")
+
+    def _judge_on_change(self):
+        if self._busy:
+            return
+        self._judge_hint.configure(text=t("Pending: %s (click Apply all)") % self._judge_label(self._judge_var.get()))
+        self._note_preview_refresh()
+
+    def _load_note_controls(self):
+        root = self.app.output_root
+        controls, defaults, state = _nc.load_controls(root)
+        self._note_controls = {k: dict(v) for k, v in controls.items()}
+        self._note_defaults = {k: dict(v) for k, v in defaults.items()}
+        self._note_applied = set(state.get("applied", {}).keys())
+        self._note_applied_params = {k: dict((v or {}).get("params") or {})
+                                     for k, v in state.get("applied", {}).items()}
+        if self._note_cell not in _nc.ALL_TARGETS:
+            self._note_cell = "1"
+        self._note_sync_widgets()
+
+    def _note_kind(self):
+        return _nc.target_kind(self._note_cell)
+
+    def _note_commit(self, refresh_hint=True):
+        tgt = self._note_cell
+        p = dict(self._note_controls.get(tgt) or self._note_defaults.get(tgt) or {})
+        try:
+            p["color"] = _tw.rgb_to_hex(self._n_rgb)
+            p["width"] = float(self._n_width.get())
+            p["opacity"] = float(self._n_opacity.get())
+            if self._note_kind() != "body":
+                p["height"] = float(self._n_height.get())
+                p["radius"] = float(self._n_radius.get())
+        except Exception:
+            pass
+        self._note_controls[tgt] = _nc.normalize_params(tgt, p)
+        if refresh_hint:
+            self._note_update_hint()
+
+    def _note_sync_widgets(self):
+        tgt = self._note_cell
+        p = self._note_controls.get(tgt) or self._note_defaults.get(tgt) or {}
+        body = self._note_kind() == "body"
+        prev = self._busy
+        self._busy = True
+        try:
+            self._n_rgb[:] = list(_tw.hex_to_rgb(p.get("color", "#ffffff")))
+            self._n_width.set(float(p.get("width", 100.0)))
+            self._n_height.set(float(p.get("height", 50.0)))
+            self._n_radius.set(float(p.get("radius", 0.0)))
+            self._n_opacity.set(float(p.get("opacity", 50.0 if body else 80.0)))
+            if not body:
+                try:
+                    hh = float(p.get("height", 50.0))
+                    self._note_ratio = (float(p.get("width", 100.0)) / hh) if hh > 1e-6 else 2.0
+                except Exception:
+                    self._note_ratio = 2.0
+            self._sync_inputs("note")
+            if body:
+                self._n_h_frame.pack_forget()
+                self._n_r_frame.pack_forget()
+                self._n_lock_frame.pack_forget()
+            else:
+                if not self._n_h_frame.winfo_manager():
+                    self._n_h_frame.pack(side="left", padx=(8, 0), after=self._n_w_frame)
+                if not self._n_r_frame.winfo_manager():
+                    self._n_r_frame.pack(side="left", padx=(8, 0), after=self._n_h_frame)
+                if not self._n_lock_frame.winfo_manager():
+                    self._n_lock_frame.pack(side="left", padx=(8, 0), after=self._n_r_frame)
+        finally:
+            self._busy = prev
+        self._note_mark_cells()
+        self._note_preview_refresh()
+
+    def _note_mark_cells(self):
+        for tgt, btn in self._note_btns.items():
+            mark = "● " if tgt in self._note_applied else ""
+            btn.configure(text=mark + _nc.TARGET_LABELS[tgt])
+            if tgt == self._note_cell:
+                btn.configure(bg="#1565c0", fg="white", activebackground="#1565c0", activeforeground="white")
+            elif tgt in self._note_applied:
+                btn.configure(bg="#e8f5e9", fg="#1b5e20", activebackground="#c8e6c9", activeforeground="#1b5e20")
+            else:
+                btn.configure(bg="#f2f2f2", fg="black", activebackground="#e0e0e0", activeforeground="black")
+        self._note_update_hint()
+
+    def _note_update_hint(self):
+        tgt = self._note_cell
+        applied = tgt in self._note_applied
+        cur = self._note_controls.get(tgt) or self._note_defaults.get(tgt) or {}
+        default = self._note_defaults.get(tgt) or {}
+        cur_n = _nc.normalize_params(tgt, cur)
+        if applied:
+            stored = _nc.normalize_params(tgt, self._note_applied_params.get(tgt) or {})
+            if _nc.params_equal(cur_n, stored):
+                state_txt = t("Customized (applied) — this cell overrides the Notes baseline.")
+            elif _nc.params_equal(cur_n, default):
+                state_txt = t("Customized (stored); equals default now — Apply all will drop this cell's override and restore Notes baseline.")
+            else:
+                state_txt = t("Customized; new parameter changes are not applied yet — click Apply all.")
+        else:
+            if _nc.params_equal(cur_n, default):
+                state_txt = t("Not customized — follows the current Notes scheme.")
+            else:
+                state_txt = t("Unsaved changes: will be written for this cell on Apply all.")
+        self._n_hint.configure(text=t("Cell: %s — %s") % (_nc.TARGET_LABELS[tgt], state_txt))
+
+    def _note_select_cell(self, tgt):
+        if self._busy or tgt == self._note_cell:
+            return
+        self._note_commit(refresh_hint=False)
+        self._note_cell = tgt
+        self._note_sync_widgets()
+
+    def _note_on_lock(self):
+        if self._busy:
+            return
+        try:
+            w = float(self._n_width.get()); h = float(self._n_height.get())
+            if w > 1e-6 and h > 1e-6:
+                self._note_ratio = w / h
+        except Exception:
+            pass
+
+    def _note_on_scale(self, which):
+        if self._busy:
+            return
+        self._busy = True
+        try:
+            if self._note_kind() != "body" and bool(self._n_lock.get()) and which in ("width", "height"):
+                ratio = self._note_ratio if self._note_ratio > 1e-6 else 2.0
+                if which == "width":
+                    h = max(0.0, min(100.0, float(self._n_width.get()) / ratio))
+                    self._n_height.set(round(h, 2))
+                else:
+                    w = max(0.0, min(100.0, float(self._n_height.get()) * ratio))
+                    self._n_width.set(round(w, 2))
+        except Exception:
+            pass
+        finally:
+            self._busy = False
+        self._note_commit()
+        self._note_preview_refresh()
+
+    def _note_preview_refresh(self):
+        try:
+            self._note_commit(refresh_hint=False)
+            p = self._note_controls.get(self._note_cell) or {}
+            self._note_draw_preview(p, self._note_kind(), self._judge_var.get())
+        except Exception:
+            pass
+
+    def _note_draw_preview(self, p, kind, judge_mode):
+        """轻量 4 轨示意：当前格 note 比例 + 相邻距离 + 环形/方框描边大致位置（不落盘）。"""
+        lanes = 4
+        lw = 68
+        pad = 10
+        W = lanes * lw + pad * 2
+        H = 166
+        im = Image.new("RGBA", (W, H), (24, 26, 32, 255))
+        dr = ImageDraw.Draw(im)
+        base_y = 142          # 判定线 / note 底边
+        top_y = 18
+        for i in range(lanes):
+            x0 = pad + i * lw
+            col = (38, 40, 48, 255) if i % 2 == 0 else (31, 33, 40, 255)
+            dr.rectangle([x0, top_y, x0 + lw - 1, base_y], fill=col)
+        # 判定线（横线/empty 提示）
+        if judge_mode != "ring":
+            dr.line([pad, base_y, W - pad, base_y], fill=(235, 120, 190, 255), width=2)
+        try:
+            rgb = _tw.hex_to_rgb(p.get("color", "#ffffff"))
+            op = max(0.0, min(100.0, float(p.get("opacity", 100.0)))) / 100.0
+            wpct = max(0.0, min(100.0, float(p.get("width", 100.0))))
+            vis_w = lw * wpct / 100.0
+            colr = (rgb[0], rgb[1], rgb[2], int(round(255 * op)))
+            if kind == "body":
+                for i in range(lanes):
+                    cx = pad + i * lw + lw / 2.0
+                    x0 = cx - vis_w / 2.0
+                    dr.rectangle([x0, top_y + 8, x0 + max(1.0, vis_w), base_y], fill=colr)
+            else:
+                hpct = max(0.0, min(100.0, float(p.get("height", 50.0))))
+                vis_h = lw * hpct / 100.0
+                rpct = max(0.0, min(100.0, float(p.get("radius", 0.0))))
+                rad = rpct / 100.0 * min(vis_w, vis_h) / 2.0
+                t_px = max(1.0, 1.6 * lw / 74.0)
+                for i in range(lanes):
+                    cx = pad + i * lw + lw / 2.0
+                    x0 = cx - vis_w / 2.0
+                    y0 = base_y - vis_h
+                    if vis_w > 0 and vis_h > 0:
+                        dr.rounded_rectangle([x0, y0, x0 + vis_w, base_y], radius=rad, fill=colr)
+                    if judge_mode == "ring":
+                        m = (lw - vis_w) / 2.0
+                        oc = (210, 225, 255, 210)
+                        if m >= t_px:
+                            dr.rounded_rectangle([x0 - t_px, y0 - t_px, x0 + vis_w + t_px, base_y + t_px],
+                                                 radius=rad + t_px, outline=oc, width=max(1, int(round(t_px))))
+                        elif m > 0:
+                            ww = max(1, int(round(m)))
+                            if m >= 0.5:
+                                dr.rounded_rectangle([x0 - m, y0 - m, x0 + vis_w + m, base_y + m],
+                                                     radius=rad + m, outline=oc, width=ww)
+                            iw = max(1, int(round(t_px - m)))
+                            dr.rounded_rectangle([x0 + (t_px - m), y0 + (t_px - m), x0 + vis_w - (t_px - m), base_y - (t_px - m)],
+                                                 radius=max(0.0, rad - (t_px - m)), outline=oc, width=iw)
+                        else:
+                            dr.rounded_rectangle([x0 + t_px, y0 + t_px, x0 + vis_w - t_px, base_y - t_px],
+                                                 radius=max(0.0, rad - t_px), outline=oc, width=max(1, int(round(t_px))))
+        except Exception:
+            pass
+        photo = ImageTk.PhotoImage(im)
+        self._imgs["note"] = photo
+        self._n_prev.configure(image=photo, text="", bg="#181a20")
+
+    # -- 大应用 / 大恢复默认（统一走 App.run_apply_batch 单次快照） ---------- #
+    def _collect_hit_edits(self):
+        try:
+            key = self._h_key.get()
+            self._tp["hit"][key] = self._params("hit")
+        except Exception:
+            pass
+
+    def apply_all(self):
+        root = self.app.output_root
+        self._note_commit(refresh_hint=False)
+        self._collect_hit_edits()
+        controls = {k: dict(v) for k, v in self._note_controls.items()}
+        combo = self._params("combo")
+        hit_all = {k: dict(v) for k, v in self._tp["hit"].items()}
+        judge = self._judge_var.get()
+        if judge not in ("line", "ring"):
+            judge = "line"
+        combo_apply = (not self._is_default_combo(combo)) or self._had_combo_apply
+        hit_keys = [k for k in _tw.HIT_FILES
+                    if (not self._is_default_hit(hit_all.get(k))) or k in self._had_hit_keys]
+
+        def op_combo(r, dry_run=False):
+            n = _tw.apply_combo(r, combo) if combo_apply else 0
+            return {"ok": True, "n": n}
+
+        def op_hit(r, dry_run=False):
+            n = 0
+            for k in hit_keys:
+                n += _tw.apply_hit(r, k, hit_all.get(k) or {})
+            return {"ok": True, "n": n}
+
+        def op_note(r, dry_run=False):
+            inf = _nc.apply_controls(r, controls)
+            inf["ok"] = True
+            return inf
+
+        def op_judge(r, dry_run=False):
+            return apply_judge_style(r, judge, dry_run=dry_run)
+
+        def inside(infos):
+            self._tp["combo"] = combo
+            self._tp["hit"] = hit_all
+            self._save_params()
+            self._had_combo_apply = combo_apply
+            self._had_hit_keys = set(k for k, v in hit_all.items() if not self._is_default_hit(v))
+            self.app.state.data["judge_style"] = current_judge_style(root)
+            self.app.state.save()
+            controls2, defaults2, state2 = _nc.load_controls(root)
+            self._note_controls = {k: dict(v) for k, v in controls2.items()}
+            self._note_defaults = {k: dict(v) for k, v in defaults2.items()}
+            self._note_applied = set((state2.get("applied") or {}).keys())
+            self._note_applied_params = {k: dict((v or {}).get("params") or {})
+                                         for k, v in (state2.get("applied") or {}).items()}
+
+        ops = [(op_combo, (root,)), (op_hit, (root,)), (op_note, (root,)), (op_judge, (root,))]
+        infos = self.app.run_apply_batch(ops, tag="tweaks.apply",
+                                         label=t_pair("Apply texture tweaks"), inside=inside)
+        if infos is None:
+            self._load_note_controls()
+            return
+        self._reload_preview()
+        self.app.sync_all_tabs()
+        self.app.set_status(t("Texture tweaks applied."))
+
+    def restore_defaults(self):
+        root = self.app.output_root
+
+        def op_combo(r, dry_run=False):
+            return {"ok": True, "n": _tw.restore_group(r, "combo")}
+
+        def op_hit(r, dry_run=False):
+            n = 0
+            for k in _tw.HIT_FILES:
+                n += _tw.restore_hit(r, k)
+            return {"ok": True, "n": n}
+
+        def op_note(r, dry_run=False):
+            inf = _nc.revert_all(r)
+            inf["ok"] = True
+            return inf
+
+        def op_judge(r, dry_run=False):
+            return apply_judge_style(r, "line", dry_run=dry_run)
+
+        def inside(infos):
+            self._tp["combo"] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0,
+                                 "lock_2x": True, "scale_2x": 100.0}
+            self._tp["hit"] = {k: {"color": "#ffffff", "alpha": 1.0, "scale": 100.0} for k in _tw.HIT_FILES}
+            self._save_params()
+            self._had_combo_apply = False
+            self._had_hit_keys = set()
+            self.app.state.data["judge_style"] = "line"
+            self.app.state.save()
+            controls2, defaults2, state2 = _nc.load_controls(root)
+            self._note_controls = {k: dict(v) for k, v in controls2.items()}
+            self._note_defaults = {k: dict(v) for k, v in defaults2.items()}
+            self._note_applied = set()
+            self._note_applied_params = {}
+
+        ops = [(op_combo, (root,)), (op_hit, (root,)), (op_note, (root,)), (op_judge, (root,))]
+        infos = self.app.run_apply_batch(ops, tag="tweaks.restore_defaults",
+                                         label=t_pair("Restore texture tweaks defaults"), inside=inside)
+        if infos is None:
+            return
+        self._reload_preview()
+        self.app.sync_all_tabs()
+        self.app.set_status(t("Texture tweaks restored to defaults."))
 
     # -- 滑块：带 % 数值标签 + 键盘微调 ------------------------------------- #
     def _pct_scale(self, row, var, refresh, lo, hi, length):
@@ -4912,8 +5042,11 @@ class TweaksTab(ttk.Frame):
         _tw.save_tweaks(self.app.output_root, d)
 
     def reload_from_disk(self):
-        """Reload combo/hit tweak params and previews from output_root."""
+        """Reload combo/hit/note/judge params and previews from output_root."""
         self._tp = self._load_params()
+        raw_tw = _tw.load_tweaks(self.app.output_root)
+        self._had_combo_apply = bool(raw_tw.get("combo"))
+        self._had_hit_keys = set((raw_tw.get("hit") or {}).keys())
         self._busy = True
         try:
             self._load_controls()
@@ -4921,6 +5054,8 @@ class TweaksTab(ttk.Frame):
             self._busy = False
         self._refresh("combo")
         self._refresh("hit")
+        self._load_note_controls()
+        self._load_judge()
 
     def _load_controls(self):
         c = self._tp["combo"]
@@ -4996,10 +5131,18 @@ class TweaksTab(ttk.Frame):
         ctl["frames"]["rgb"].pack(fill="x", padx=6, pady=(4, 0))
 
     def _rgb(self, prefix):
-        return self._c_rgb if prefix == "combo" else self._h_rgb
+        if prefix == "combo":
+            return self._c_rgb
+        if prefix == "hit":
+            return self._h_rgb
+        return self._n_rgb
 
     def _mode(self, prefix):
-        return self._c_mode if prefix == "combo" else self._h_mode
+        if prefix == "combo":
+            return self._c_mode
+        if prefix == "hit":
+            return self._h_mode
+        return self._n_mode
 
     def _sync_inputs(self, prefix):
         rgb = self._rgb(prefix)
@@ -5067,6 +5210,11 @@ class TweaksTab(ttk.Frame):
                                                 float(v["ok_h"].get() or 0)))
         except ValueError:
             return
+        if prefix == "hit":
+            try:
+                self._tp["hit"][self._h_key.get()] = self._params("hit")
+            except Exception:
+                pass
         self._refresh(prefix)
 
     def _pick(self, prefix):
@@ -5097,8 +5245,14 @@ class TweaksTab(ttk.Frame):
     def _refresh(self, prefix):
         if self._busy:
             return
+        if prefix == "note":
+            self._note_commit(refresh_hint=False)
+            self._note_preview_refresh()
+            return
         root = self.app.output_root
         params = self._params(prefix)
+        if prefix == "hit":
+            self._tp["hit"][self._h_key.get()] = params
         im = None
         try:
             if prefix == "combo":
@@ -5421,9 +5575,9 @@ class SkinEditorTab(ttk.Frame):
         if info:
             self.reload_ini()
             if info.get("auto_line"):
-                notes_tab = getattr(self.app, "tab_notes", None)
-                if notes_tab is not None:
-                    notes_tab._refresh_judge_style_ui()
+                tweaks_tab = getattr(self.app, "tab_tweaks", None)
+                if tweaks_tab is not None:
+                    tweaks_tab._load_judge()
                 self.app.set_status(t("Ring textures could not be regenerated — judgement line switched back to line mode: %s")
                                     % (info.get("auto_line_error") or ""))
             else:
@@ -5842,9 +5996,9 @@ class SkinEditorTab(ttk.Frame):
             return
         self.reload_ini()
         if ring_fallback is not None:
-            notes_tab = getattr(self.app, "tab_notes", None)
-            if notes_tab is not None:
-                notes_tab._refresh_judge_style_ui()
+            tweaks_tab = getattr(self.app, "tab_tweaks", None)
+            if tweaks_tab is not None:
+                tweaks_tab._load_judge()
             self.app.set_status(t("Ring textures could not be regenerated — judgement line switched back to line mode: %s")
                                 % ring_fallback)
         else:
