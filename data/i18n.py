@@ -376,6 +376,26 @@ _ZH = {
     "Hit textures restored to defaults.": "Hit 贴图已恢复默认。",
     "Custom Note restored to defaults.": "自定义 Note 已恢复默认。",
     "Judgement line style restored to defaults.": "判定线样式已恢复默认。",
+    # ---- QA fixes: localized statuses / dialogs; ring width validation; ColumnWidth generator ----
+    "Output (skin root) changed to: %s": "输出（皮肤根目录）已更改为：%s",
+    "Source (assets) folder changed to: %s": "素材来源（assets）文件夹已更改为：%s",
+    "Presets folder changed to: %s": "预设文件夹已更改为：%s",
+    "Delete preset '%s'?\nThis removes its folder and cover image.": "删除预设“%s”？\n这会删除它的文件夹和封面图。",
+    "Layout applied: %s%s": "布局已应用：%s%s",
+    "Skin Editor: %s = %s (saved)": "皮肤编辑器：%s = %s（已保存）",
+    "Could not generate ring textures: invalid or missing ColumnWidth in the %dK section": "无法生成环/框贴图：%dK 段的 ColumnWidth 无效或缺失",
+    "Could not generate ring textures: ColumnWidth %s in the %dK section is out of range (must be 1-480)": "无法生成环/框贴图：%dK 段的 ColumnWidth = %s 超出范围（需在 1–480）",
+    "ColumnWidth generator — Fixed Lane (per-lane width)": "列宽一键生成 — Fixed Lane（每轨宽度）",
+    "ColumnWidth generator — Fixed Playfield (panel total width)": "列宽一键生成 — Fixed Playfield（面板总宽）",
+    "Enter the lane width; every key count uses it.": "填每轨宽度；所有键数都使用这个值。",
+    "Enter the total width for 1–9K (10–18K uses 2×); 1–3K use 4K's lane width.": "填 1–9K 的面板总宽（10–18K 用 2 倍）；1–3K 沿用 4K 的轨宽。",
+    "Generate & Apply": "生成并应用",
+    "ColumnWidth generator": "列宽一键生成",
+    "Enter a whole number 1–480 for the per-lane width.": "请输入 1–480 的整数作为每轨宽度。",
+    "Enter a whole number 4–1600 for the panel total width.": "请输入 4–1600 的整数作为面板总宽。",
+    "skin.ini or the 4K section is missing.": "缺少 skin.ini 或 4K 段。",
+    "Generate ColumnWidth: %s": "生成列宽：%s",
+    "ColumnWidth generator applied (%s): %s%s": "列宽生成已应用（%s）：%s%s",
 }
 
 _ZH_ALIASES = {

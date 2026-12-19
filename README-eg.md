@@ -96,9 +96,11 @@ From top to bottom:
 
 How to read the table:
 
-- **Bar / Circle** refer to the judgement-line base and geometry family of the setup: **Bar (brick / bar skin)** puts the judgement line at 456, **Circle (round skin)** puts it at 475 (leaving room below for the glow, moved up by 5 overall); the names come from the original design.
+- **Bar / Circle** refer to the judgement-line base and geometry family of the setup: **Bar (brick / bar skin)** puts the judgement line at 456, **Circle (round skin)** puts it at 475 (leaving room below for the glow, moved up by 5 overall); the names come from the original design. The 475 here is **HitPosition**; the round skin's width base is covered in the next bullet.
 - **Fixed Playfield (fixed total width)**: the overall stage width is fixed, so each lane gets narrower as the key count grows. **Fixed Lane (fixed per-lane width)**: each lane keeps its width, so the total width grows with the key count. The width scheme in the table applies to all key counts — it is not set for one particular K.
-- **For Mapper** uses narrow lanes (33 each) and aligns the lanes to the right at 17/18K so they do not exceed the 5:4 stage; at other key counts it stays centred with the same narrow lanes.
+- The two **Circle** presets belong to the Fixed Playfield family but use the **480 base**: total width = `480 × 0.618 ≈ 296.6` (1–9K) / doubled (10–18K), so 4K = 74 wide / start 178, HitPosition 475.
+- **For Mapper** belongs to the Fixed Lane family but uses **narrow 33 lanes**: every lane is 33 wide, centred at 1–16K and right-aligned at 17/18K so it does not exceed the 5:4 stage; HitPosition 475.
+- Both of these are **special geometries shipped with presets**; the generic baselines for `Apply Layout` and the ColumnWidth generator in the `.ini editor` are still Fixed Lane 57 and Fixed Playfield 456×0.618 (see Tier 3).
 - All 8 bundled default presets save the **line judgement line style**. Want an outline judgement line? Apply a preset first, then go to the **Judgement line style** sub-tab under **Tweaks** in Tier 3, choose **Outline judgement line style**, and click **Apply**. To reuse it with one click later, save your own setup as a preset (see "Saving your own setup" below; remember to tick `skin.ini`).
 
 ### Creating / editing presets
@@ -250,19 +252,23 @@ On the left is a **live preview**; on the right are the **parameter table** and 
 | **Keys** | 1–18K; switching changes the preview and the parameter table to that key count's `[Mania]` section |
 | **Client** | `stable` / `lazer` (affects some parameter help and hints) |
 | **Aspect** | Preview screen aspect ratio: `16:9` `16:10` `4:3` `5:4` `5:3` `25:16`, or type `1600x1024` / `1.5625` |
-| **Layout** | Two rule sets: `Fixed Lane` / `Fixed Playfield` (see the table below) |
-| **4+6K** | 10K only: switches to the special 4+6 layout (10 lanes of width 100 + negative spacing overlap) |
-| **Apply Layout** | Writes the current layout rules into the root `skin.ini` (all key-count sections) |
-| **Refresh** | Rereads the root `skin.ini` and syncs the dropdowns back to the actual layout in the file |
+| **Layout** | Chooses the baseline used by **Apply Layout** / the **ColumnWidth generator**: `Fixed Lane` / `Fixed Playfield` (see the table below); it does not recognize the current ini and does not change the preview or file automatically |
+| **4+6K** | Used with the buttons above: only 10K uses the special 4+6 layout (10 lanes of width 100 + negative spacing overlap). On opening / refreshing the ini it reflects whether 10K already has a negative `ColumnSpacing`; the Layout dropdown is not auto-synced |
+| **Apply Layout** | Writes the baseline selected in the Layout dropdown into the root `skin.ini` (all key-count sections; handles 10K too when 4+6K is ticked) |
+| **Refresh** | Rereads the root `skin.ini` and discards un-applied pending edits; only the 4+6K checkbox is synced — the Layout dropdown keeps the baseline you selected |
 
-**Layout rules:**
+**Layout rules (the two generic baselines for `Apply Layout` and the ColumnWidth generator):**
 
 | Layout | Rule |
 |---|---|
 | **Fixed Lane** | All key counts: `ColumnStart = 85`, each lane **57** wide (9K total width 513, right edge 598); 10–18K are also 57, and osu! scales the overflow itself |
 | **Fixed Playfield** | Total width = `456 × 0.618` (1–9K) / double that (10–18K); each lane = total width ÷ key count, rounded; `ColumnStart = 326 − total width/2` (326 is the 16:9 golden-section point at 61.8% from the right); 4K = width 70 / start 186 |
 
-> The dropdown is only a "preview / edit target": if you select Fixed Lane while the file is still Fixed Playfield, the parameter table and preview follow Fixed Lane rules — **the file is not changed**. Only **Apply Layout** writes it. **Refresh** or a restart syncs the dropdown back to the actual layout in the file.
+> **Special preset geometries (not separate Apply Layout options):** the two round-skin presets belong to the Fixed Playfield family but use the **480 base** (`480 × 0.618 ≈ 296.6`): 4K = 74 wide / start 178, HitPosition 475; For Mapper belongs to the Fixed Lane family but uses **33** per lane (centred at 1–16K, right-aligned at 17/18K), HitPosition 475. These live only in the presets' `skin.ini` snapshots.
+>
+> The Layout dropdown and 4+6K **do not identify or classify the current ini**: they only choose which baseline **Apply Layout** and the **ColumnWidth generator** use. Changing the dropdown does not change the preview, parameter table, or file — it only updates the generator hint; the table and preview always show the actual values in `skin.ini` (plus your pending edit).
+>
+> Only clicking **Apply Layout** writes the selected baseline into every key-count section — in essence it resets the layout to the generic baseline. So clicking it while a round-skin / For Mapper preset is loaded overwrites 74/178 or the 33 narrow lanes with 70/186 or 57. To tweak just one thing, edit the parameter directly or use the **ColumnWidth generator** below.
 >
 > In the default presets, the Bar family puts the judgement line at 456; this skin's Circle-family presets put it at 475 (room for the ring glow below); For Mapper uses judgement line 475 and narrow lanes of 33.
 
@@ -280,8 +286,25 @@ On the left is a **live preview**; on the right are the **parameter table** and 
 | **Refresh** | Rereads `skin.ini`; discards un-applied changes |
 
 > Remember to press `Apply` after editing a parameter, otherwise it is only a preview; switching away clears the pending value.
+
+**ColumnWidth generator:**
+
+When the `ColumnWidth` row is selected, a "ColumnWidth generator" appears below the edit box. It uses the **Layout** dropdown above as its mode; enter a whole number and click **Generate & Apply** to write all key-count sections at once:
+
+| Mode | The number you enter | Generation rule |
+|---|---|---|
+| **Fixed Lane** | The width of each lane | Every key count uses this lane width; `ColumnStart = 85` |
+| **Fixed Playfield** | The panel total width for 1–9K | 4–9K: each lane width = total width ÷ K, rounded; 10–18K: total width is **doubled**; **1–3K: lane width is fixed to the 4K lane width** (not total ÷ K); `ColumnStart = 326 − actual total width (lane width × K)/2` |
+
+- Scope: applies to **4–18K** in one go; 1–3K follow 4K as in the table (Fixed Lane also uses the width you entered).
+- It also writes `ColumnStart`, clears negative `ColumnSpacing`, and writes `SplitStages` / `ColumnLineWidth` per the baseline; `NoteImage`, colours, and `HitPosition` are left alone. Example: Fixed Playfield `300` → 4K 75 wide / start 176; 1–3K all 75 wide; 5K 60 / 176; 9K 33 / 178; 10K 60 / 26; 17K 35 / 29; 18K 33 / 29.
+- Validation: Fixed Lane accepts integers **1–480** (per-lane width); Fixed Playfield accepts integers **4–1600** (1–9K total width). Invalid input shows a warning and writes nothing.
+- **4+6K**: when ticked and 10K is already in the special 4+6K layout, the generator leaves 10K untouched and only changes the other K values; if 10K is not yet 4+6K, it first generates the special 4+6K 10K layout. With 4+6K unticked, 10K is generated as a normal 10K and the standard NoteImage mapping is restored.
+- Each **Generate & Apply** is a separate operation (one snapshot, undoable via **Restore last backup**); with an outline judgement line active it auto-follows, and on failure it reports and falls back to the line style.
+
+> If the outline judgement line is active, changing `ColumnWidth` / `HitPosition` / applying a layout / generating column widths regenerates the rings/frames for the new geometry automatically; generation failure (including an invalid, missing, or out-of-range ColumnWidth outside 1–480) switches back to the line style and reports it in the status bar.
 >
-> If the outline judgement line is active, changing `ColumnWidth` / `HitPosition` / applying a layout regenerates the rings/frames for the new geometry automatically; only if generation fails does it switch back to the line style and report it in the status bar.
+> **Only Pastel Palette ships 4+6K assets**: enabling 4+6K under Vivid / O2jam etc. temporarily uses Pastel's 4+6K atlas for 10K; turning 4+6K off restores the standard mapping for the original palette.
 
 ### Tweaks
 
@@ -356,7 +379,7 @@ The fourth sub-tab has just two radio options plus `Current: …` / `Pending: �
 - Applying a preset saved on a Notes baseline (no Custom Note snapshot): clears the current Custom Note state and generated images, and restores the preset's Notes baseline / line-style snapshot.
 - **Confirmation dialog**: when creating a new preset while the current style is outline, or editing a preset whose saved style is outline, without `skin.ini` ticked → clicking Save pops up `askokcancel`:
 
-  > With the ring judgement line style active, you should tick the current skin.ini. Are you sure you want to leave it unticked?
+  > With the ring judgement line style, you should tick the current skin.ini. Are you sure you want to leave it unticked?
 
   Cancel → stay in the dialog; OK → save, but the preset **does not include** the judgement-line style or layout-related ring/frame generated images / snapshots (no `skin.ini` stored). Applying that preset does not change the current judgement-line style; it only saves/applies pure image content such as sizes, Custom Notes, Combo/Hit. Line style does not trigger the dialog. Old presets (without tweaks images / Custom Note state) remain compatible.
 
