@@ -277,7 +277,7 @@ On the left is a **live preview**; on the right are the **parameter table** and 
 - **Click a row**: an edit field for that parameter + parameter help appears below (including osu!'s official default, stable/lazer differences).
 - **Change the value**: the preview updates immediately (pending), but **nothing is written to the file**.
 - **Press `Apply` (in the parameter area) or Enter**: writes the value into the current key-count section of the root `skin.ini` (only that line changes; the rest of the formatting is preserved).
-- **Switch Keys / Layout / Refresh**: pending un-applied edits are cleared.
+- **Switch Keys / Refresh**: pending un-applied edits are cleared (switching Layout / 4+6K only updates the generator hint and does not clear pending edits).
 
 | Button | What it does |
 |---|---|
@@ -285,7 +285,7 @@ On the left is a **live preview**; on the right are the **parameter table** and 
 | **Apply Layout** | Writes the whole layout geometry (ColumnStart/ColumnWidth/ColumnSpacing/ColumnLineWidth, etc.) into all key-count sections |
 | **Refresh** | Rereads `skin.ini`; discards un-applied changes |
 
-> Remember to press `Apply` after editing a parameter, otherwise it is only a preview; switching away clears the pending value.
+> Remember to press `Apply` after editing a parameter, otherwise it is only a preview; switching Keys or refreshing clears the pending value (switching Layout / 4+6K does not).
 
 **ColumnWidth generator:**
 
@@ -298,7 +298,7 @@ When the `ColumnWidth` row is selected, a "ColumnWidth generator" appears below 
 
 - Scope: applies to **4–18K** in one go; 1–3K follow 4K as in the table (Fixed Lane also uses the width you entered).
 - It also writes `ColumnStart`, clears negative `ColumnSpacing`, and writes `SplitStages` / `ColumnLineWidth` per the baseline; `NoteImage`, colours, and `HitPosition` are left alone. Example: Fixed Playfield `300` → 4K 75 wide / start 176; 1–3K all 75 wide; 5K 60 / 176; 9K 33 / 178; 10K 60 / 26; 17K 35 / 29; 18K 33 / 29.
-- Validation: Fixed Lane accepts integers **1–480** (per-lane width); Fixed Playfield accepts integers **4–1600** (1–9K total width). Invalid input shows a warning and writes nothing.
+- Validation: Fixed Lane accepts integers **1–480** (per-lane width); Fixed Playfield accepts integers **4–1600** (1–9K total width). Invalid input shows a warning and writes nothing. With a very small total width (e.g. 4), each lane width is clamped to at least 1, so zero-width lanes are never generated.
 - **4+6K**: when ticked and 10K is already in the special 4+6K layout, the generator leaves 10K untouched and only changes the other K values; if 10K is not yet 4+6K, it first generates the special 4+6K 10K layout. With 4+6K unticked, 10K is generated as a normal 10K and the standard NoteImage mapping is restored.
 - Each **Generate & Apply** is a separate operation (one snapshot, undoable via **Restore last backup**); with an outline judgement line active it auto-follows, and on failure it reports and falls back to the line style.
 
