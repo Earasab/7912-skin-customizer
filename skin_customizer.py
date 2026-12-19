@@ -1106,7 +1106,7 @@ def refresh_ring_after_change(root, dry_run=False):
             apply_judge_style(root, "line")
         except Exception:
             pass
-        return {"ok": False, "auto_line": True, "error": "note style is not the circle one"}
+        return {"ok": True, "auto_line": True, "error": "note style is not the circle one"}
     try:
         return apply_judge_style(root, "ring")
     except Exception as e:
@@ -1114,32 +1114,7 @@ def refresh_ring_after_change(root, dry_run=False):
             apply_judge_style(root, "line")
         except Exception:
             pass
-        return {"ok": False, "auto_line": True, "error": str(e)}
-
-
-def apply_preset_judge_line(root, mode, dry_run=False):
-    """预设应用里的 Judgment line 类别（在 notes 之后执行）。
-
-    ring 需要当前音符是圆球；不满足或动态生成失败时切回横线并返回 skipped 原因，
-    不让整个预设应用失败到一半。
-    """
-    if mode == "line":
-        return apply_judge_style(root, "line", dry_run=dry_run)
-    if mode != "ring":
-        return {"ok": False, "error": "unknown judgement line mode: %r" % (mode,)}
-    base = {"ok": True, "scheme": "judge/ring", "deleted": [], "written": [],
-            "dry_run": dry_run, "sections": 0}
-    cur = current_notes_selection(root)
-    if not (cur and is_circle_ring_style(cur[1])):
-        apply_judge_style(root, "line", dry_run=dry_run)
-        base["skipped"] = "judgment line: ring mode needs circle notes — switched to line mode"
-        return base
-    try:
-        return apply_judge_style(root, "ring", dry_run=dry_run)
-    except Exception as e:
-        apply_judge_style(root, "line", dry_run=dry_run)
-        base["skipped"] = "judgment line: ring generation failed (%s) — switched to line mode" % e
-        return base
+        return {"ok": True, "auto_line": True, "error": str(e)}
 
 
 def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True,
@@ -2048,7 +2023,7 @@ def _make_layout_apply_fn(method, col, score, combo, hit, variant=None, forced_1
 
 
 def save_preset(presets_dir, name, notes, columnwidth_ini_src,
-                score_percent, selection_mod, cover_src, desc="", judgment_line=None):
+                score_percent, selection_mod, cover_src, desc=""):
     """Create a new preset subfolder and return its metadata dict.
 
     * name                 — display name (may repeat; the folder id is unique).
@@ -2058,7 +2033,6 @@ def save_preset(presets_dir, name, notes, columnwidth_ini_src,
      * selection_mod        — variant name str or None.
      * cover_src            — path to a cover image to copy in, or None.
      * desc                 — free-text description / note (optional).
-     * judgment_line        — "ring" / "line" / None (None = skip this category).
     """
     os.makedirs(presets_dir, exist_ok=True)
     preset_id = "p_" + uuid.uuid4().hex[:12]
@@ -2092,7 +2066,6 @@ def save_preset(presets_dir, name, notes, columnwidth_ini_src,
         "columnwidth": cw_ref,
         "score_percent": score_percent,
         "selection_mod": selection_mod,
-        "judgment_line": judgment_line if judgment_line in ("ring", "line") else None,
     }
     with open(os.path.join(pdir, PRESET_META), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
@@ -2101,7 +2074,7 @@ def save_preset(presets_dir, name, notes, columnwidth_ini_src,
 
 
 def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
-                score_percent, selection_mod, cover_src, judgment_line=None):
+                score_percent, selection_mod, cover_src):
     """Update an EXISTING preset in place, keeping its id and created date.
 
     * cw_mode        — "remove" (drop Column Width) | "keep" (leave stored
@@ -2113,7 +2086,6 @@ def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
     * notes / score_percent / selection_mod — final values to store (already
                        resolved by the caller: keep stored, None to drop, or the
                        current tab snapshot for a newly-enabled category).
-    * judgment_line  — "ring" / "line" / None (None = drop this category).
     """
     pdir = os.path.join(presets_dir, preset_id)
     mpath = os.path.join(pdir, PRESET_META)
@@ -2174,7 +2146,7 @@ def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
     meta["columnwidth"] = cw_ref
     meta["score_percent"] = score_percent
     meta["selection_mod"] = selection_mod
-    meta["judgment_line"] = judgment_line if judgment_line in ("ring", "line") else None
+    meta.pop("judgment_line", None)   # 已撤掉的第 5 类：旧文件里若残留则清掉
     with open(mpath, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
     meta["dir"] = pdir
@@ -2237,8 +2209,6 @@ def preset_summary(meta):
                  if meta.get("score_percent") else "Score Percent: — (skip)")
     lines.append(f"Selection Mod: {meta['selection_mod']}"
                  if meta.get("selection_mod") else "Selection Mod: — (skip)")
-    jl = meta.get("judgment_line")
-    lines.append(f"Judgment line: {jl} mode" if jl else "Judgment line: — (skip)")
     return "\n".join(lines)
 
 
@@ -3070,7 +3040,7 @@ class App(tk.Tk):
         self.status.set(msg)
 
     def snapshot_selection(self):
-        """Read what is currently selected in the other tabs (+ Notes' judgement-line mode). Used when
+        """Read what is currently selected in the four other tabs. Used when
         creating a new preset. Returns a dict; each category may be None/empty
         so the New-preset dialog can offer to skip it."""
         # Notes: capture BOTH the tap style and the long-note style so Apply
@@ -3095,8 +3065,7 @@ class App(tk.Tk):
         sp = self.tab_sp.var.get() or None
         sm = self.tab_sm.var.get() or None
         return {"notes": notes, "columnwidth_ini": cw_ini,
-                "score_percent": sp, "selection_mod": sm,
-                "judgment_line": current_judge_style(self.output_root)}
+                "score_percent": sp, "selection_mod": sm}
 
     def run_apply(self, func, *args, tag="apply", label=None, inside=None, **kwargs):
         """所有单步 Apply 的统一入口：整状态快照 → func(root, …, dry_run=False) → 提交快照。
@@ -3230,15 +3199,13 @@ class App(tk.Tk):
             else:
                 skipped.append(f"selection-mod {smn} (not found in source)")
 
-        # -- Judgment line（圆环 / 横线）--
-        jln = meta.get("judgment_line")
-        if jln in ("ring", "line"):
-            ops.append((apply_preset_judge_line, (self.output_root, jln)))
-        elif jln:
-            skipped.append(f"judgment-line {jln} (unknown)")
-        # 最后按最终 ini/圆球轮廓再对齐一次环生成物：覆盖
-        #   - 旧预设（无 judgment_line 字段）的 ini 快照里自带的 ring block；
-        #   - 预设 notes 把圆球贴图换成了不同透明边距的圆球。
+        # 判定线模式没有单独的预设类别：它本来就写在 skin.ini 快照里
+        # （KeyImageN/ND 块 + StageHint + KeysUnderNotes）。最后按最终 ini/圆球轮廓
+        # 再对齐一次环生成物：
+        #   - 快照自带 ring block（保存预设时圆环模式开着）→ 动态生成/复用环图并保留圆环；
+        #   - 快照是横线 → 无操作；
+        #   - 快照 ring block 但 notes 换成了非圆球 → 自动切回横线并记入跳过原因；
+        #   - 预设没带 skin.ini 快照 → 按当前根目录状态决定（圆环开着就确保环图仍对齐）。
         ops.append((refresh_ring_after_change, (self.output_root,)))
 
         if not ops:
@@ -3265,11 +3232,12 @@ class App(tk.Tk):
         for inf in infos:
             if not isinstance(inf, dict):
                 continue
-            if inf.get("skipped"):
-                skipped.append(inf["skipped"])
             if inf.get("auto_line"):
-                skipped.append("judgment line: ring textures could not be regenerated — switched to line mode (%s)"
-                               % (inf.get("auto_line_error") or ""))
+                err = inf.get("auto_line_error") or inf.get("error") or ""
+                if "circle" in err:
+                    skipped.append("judgment line: ring mode needs circle notes — switched to line mode")
+                else:
+                    skipped.append("judgment line: ring textures could not be regenerated — switched to line mode (%s)" % err)
         self.sync_all_tabs()
         # 状态栏只报“应用了哪个预设 + 跳过了什么”；文件/state 明细看「操作日志」页
         msg = t("Preset applied: %s") % meta.get("name", "")
@@ -3295,12 +3263,12 @@ class PresetTab(ttk.Frame):
         tk.Label(self, text=t("Preset"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(10, 2))
         tk.Label(self,
-                 text=t("A preset bundles your current choices from the other tabs "
-                        "into one fixed combo.\n"
-                        "Set up Notes / skin.ini / Score Percent / Selection Mod / "
-                        "Judgment line the way you like, then click \"New preset\" to "
-                        "snapshot them. Applying a preset re-applies every category it "
-                        "stored; skipped categories are left untouched."),
+                 text=t("A preset bundles your current choices from the other four "
+                        "tabs into one fixed combo.\n"
+                        "Set up Notes / skin.ini / Score Percent / Selection Mod the "
+                        "way you like, then click \"New preset\" to snapshot them. "
+                        "Applying a preset re-applies every category it stored; skipped "
+                        "categories are left untouched."),
                  justify="left", wraplength=760, padx=12).pack(anchor="w")
 
         toolbar = tk.Frame(self)
@@ -3401,11 +3369,11 @@ class PresetTab(ttk.Frame):
         not stored) grabs the current tab selection."""
         editing = meta is not None
         snap = self.app.snapshot_selection()
-        CATS = ["notes", "columnwidth", "score_percent", "selection_mod", "judgment_line"]
+        CATS = ["notes", "columnwidth", "score_percent", "selection_mod"]
 
         dlg = tk.Toplevel(self)
         dlg.title(t("Edit preset") if editing else t("New preset"))
-        dlg.geometry("520x590")
+        dlg.geometry("520x540")
         dlg.transient(self)
         dlg.grab_set()
 
@@ -3439,9 +3407,6 @@ class PresetTab(ttk.Frame):
             if key == "selection_mod":
                 return (bool(meta.get("selection_mod")) if editing
                         else bool(snap["selection_mod"]))
-            if key == "judgment_line":
-                return (bool(meta.get("judgment_line")) if editing
-                        else bool(snap.get("judgment_line")))
             return False
 
         pre_enabled = {k: stored_cat(k) for k in CATS}
@@ -3469,9 +3434,6 @@ class PresetTab(ttk.Frame):
                 return s["score_percent"] or "— none"
             elif key == "selection_mod":
                 return s["selection_mod"] or "— none"
-            elif key == "judgment_line":
-                v = s.get("judgment_line")
-                return (t("Ring mode") if v == "ring" else t("Line mode") if v == "line" else "—")
             return "—"
 
         def add_check(key, title, value_text, initial_checked, disabled):
@@ -3514,9 +3476,6 @@ class PresetTab(ttk.Frame):
                       else "— none stored")
             sp_txt = meta.get("score_percent") or "— none stored"
             sm_txt = meta.get("selection_mod") or "— none stored"
-            jl = meta.get("judgment_line")
-            jl_txt = (t("Ring mode") if jl == "ring" else t("Line mode")
-                      if jl == "line" else "— none stored")
         else:
             n = snap["notes"]
             notes_txt = "— nothing selected"
@@ -3531,8 +3490,6 @@ class PresetTab(ttk.Frame):
                       else "— no root skin.ini")
             sp_txt = snap["score_percent"] or "— none"
             sm_txt = snap["selection_mod"] or "— none"
-            jl = snap.get("judgment_line")
-            jl_txt = t("Ring mode") if jl == "ring" else t("Line mode")
 
         # new mode disables a category with nothing to store; edit mode keeps
         # every category enabled so a previously-skipped one can be ticked on.
@@ -3544,8 +3501,6 @@ class PresetTab(ttk.Frame):
                   (not editing) and not pre_enabled["score_percent"])
         add_check("selection_mod", "Selection Mod", sm_txt, pre_enabled["selection_mod"],
                   (not editing) and not pre_enabled["selection_mod"])
-        add_check("judgment_line", "Judgment line", jl_txt, pre_enabled["judgment_line"],
-                  (not editing) and not pre_enabled["judgment_line"])
 
         # cover chooser.
         # NB: when EDITING, we do NOT pre-load the existing cover path into
@@ -3604,9 +3559,6 @@ class PresetTab(ttk.Frame):
             r_sm = resolve("selection_mod", snap["selection_mod"],
                            (meta.get("selection_mod") if editing else None))
             sm = None if r_sm == "EXCLUDE" else r_sm
-            r_jl = resolve("judgment_line", snap.get("judgment_line"),
-                           (meta.get("judgment_line") if editing else None))
-            jl = None if r_jl == "EXCLUDE" else r_jl
             # Column width: handle separately because the stored value is a
             # *dict* {"skin_ini": ...} — NOT a file path.  Passing it to
             # edit_preset's cw_ini_src would crash on os.path.isfile(dict).
@@ -3637,20 +3589,19 @@ class PresetTab(ttk.Frame):
                     return
                 try:
                     saved = edit_preset(self.app.presets_dir, meta["id"], name, desc,
-                                        notes, cw_mode, cw_ini, sp, sm, cover_state["path"],
-                                        judgment_line=jl)
+                                        notes, cw_mode, cw_ini, sp, sm, cover_state["path"])
                 except Exception as e:
                     messagebox.showerror(title, f"Could not save preset:\n{e}")
                     return
                 self.app.set_status(f"Preset '{name}' updated.")
             else:
-                if not (notes or cw_ini or sp or sm or jl):
+                if not (notes or cw_ini or sp or sm):
                     messagebox.showwarning(title,
                                            t("Select at least one category to store."))
                     return
                 try:
                     saved = save_preset(self.app.presets_dir, name, notes, cw_ini, sp, sm,
-                                        cover_state["path"], desc=desc, judgment_line=jl)
+                                        cover_state["path"], desc=desc)
                 except Exception as e:
                     messagebox.showerror(title, f"Could not save preset:\n{e}")
                     return

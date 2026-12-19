@@ -59,10 +59,12 @@ The preset folder (`presets/{id}/`) stores:
 
 - **Preset name**: required
 - **Preset description / note**: free text
-- **Include categories**: `Notes` / `skin.ini` / `Score Percent` / `Selection Mod` / `Judgment line` (`ring` hollow ring / `line` horizontal line; Combo/hit tweaks are stored automatically when present)
+- **Include categories**: `Notes` / `skin.ini` / `Score Percent` / `Selection Mod` (Combo/hit tweaks are stored automatically when present)
   - ticked = stored, unticked = skipped
   - at least one category must be ticked
 - **Cover image**: optional; `Choose…` to pick one
+
+> **Judgement line (line / ring) is not a separate category**: it is already written in `skin.ini` (`KeyImageN/ND` block, `StageHint`, `KeysUnderNotes`) and is saved/restored by the **full `skin.ini` snapshot** — visible in the Ini preview / snapshot. If a preset only ticks `Notes` (not `skin.ini`), it does not change the current judgement-line mode.
 
 **Edit preset:**
 
@@ -94,6 +96,7 @@ In the "Circle skin judgement line mode" box at the bottom of the Notes tab, **t
   - **Ball size is detected dynamically**: the ring inner diameter is not hard-coded — it comes from the alpha bounding box of the current circle ball PNG (`NoteImage1`). Adding transparent padding around the ball shrinks the visible ball, and the ring shrinks/re-centres to match. The old "don't edit column widths in ring mode" footnote is gone.
   - **Static baked images**: the read-only `Assets/JudgementLine/ring-circle-*` stay in this intermediate version as a **pixel-exact validation golden + fallback**: only when dynamic generation fails and the ball still has the default outline (210×190 / alpha 190×190) does it fall back to them (status bar says `static fallback`). Dynamic output is pixel-identical to all 21 baked pairs. A final version can drop these static ring files (`empty.png` and the line `mania-stage-hint.png` are still required).
   - **Pixel density**: `@2x` at **3.2 px/unit** (2× the 1.6 logical density), which stays crisp at 1440p/2K; native 4K density is left for later.
+  - **With presets**: there is no separate preset category — the mode rides inside the `skin.ini` snapshot. If a ring snapshot is applied together with a non-circle `Notes` selection, the preset automatically falls back to line mode and reports it as skipped in the status bar/warning. A preset without a `skin.ini` snapshot leaves the current mode untouched.
 
 ### Custom color (tint)
 
