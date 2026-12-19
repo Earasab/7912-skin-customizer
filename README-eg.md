@@ -27,7 +27,7 @@ A small graphical tool: swap customizable parts of the **7912** osu!mania skin *
 ## 2. Window overview
 
 - **Top**: six tabs (left to right): **Preset**, **Notes**, **Score Percent**, **Selection Mod**, **.ini editor**, **Tweaks**
-- **Bottom**: status bar + `Settings…` / `Restore last backup` buttons
+- **Bottom**: status bar + `Settings…` / `Restore last backup` buttons (the latter opens a debug-log-style "last operation / backup log" window showing what the last operation changed, with the actual restore button inside)
 
 > **Press Apply to write.** Selecting without pressing Apply changes nothing.
 >
@@ -49,7 +49,7 @@ The preset folder (`presets/{id}/`) stores:
 | Button | What it does |
 |---|---|
 | **New preset** | Opens a dialog: name, note, tick the categories to store → Save |
-| **Apply** | Applies the selected preset to the skin (auto-backup first) |
+| **Apply** | Applies the selected preset to the skin (whole-state snapshot first) |
 | **Delete** | Deletes the selected preset (not recoverable) |
 | **Edit** | Change name / note / cover; untick a category to drop it |
 | **Refresh** | Re-reads the presets folder |
@@ -94,7 +94,7 @@ Tint a chosen part and adjust its opacity:
 
 | Button | What it does |
 |---|---|
-| **Apply color** | Tints the target → writes derived textures to `Custom/notes/{id}/` → points that target's paths in `skin.ini` at them → refreshes the `.ini editor` preview |
+| **Apply color** | Tints the target → writes derived textures to `Assets/Custom/notes/{id}/` → points that target's paths in `skin.ini` at them → refreshes the `.ini editor` preview |
 | **Restore default** | Points the paths back at `Assets/Notes/...` and clears the custom color parameters |
 
 > Tinting is **multiplicative** (source color × target color, alpha preserved): solid sprites become the target color; the alpha gradient of hold bodies is kept.
@@ -189,31 +189,43 @@ Adjust the root's **Combo numbers** and **mania hit textures**: color, opacity, 
 | Button | What it does |
 |---|---|
 | **Apply Combo** | Overwrites the root `combo-*.png` (including @2x) with the Combo adjustments |
-| **Restore Combo** | Restores Combo to the factory images (from `Custom/orig/combo/`) |
+| **Restore Combo** | Restores Combo to the factory images (from `Assets/Custom/orig/combo/`) |
 | **Apply Hit** | Overwrites the current hit image with its adjustments |
-| **Restore Hit** | Restores the hit images to the factory ones (from `Custom/orig/hit/`) |
+| **Restore Hit** | Restores the hit images to the factory ones (from `Assets/Custom/orig/hit/`) |
 
 **How it works:**
 
-- Before the first apply, the root originals are saved to **`Custom/orig/`** (factory snapshot)
+- Before the first apply, the root originals are saved to **`Assets/Custom/orig/`** (factory snapshot)
 - Apply regenerates from the factory snapshot and overwrites the root files (repeated edits never stack)
 - **Opacity 100% = fully opaque**: the original combo digits are only ~20% opaque and hits ~75%; 100% makes them fully opaque
 - After applying, the `.ini editor` preview is refreshed
 
-> ⚠️ Do not delete `Custom/orig/` — it is the factory reference for Restore. If it is missing, Restore falls back to `backup/latest`; if neither exists it reports that nothing can be restored.
+> ⚠️ Do not delete `Assets/Custom/orig/` — it is the factory reference for Restore. If it is missing, Restore reports that there are no factory originals to restore (it never substitutes uncertain images). Use Restore last backup to undo the most recent operation, or re-apply Combo/Hit once while the root images are still the factory ones to recreate `orig/`.
 
 ---
 
-## 9. Backup & restore
+## 9. Backup & restore (one unified snapshot)
 
 | Feature | What it does |
 |---|---|
-| **Auto backup** | Before every Apply, replaced files are saved to `backup/latest` |
-| **Restore last backup** (bottom-right) | Undoes the **most recent** Apply |
-| **`Custom/orig/`** | Factory snapshot of Combo / Hit, used by `Restore Combo` / `Restore Hit` |
-| **Notes → Restore default** | Points note paths back at `Assets/...` (originals were never modified) |
+| **Auto snapshot** | Before every operation that can change the skin (Apply preset / notes / layout / score percent / selection mod / judgement line mode / tint / Combo / Hit / Restore default / Restore Combo, Hit / `.ini` parameter edits…), the whole writable state *before* the operation is saved to `backup/latest/` |
+| **Restore last backup** (bottom-right) | Opens a **debug-log-style** "last operation / backup log" window: what the last operation overwrote, deleted, or newly created, and which `state.json` keys changed. The actual restore button ("Restore this backup") lives inside that window |
+| **Restore = exact undo** | Writes back overwritten/deleted files; removes files created by that operation (e.g. tint output under `Assets/Custom/notes/…`, `Assets/Custom/orig/…`); restores `state.json` (`last_tap` / `last_ln` / `judge_style`); refreshes every tab (Notes selection, judgement line mode, `.ini` editor) |
+| **The restore itself can be undone** | The pre-restore state becomes the new `backup/latest`: click Restore last backup → Restore this backup again to undo the restore (the log label shows "Restore last backup (undo/redo: …)") |
+| **`Assets/Custom/orig/`** | Factory snapshot of Combo / Hit used by Restore Combo / Restore Hit (also inside the snapshot scope) |
+| **Notes → Restore default** | Points note paths back at `Assets/...` (originals were never modified; tint files previously generated under `Assets/Custom/notes/…` stay until a snapshot restore removes them as files created by that operation) |
 
-> Presets are backed up before applying as well. `backup/latest` keeps only the latest step; for earlier states look in `backup/` manually.
+**What the snapshot covers**
+
+- **Scope**: every top-level file of the skin root (`skin.ini`, `tweaks.json`, Combo/Hit, score-percent, selection-mod icons…) + `Assets/Custom/**` (tint outputs, orig factory snapshots) + `state.json`.
+- **Not included**: read-only material folders (`Assets/Notes` and the other three), presets, `settings.json`, the program itself.
+- **No change, no overwrite**: an operation that changes nothing (e.g. Restore default on an untinted skin) keeps the previous snapshot.
+- **Every extra file gets removed**: on restore, any file in scope that is not in the snapshot (including files you manually dropped in after the operation) is deleted — the "new files" section of the log lists each one, so check it before restoring.
+- **One slot**: `backup/latest/` holds only the most recent operation; there is no history stack.
+- **Changing the output root clears it**: switching the skin root in Settings / Relocate drops the old snapshot so skin A's backup can never be restored into skin B.
+- **Layout**: `backup/latest/manifest.json` (operation label / time / root / file hashes / state hash) + `backup/latest/files/<relative path>` + `backup/latest/state.json`.
+
+> A full snapshot is about 206 files / 1 MB (a bit more after tints or Combo/Hit) — that is what lets restore match the log exactly. The old gaps (only a few touched files backed up, `tweaks.json`/`state.json` missing, newly created files left behind, `current_notes_selection=None` after tint → Restore default → Restore backup) are all fixed.
 
 ---
 
@@ -225,7 +237,7 @@ Adjust the root's **Combo numbers** and **mania hit textures**: color, opacity, 
 4. **Don't run two instances at once** (both would write `skin.ini` and backups).
 5. **Switch skins or restart osu! after applying**: osu! caches textures.
 6. **Moving the program**: `presets/`, `settings.json`, `state.json` live next to the program; copying only the exe won't bring presets. In standalone mode the skin path is absolute — if osu! moves, use `Settings…` → `Relocate / re-detect all paths`.
-7. **Don't delete `Custom/orig/`**; `Custom/notes/` may be removed (Restore default clears the parameters).
+7. **Don't manually delete `Assets/Custom/`** (especially `orig/`). Restore default only re-points notes at `Assets/`; it does not delete derived tint files.
 8. **Presets get bigger**: modified textures are copied into the preset folder (modified only).
 9. To go back to the default textures: `Restore` for Combo/Hit; `Restore default` for Notes.
 
@@ -239,7 +251,7 @@ Adjust the root's **Combo numbers** and **mania hit textures**: color, opacity, 
   skin_customizer.py    # source
   README-zh.md / README-eg.md
   presets/              # presets (travel with the program)
-  backup/               # backup of the most recent Apply
+  backup/               # one-slot snapshot: latest/{manifest.json, files/, state.json}
   settings.json         # paths + language
   state.json            # last applied tap/LN styles
 ```
@@ -249,9 +261,10 @@ Skin root (`7912 v1.5/`):
 ```
 skin.ini                # root config (written by the .ini editor)
 tweaks.json             # texture tweak parameters
-Custom/                 # player customizations (can be backed up / removed as a whole)
-  notes/{id}/…          # custom note color scheme
-  orig/combo/           # Combo factory snapshot
-  orig/hit/             # Hit factory snapshot
-Assets/                 # read-only materials (never modified)
+Assets/                 # material folders
+  Notes/ …              # read-only materials (plus score-percent / selection-mod / JudgementLine)
+  Custom/               # created on demand (first tint, Combo or Hit apply)
+    notes/{id}/…        # custom note color scheme (derived PNGs + meta.json + mapping.json)
+    orig/combo/         # Combo factory snapshot
+    orig/hit/           # Hit factory snapshot
 ```

@@ -1,14 +1,16 @@
 """贴图调整（tweaks）底层：颜色空间转换、染色/透明/缩放、自定义 note 方案与原始快照。
 
 约定（见对话中的设计确认）：
-- Assets/ 只读，永不修改。
-- Note 自定义配色 → 派生图放 皮肤根/Custom/notes/{id}/，改 ini 的 NoteImage 路径指向它。
-- Combo / Hit → 覆盖根目录原图（+备份）；首次覆盖前把根目录原图存 Custom/orig/{combo,hit}/（出厂快照）。
+- Assets/ 里的只读素材（Notes、score-percent、selection-mod、JudgementLine）永不修改；
+  派生/自建贴图统一放 Assets/Custom/（与那 4 个素材目录并排）。
+- Note 自定义配色 → 派生图放 Assets/Custom/notes/{id}/，改 ini 的 NoteImage 路径指向它。
+- Combo / Hit → 覆盖根目录原图；首次覆盖前把根目录原图存 Assets/Custom/orig/{combo,hit}/（出厂快照）。
 - tweaks.json 在皮肤根（与 skin.ini 同级），记录参数。
 - 染色 = 乘色（RGB × 目标色，alpha 保留）；纯色图下 ≈ 平涂，gradient LN 的 alpha 渐变保留。
 """
 from __future__ import annotations
 
+import filecmp
 import json
 import os
 import re
@@ -16,11 +18,190 @@ import shutil
 
 from PIL import Image
 
-CUSTOM_DIR = "Custom"
-ORIG_DIR = "Custom/orig"
-NOTES_DIR = "Custom/notes"
+CUSTOM_DIR = "Assets/Custom"
+ORIG_DIR = "Assets/Custom/orig"
+NOTES_DIR = "Assets/Custom/notes"
+LEGACY_CUSTOM_DIR = "Custom"          # 旧位置（仅迁移兼容）
+LEGACY_NOTES_DIR = "Custom/notes"
 TWEAKS_JSON = "tweaks.json"
 NOTE_SUFFIXES = ("", "H", "L")
+
+
+def custom_note_scheme(value):
+    """NoteImage 值若指向自定义染色方案，返回 scheme id（同时识别新/旧目录），否则 None。"""
+    norm = str(value or "").strip().replace("\\", "/")
+    for prefix in (NOTES_DIR + "/", LEGACY_NOTES_DIR + "/"):
+        if norm.lower().startswith(prefix.lower()):
+            rest = norm[len(prefix):]
+            if "/" in rest:
+                return rest.split("/", 1)[0]
+    return None
+
+
+def is_custom_note_value(value):
+    return custom_note_scheme(value) is not None
+
+
+def _fix_mapping_keys(data):
+    """mapping.json 的 key：旧 Custom/notes/... → Assets/Custom/notes/...（兼容反斜杠/大小写）。"""
+    nd, changed = {}, False
+    legacy = LEGACY_NOTES_DIR.lower() + "/"
+    for k, v in data.items():
+        nk = str(k).replace("\\", "/")
+        if nk.lower().startswith(legacy):
+            nk = NOTES_DIR + "/" + nk[len(legacy):]
+            changed = True
+        nd[nk] = v
+    return nd, changed
+
+
+def migrate_legacy_custom(root):
+    """把旧版 皮肤根/Custom/ 搬到 Assets/Custom/，并改写 skin.ini / mapping.json 里的旧路径。
+
+    安全性：
+    - 先容错解码（errors="replace"，与 _read_ini 一致）并在内存里算好新 ini，再动文件；
+    - 目标已存在：内容相同则去重删旧文件；内容不同则保留新位置版本、旧文件原地保留（不静默覆盖）；
+    - 移动中途出错：把已移动的文件移回原位，再抛出（ini 尚未写，保持旧状态可用）。
+    只做一次（以后再调用：Custom 不存在、ini 里也无旧路径 → 0 改动）。返回搬动/去重的文件数。
+    """
+    old = os.path.join(root, *LEGACY_CUSTOM_DIR.split("/"))
+    new = os.path.join(root, *CUSTOM_DIR.split("/"))
+    moved = 0
+    # 1) 预计算 skin.ini 改写（不写盘）：NoteImage 值 Custom/notes/... 或 Custom\notes\... → Assets/Custom/notes/
+    ini_p = os.path.join(root, "skin.ini")
+    ini_new = None
+    if os.path.isfile(ini_p):
+        raw = open(ini_p, "rb").read()
+        bom = raw.startswith(b"\xef\xbb\xbf")
+        text = raw.decode("utf-8-sig", errors="replace")
+        crlf = "\r\n" in text
+        norm = text.replace("\r\n", "\n")
+        legacy_prefix = LEGACY_NOTES_DIR.lower() + "/"
+        new_prefix = NOTES_DIR.lower() + "/"
+
+        def _fix_note_line(m):
+            prefix, value = m.group(1), m.group(2)
+            v = value.replace("\\", "/")
+            low = v.lower()
+            if low.startswith(legacy_prefix):
+                return prefix + NOTES_DIR + "/" + v[len(legacy_prefix):]
+            if low.startswith(new_prefix):
+                return prefix + NOTES_DIR + "/" + v[len(new_prefix):]
+            return m.group(0)                  # 普通 Assets/Notes 行原样不动
+
+        fixed = re.sub(r"(?im)^(\s*NoteImage[^:\n]*:\s*)(.*?)\s*$", _fix_note_line, norm)
+        if fixed != norm:
+            data = (fixed.replace("\n", "\r\n") if crlf else fixed).encode("utf-8")
+            if bom:
+                data = b"\xef\xbb\xbf" + data
+            ini_new = data
+    # 2) 移动文件（目标冲突时保留新位置版本；完全相同则去重）
+    if os.path.isdir(old):
+        moved_files = []
+        try:
+            for dp, _dn, fns in os.walk(old):
+                rel = os.path.relpath(dp, old)
+                for fn in fns:
+                    src = os.path.join(dp, fn)
+                    dst = os.path.join(new, rel, fn)
+                    if os.path.exists(dst):
+                        same = False
+                        try:
+                            same = (os.path.getsize(src) == os.path.getsize(dst)
+                                    and filecmp.cmp(src, dst, shallow=False))
+                        except OSError:
+                            same = False
+                        if same:
+                            os.remove(src)
+                            moved += 1
+                        continue              # 冲突：保留新版本，旧文件留在 Custom/
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    shutil.move(src, dst)
+                    moved_files.append((src, dst))
+                    moved += 1
+        except Exception:
+            for src, dst in reversed(moved_files):
+                try:
+                    if os.path.isfile(dst) and not os.path.exists(src):
+                        os.makedirs(os.path.dirname(src), exist_ok=True)
+                        shutil.move(dst, src)
+                except Exception:
+                    pass
+            raise
+        # 只删空目录；有冲突文件留下的 Custom/ 保留
+        for dp, _dn, _fns in os.walk(old, topdown=False):
+            try:
+                if not os.listdir(dp):
+                    os.rmdir(dp)
+            except OSError:
+                pass
+    # 3) 写回 ini（文件已就位）
+    if ini_new is not None:
+        with open(ini_p, "wb") as f:
+            f.write(ini_new)
+    # 4) mapping.json 的 key（dest_rel）
+    ndir = os.path.join(new, "notes")
+    if os.path.isdir(ndir):
+        for sid in os.listdir(ndir):
+            mp = os.path.join(ndir, sid, "mapping.json")
+            if not os.path.isfile(mp):
+                continue
+            try:
+                data = json.load(open(mp, "r", encoding="utf-8"))
+            except Exception:
+                continue
+            nd, changed = _fix_mapping_keys(data)
+            if changed:
+                with open(mp, "w", encoding="utf-8") as f:
+                    json.dump(nd, f, indent=2, ensure_ascii=False)
+    return moved
+
+
+def notes_meta_from_custom(root, sid=None):
+    """tweaks.json["notes"] 丢失时，从染色方案目录的 meta.json / mapping.json 反推 (palette, tap, ln)。"""
+    bases = [os.path.join(root, *NOTES_DIR.split("/")), os.path.join(root, *LEGACY_NOTES_DIR.split("/"))]
+    sids = [sid] if sid else []
+    if not sids:
+        for base in bases:
+            if os.path.isdir(base):
+                sids += sorted(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d)))
+    for s in sids:
+        for base in bases:
+            d = os.path.join(base, s)
+            if not os.path.isdir(d):
+                continue
+            meta = {}
+            try:
+                meta = json.load(open(os.path.join(d, "meta.json"), "r", encoding="utf-8"))
+            except Exception:
+                meta = {}
+            pal, tap, ln = meta.get("palette"), meta.get("tap"), meta.get("ln")
+            if pal and tap and ln:
+                return pal, tap, ln
+            try:
+                mp = json.load(open(os.path.join(d, "mapping.json"), "r", encoding="utf-8"))
+            except Exception:
+                mp = {}
+            for _dest, src in mp.items():
+                norm = str(src).replace("\\", "/").rstrip("/")
+                m = re.match(r"(?i)^(?:Assets/)?Notes/([^/]+)/([^/]+)/", norm)
+                if not m:
+                    continue
+                pal = pal or m.group(1)
+                scheme = m.group(2)
+                base_fn = os.path.splitext(os.path.basename(norm))[0]
+                if base_fn.lower().endswith("@2x"):
+                    base_fn = base_fn[:-3]
+                base_fn = re.sub(r"-\d+$", "", base_fn)
+                if base_fn.lower().endswith("l"):
+                    ln = ln or scheme
+                elif not base_fn.lower().endswith("h"):
+                    tap = tap or scheme
+            if not ln and tap and "ln&tap" in tap.lower():
+                ln = tap                      # 一体方案（LN&Tap- circle）同时提供 tap 与 LN
+            if pal and tap and ln:
+                return pal, tap, ln
+    return None
 
 
 # --------------------------------------------------------------------------- #
@@ -233,7 +414,7 @@ def save_tweaks(root, data):
 # Custom/orig（Combo/Hit 的出厂快照）
 # --------------------------------------------------------------------------- #
 def ensure_orig(root, inputs):
-    """首次覆盖前把根目录原图存进 Custom/orig（只存一次，不覆盖已有快照）。
+    """首次覆盖前把根目录原图存进 Assets/Custom/orig（只存一次，不覆盖已有快照）。
 
     inputs: [(src_filename, group)]，group ∈ {"combo", "hit"}。
     返回新存的文件列表。
@@ -253,7 +434,7 @@ def ensure_orig(root, inputs):
 
 
 def restore_orig(root, group, backup_fn=None):
-    """把 Custom/orig/<group> 的出厂图拷回根目录（还原/重置）。返回恢复的文件列表。"""
+    """把 Assets/Custom/orig/<group> 的出厂图拷回根目录（还原/重置）。返回恢复的文件列表。"""
     d = os.path.join(root, ORIG_DIR, group)
     if not os.path.isdir(d):
         return []
@@ -322,7 +503,7 @@ def _file_list(root, group):
 
 
 def ensure_group_orig(root, group):
-    """首次覆盖前把根目录当前图存 Custom/orig/<group>/（只存一次）。"""
+    """首次覆盖前把根目录当前图存 Assets/Custom/orig/<group>/（只存一次）。"""
     files = _file_list(root, group)
     return ensure_orig(root, [(fn, group) for fn in files])
 
@@ -347,7 +528,7 @@ def _rgb_from_params(params):
 
 
 def apply_combo(root, params):
-    """按参数（从 Custom/orig 源重新生成，幂等）覆盖根目录 combo 图。返回写文件数。"""
+    """按参数（从 Assets/Custom/orig 源重新生成，幂等）覆盖根目录 combo 图。返回写文件数。"""
     ensure_group_orig(root, "combo")
     rgb = _rgb_from_params(params)
     alpha = float((params or {}).get("alpha", 1.0))
@@ -365,7 +546,7 @@ def apply_combo(root, params):
 
 
 def apply_hit(root, key, params):
-    """按参数（从 Custom/orig 源）覆盖某个 hit 图（含 @2x）。key ∈ HIT_FILES。返回写文件数。"""
+    """按参数（从 Assets/Custom/orig 源）覆盖某个 hit 图（含 @2x）。key ∈ HIT_FILES。返回写文件数。"""
     files = _hit_files_for_key(root, key)
     if not files:
         return 0
@@ -382,8 +563,11 @@ def apply_hit(root, key, params):
     return n
 
 
-def restore_hit(root, key, backup_dir=None):
-    """仅还原单个 hit 键（如 '300'）对应的出厂图（含 @2x），不影响其他 hit 图。"""
+def restore_hit(root, key):
+    """仅还原单个 hit 键（如 '300'）对应的出厂图（含 @2x），不影响其他 hit 图。
+
+    只认 Assets/Custom/orig/hit/ 的出厂快照；orig 被删就返回 0（不再拿 backup/latest 顶替：
+    撤销首次着色后 latest 里是着色图，当作出厂图写回会假还原）。"""
     fn_base = HIT_FILES.get(key)
     if not fn_base:
         return 0
@@ -396,37 +580,19 @@ def restore_hit(root, key, backup_dir=None):
         if os.path.isfile(src):
             shutil.copy2(src, os.path.join(root, cand))
             n += 1
-    if n:
-        return n
-    if backup_dir and os.path.isdir(backup_dir):
-        for cand in cands:
-            src = os.path.join(backup_dir, cand)
-            if os.path.isfile(src):
-                shutil.copy2(src, os.path.join(root, cand))
-                n += 1
     return n
 
 
-def restore_group(root, group, backup_dir=None):
-    """从 Custom/orig/<group>/ 拷回根目录。返回恢复的文件数。
+def restore_group(root, group):
+    """从 Assets/Custom/orig/<group>/ 拷回根目录。返回恢复的文件数。
 
-    orig 缺失时（例如被误删）回退到程序的 backup/latest（Apply 前的一步备份），
-    再没有则返回 0（UI 应提示无出厂快照）。
+    只认出厂快照；orig 缺失（例如被误删）返回 0，UI 提示无出厂快照。
+    不再回退 backup/latest：统一快照让「恢复上次备份」可精确撤销最近操作，
+    而 latest 可能保存的是着色后的状态，当作出厂图写回会变成假还原。
     """
     d = _orig_dir(root, group)
     if os.path.isdir(d) and os.listdir(d):
         return len(restore_orig(root, group))
-    if backup_dir and os.path.isdir(backup_dir):
-        n = 0
-        for fn in os.listdir(backup_dir):
-            if group == "combo":
-                ok = fn.startswith("combo-") and fn.endswith(".png")
-            else:
-                ok = fn.startswith("mania-hit") and fn.endswith(".png")
-            if ok:
-                shutil.copy2(os.path.join(backup_dir, fn), os.path.join(root, fn))
-                n += 1
-        return n
     return 0
 
 
@@ -536,15 +702,15 @@ def _note_source_value(root, value, mapping, palette, tap, ln):
     """Return the pre-tint (Assets/Notes/...) ini value for a NoteImage field.
 
     Re-applying a color must always start from the original asset, never from
-    the already-tinted Custom/notes image (that would compound the tint).
+    the already-tinted Assets/Custom/notes image (that would compound the tint).
     The old destination -> source mapping is reused when usable; otherwise the
     original path is rebuilt from the palette / tap / ln scheme convention.
     """
     norm = str(value).replace("\\", "/")
-    if not norm.startswith(NOTES_DIR + "/"):
+    if not is_custom_note_value(norm):
         return value
     orig = mapping.get(norm)
-    if orig and not str(orig).replace("\\", "/").startswith(NOTES_DIR + "/"):
+    if orig and not is_custom_note_value(orig):
         return orig
     base = os.path.splitext(os.path.basename(norm))[0]
     if base.lower().endswith("@2x"):
@@ -572,7 +738,7 @@ def _note_source_value(root, value, mapping, palette, tap, ln):
 
 def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="tint",
                       target=None):
-    """对当前 ini 引用的 note 贴图染色/透明 → 生成 Custom/notes/{id}/ → 改 ini 路径。
+    """对当前 ini 引用的 note 贴图染色/透明 → 生成 Assets/Custom/notes/{id}/ → 改 ini 路径。
 
     - target: None = 全部；或 NOTE_TARGETS 的值（如 "1" / "1H" / "1L"）只处理该目标。
     - 源图只读（Assets/...）；不修改（重复染色始终从原图重新生成）。
@@ -582,7 +748,6 @@ def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="t
     """
     sid = note_scheme_id(palette, tap, ln)
     scheme_dir = os.path.join(root, NOTES_DIR, sid)
-    os.makedirs(scheme_dir, exist_ok=True)
     mapping_path = os.path.join(scheme_dir, "mapping.json")
     mapping = {}
     if os.path.isfile(mapping_path):
@@ -591,8 +756,9 @@ def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="t
                 mapping = json.load(f)
         except Exception:
             mapping = {}
-    generated = set()
-    fields = 0
+    # 先只做匹配（不改 ini / 不建目录）：0 个目标匹配时应是纯 no-op，
+    # 不能留下空方案目录，也不能把上一次操作的快照顶掉。
+    plan = []
     for sec, field, value in _note_paths(ini):
         source_value = _note_source_value(root, value, mapping, palette, tap, ln)
         src_files = _find_note_source_files(root, source_value)
@@ -603,6 +769,13 @@ def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="t
             stem = stem[:-3]
         if target and _target_of_basename(stem) != target:
             continue
+        plan.append((sec, field, source_value, src_files, stem))
+    if not plan:
+        return {"id": sid, "mapping": {}, "fields": 0}
+    os.makedirs(scheme_dir, exist_ok=True)
+    generated = set()
+    fields = 0
+    for sec, field, source_value, src_files, stem in plan:
         dest_rel = "%s/%s/%s" % (NOTES_DIR, sid, stem)         # ini 用：无扩展名 / 无 @2x / 无帧号
         for src_file in src_files:
             src_rel = os.path.relpath(src_file, root).replace("\\", "/")
@@ -620,21 +793,27 @@ def build_note_scheme(root, ini, palette, tap, ln, rgb, alpha=1.0, color_mode="t
         fields += 1
     with open(mapping_path, "w", encoding="utf-8") as f:
         json.dump(mapping, f, indent=2, ensure_ascii=False)
+    # 供 tweaks.json["notes"] 丢失时恢复 (palette, tap, ln)（也是 current_notes_selection 的兜底）
+    try:
+        with open(os.path.join(scheme_dir, "meta.json"), "w", encoding="utf-8") as f:
+            json.dump({"id": sid, "palette": palette, "tap": tap, "ln": ln}, f,
+                      indent=2, ensure_ascii=False)
+    except OSError:
+        pass
     return {"id": sid, "mapping": mapping, "fields": fields}
 
 
 def active_note_scheme(root, ini):
-    """检测 ini 当前是否指向某个 Custom/notes/{id} 方案；返回 id 或 None。"""
+    """检测 ini 当前是否指向某个 Assets/Custom/notes/{id} 方案（识别旧路径）；返回 id 或 None。"""
     for _sec, _field, value in _note_paths(ini):
-        norm = value.replace("\\", "/")
-        m = re.match(r"Custom/notes/([^/]+)/", norm)
-        if m:
-            return m.group(1)
+        sid = custom_note_scheme(value)
+        if sid:
+            return sid
     return None
 
 
 def restore_note_scheme(root, ini, scheme_id=None):
-    """把 ini 里指向 Custom/notes/{id}（或全部 Custom/notes/）的路径改回源（Assets/...）。返回改回字段数。"""
+    """把 ini 里指向 Assets/Custom/notes/{id}（或旧 Custom/notes/）的路径改回源（Assets/...）。返回改回字段数。"""
     if scheme_id:
         sids_filter = {scheme_id}
     else:
@@ -658,11 +837,9 @@ def restore_note_scheme(root, ini, scheme_id=None):
     palette, tap, ln = notes.get("palette"), notes.get("tap"), notes.get("ln")
     changed = 0
     for sec, field, value in _note_paths(ini):
-        norm = value.replace("\\", "/")
-        m = re.match(r"Custom/notes/([^/]+)/", norm)
-        if not m:
+        sid = custom_note_scheme(value)
+        if not sid:
             continue
-        sid = m.group(1)
         if sids_filter is not None and sid not in sids_filter:
             continue
         src = _note_source_value(root, value, _get_mapping(sid), palette, tap, ln)

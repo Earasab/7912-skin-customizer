@@ -50,6 +50,7 @@ Author: built for skin "7912 v1.5" by 7912.
 """
 
 import argparse
+import contextlib
 import glob
 import json
 import math
@@ -62,7 +63,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 from datetime import datetime
 
-from data.i18n import t, set_lang, get_lang
+from data.i18n import t, set_lang, get_lang, t_pair, t_pair_lang
 
 from PIL import Image, ImageDraw, ImageTk
 
@@ -76,6 +77,7 @@ try:
     from data.commands import NOTE_LAYOUT
     from data.param_help import WIKI_URL, help_for, client_diff_for
     from data import tweaks as _tw
+    from data.backup import SnapshotStore, same_root, format_log
     from data.catalog import Catalog
     from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
@@ -685,47 +687,13 @@ def plan_delete(root, scheme):
     return del_set
 
 
-# Plan B backup policy: always keep ONLY the most-recent snapshot under
-# backup/latest/ (overwrite, never create new folders) → zero growth.
-# "Restore last backup" reads from this single folder. Any older timestamped
-# subfolders are pruned after each apply (see App.run_apply).
-BACKUP_LATEST = "latest"
-
 # Preset folder layout constants (presets/<id>/preset.json + skin.ini)
 PRESET_META = "preset.json"
 PRESET_INI = "skin.ini"
 PRESET_COVER = "cover"
 
 
-def _prepare_latest_backup(backup_base):
-    """Reset the single Plan-B backup folder to EMPTY and return its path.
-
-    Called before every backup so `backup/latest/` holds ONLY the files touched
-    by the most recent single operation — not a pile-up of files from earlier,
-    non-overlapping operations."""
-    bdir = os.path.join(backup_base, BACKUP_LATEST)
-    if os.path.isdir(bdir):
-        shutil.rmtree(bdir)
-    os.makedirs(bdir)
-    return bdir
-
-
-def backup_files(root, names, backup_dir):
-    """Copy the given root files (those that exist) into backup_dir. Returns count."""
-    os.makedirs(backup_dir, exist_ok=True)
-    n = 0
-    for name in names:
-        src = os.path.join(root, name)
-        if os.path.isfile(src):
-            dst = os.path.join(backup_dir, name)
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copy2(src, dst)
-            n += 1
-    return n
-
-
-def apply_scheme(root, scheme, do_backup=True, backup_base=None, dry_run=False,
-                 exclude_heads=False):
+def apply_scheme(root, scheme, dry_run=False, exclude_heads=False):
     """Apply a Notes scheme. Returns a dict describing actions taken.
 
     `exclude_heads=True` copies every file EXCEPT the head images
@@ -739,19 +707,13 @@ def apply_scheme(root, scheme, do_backup=True, backup_base=None, dry_run=False,
         write_set = {n for n in scheme.files if n not in HEADS}
     else:
         write_set = set(scheme.files)
-    affected = del_set | write_set
     info = {"scheme": f"{scheme.palette}/{scheme.name}", "deleted": [], "written": [],
-            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+            "dry_run": dry_run}
 
     if dry_run:
         info["deleted"] = sorted(del_set)
         info["written"] = sorted(write_set)
         return info
-
-    if do_backup and backup_base:
-        bdir = _prepare_latest_backup(backup_base)
-        info["backed_up"] = backup_files(root, affected, bdir)
-        info["backup_dir"] = bdir if info["backed_up"] else None
 
     for name in sorted(del_set):
         p = os.path.join(root, name)
@@ -828,7 +790,7 @@ def _notes_block(k, palette, tap, ln, notes_prefix, notes_dir,
             if old_h:
                 old_norm = old_h.replace("\\", "/")
                 same_pal = (head_mode == "preserve"
-                            or old_norm.startswith("Custom/notes/")
+                            or _tw.is_custom_note_value(old_norm)
                             or ("/" + palette + "/") in ("/" + old_norm))
                 if same_pal:
                     head = old_h
@@ -903,7 +865,7 @@ def current_notes_selection(root):
         if palette and tap and ln:
             break
     if not (palette and tap and ln):
-        # A recolored note set points every NoteImage at Custom/notes/...; the
+        # A recolored note set points every NoteImage at Assets/Custom/notes/...; the
         # palette/tap/ln it was derived from is recorded in tweaks.json.
         try:
             with open(os.path.join(root, "tweaks.json"), "r", encoding="utf-8") as f:
@@ -911,6 +873,22 @@ def current_notes_selection(root):
             palette = palette or notes.get("palette") or None
             tap = tap or notes.get("tap") or None
             ln = ln or notes.get("ln") or None
+        except Exception:
+            pass
+    if not (palette and tap and ln):
+        # 最后的兜底：tweaks.json["notes"] 缺失/被清（例如旧版备份/手动删过）时，
+        # 从 ini 当前指向的染色方案目录（meta.json / mapping.json）反推配色与方案。
+        try:
+            custom_sid = None
+            for raw_val in re.findall(r"(?im)^\s*NoteImage\d+[HL]?\s*:\s*(.+?)\s*$", text):
+                custom_sid = _tw.custom_note_scheme(raw_val)
+                if custom_sid:
+                    break
+            rec = _tw.notes_meta_from_custom(root, custom_sid)
+            if rec:
+                palette = palette or rec[0]
+                tap = tap or rec[1]
+                ln = ln or rec[2]
         except Exception:
             pass
     if palette and tap and ln:
@@ -1059,7 +1037,7 @@ def _judge_ring_block(k, widths, hit):
     return "\n".join(lines)
 
 
-def apply_judge_style(root, mode, do_backup=True, backup_base=None, dry_run=False):
+def apply_judge_style(root, mode, dry_run=False):
     """Switch the judgement line between the default horizontal line and the
     hollow-ring (KeyImage) style by editing the ROOT skin.ini.
 
@@ -1072,7 +1050,7 @@ def apply_judge_style(root, mode, do_backup=True, backup_base=None, dry_run=Fals
     """
     ini = os.path.join(root, "skin.ini")
     info = {"ok": True, "scheme": "judge/%s" % mode, "deleted": [], "written": ["skin.ini"],
-            "backed_up": 0, "backup_dir": None, "dry_run": dry_run, "sections": 0}
+            "dry_run": dry_run, "sections": 0}
     if not os.path.isfile(ini):
         info.update(ok=False, error="skin.ini not found")
         return info
@@ -1083,12 +1061,7 @@ def apply_judge_style(root, mode, do_backup=True, backup_base=None, dry_run=Fals
     if mode == "ring":
         missing = missing_ring_assets(root)
         if missing:
-            raise ValueError("缺少圆环贴图：%s —— 请确认皮肤目录里有预先烘焙的 Assets/JudgementLine。" % ", ".join(missing[:6]))
-    if do_backup and backup_base:
-        bdir = _prepare_latest_backup(backup_base)
-        shutil.copy2(ini, os.path.join(bdir, "skin.ini"))
-        info["backed_up"] = 1
-        info["backup_dir"] = bdir
+            raise ValueError(t("Missing ring textures: %s\nPlease make sure the skin contains the pre-baked Assets/JudgementLine folder.") % ", ".join(missing[:6]))
     text, bom, crlf = _read_ini(ini)
     parts = re.split(r"(?m)(?=^\[Mania\]\s*$)", text)
     head, sections = parts[0], parts[1:]
@@ -1129,8 +1102,7 @@ def apply_judge_style(root, mode, do_backup=True, backup_base=None, dry_run=Fals
 
 
 def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True,
-                  do_backup=True, backup_base=None, dry_run=False,
-                  head_mode="preserve", keep_custom=False):
+                  dry_run=False, head_mode="preserve", keep_custom=False):
     """Rewrite NoteImage lines in the ROOT skin.ini to point at the shared
     texture library (no files are copied).
 
@@ -1140,7 +1112,7 @@ def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True
     scheme has no head file for a note, the existing head path is kept.
     `exclude_heads=True` ("Apply tap only") always preserves existing heads.
     `keep_custom=True` keeps columns currently pointing at a Tweaks tint
-    (Custom/notes/...) — only for preset apply, where the preset's own tint
+    (Assets/Custom/notes/...) — only for preset apply, where the preset's own tint
     images are restored first and must survive the Notes rewrite. Manual
     "Apply Tap / Apply Long" replaces the whole note look, tint included.
     """
@@ -1150,9 +1122,6 @@ def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True
     if dry_run:
         return {"ok": True, "dry_run": True, "palette": palette, "tap": tap, "ln": ln,
                 "deleted": [], "written": ["skin.ini"]}
-    if do_backup and backup_base:
-        bdir = _prepare_latest_backup(backup_base)
-        shutil.copy2(ini, os.path.join(bdir, "skin.ini"))
     if exclude_heads:
         head_mode = "preserve"
     text, bom, crlf = _read_ini(ini)
@@ -1185,7 +1154,7 @@ def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True
             if not keep_custom:
                 continue
             m = re.match(r"(?i)^\s*NoteImage(\d+)([HLT]?)\s*:\s*(.+?)\s*$", line)
-            if m and "custom/notes/" in m.group(3).replace("\\", "/").lower():
+            if m and _tw.is_custom_note_value(m.group(3)):
                 old_custom[(int(m.group(1)), m.group(2).upper())] = line
         cleaned = "\n".join(l for l in b.split("\n")
                             if not re.match(r"(?i)^\s*NoteImage\d+", l))
@@ -1210,8 +1179,7 @@ def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True
     _write_ini(ini, new, bom, crlf)
     return {"ok": True, "sections": changed, "palette": palette, "tap": tap, "ln": ln,
             "scheme": "notes/%s/%s/%s" % (palette, tap, ln),
-            "deleted": [], "written": ["skin.ini"],
-            "backed_up": 1 if (do_backup and backup_base) else 0}
+            "deleted": [], "written": ["skin.ini"]}
 
 
 GEOM_FIELDS = ("ColumnWidth", "ColumnStart", "ColumnSpacing", "SplitStages",
@@ -1270,20 +1238,15 @@ def apply_columnwidth_fields(root, template_path):
     return {"ok": True, "sections": len(out)}
 
 
-def apply_columnwidth(root, variant, do_backup=True, backup_base=None, dry_run=False):
+def apply_columnwidth(root, variant, dry_run=False):
     dest = os.path.join(root, "skin.ini")
     info = {"scheme": f"columnwidth/{variant['name']}", "deleted": [], "written": [],
-            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+            "dry_run": dry_run}
     if dry_run:
         info["written"] = ["skin.ini"]
         if os.path.isfile(dest):
             info["deleted"] = ["skin.ini"]
         return info
-    if do_backup and backup_base and os.path.isfile(dest):
-        bdir = _prepare_latest_backup(backup_base)
-        shutil.copy2(dest, os.path.join(bdir, "skin.ini"))
-        info["backed_up"] = 1
-        info["backup_dir"] = bdir
     # v1.5: only the geometry fields are taken from the variant; the root ini's
     # NoteImage paths and colours stay, then the LN drawers are re-pointed to
     # whatever width the new ColumnWidth implies.
@@ -1345,10 +1308,10 @@ def geometry_for(mode, k, four_six=False):
     }
 
 
-def apply_width_rule(root, mode, four_six=False, do_backup=True, backup_base=None, dry_run=False):
+def apply_width_rule(root, mode, four_six=False, dry_run=False):
     """Rewrite the geometry of the ROOT skin.ini from the rule (no ini template).
 
-    Preserves existing NoteImage paths (including Custom/notes/... custom colors)
+    Preserves existing NoteImage paths (including Assets/Custom/notes/... custom colors)
     across all key counts. Only touches 10K NoteImage lines when toggling 4+6K
     on or off.
     """
@@ -1357,9 +1320,6 @@ def apply_width_rule(root, mode, four_six=False, do_backup=True, backup_base=Non
         return {'ok': False, 'error': 'skin.ini not found'}
     if dry_run:
         return {'ok': True, 'dry_run': True, 'deleted': [], 'written': ['skin.ini']}
-    if do_backup and backup_base:
-        bdir = _prepare_latest_backup(backup_base)
-        shutil.copy2(ini, os.path.join(bdir, 'skin.ini'))
     # Snapshot current standard note selection & any active custom-note scheme BEFORE edits
     sel_before = current_notes_selection(root)
     text, bom, crlf = _read_ini(ini)
@@ -1464,8 +1424,7 @@ def apply_width_rule(root, mode, four_six=False, do_backup=True, backup_base=Non
     new = head.rstrip('\n') + '\n\n' + '\n\n'.join(out) + '\n'
     _write_ini(ini, new, bom, crlf)
     return {'ok': True, 'scheme': 'columnwidth/%s%s' % (mode, '+4&6K' if four_six else ''),
-            'deleted': [], 'written': ['skin.ini'],
-            'backed_up': 1 if (do_backup and backup_base) else 0}
+            'deleted': [], 'written': ['skin.ini']}
 
 
 def _snapshot_preset_tweaks(root, preset_dir):
@@ -1483,7 +1442,7 @@ def _snapshot_preset_tweaks(root, preset_dir):
     notes = tdata.get("notes") or {}
     sid = notes.get("scheme")
     if sid:
-        src = os.path.join(root, "Custom", "notes", sid)
+        src = os.path.join(root, *_tw.NOTES_DIR.split("/"), sid)
         if os.path.isdir(src):
             for dp, _dn, fns in os.walk(src):
                 for fn in fns:
@@ -1534,7 +1493,7 @@ def _apply_preset_tweaks(root, preset_dir):
         for dp, _dn, fns in os.walk(ndir):
             for fn in fns:
                 sf = os.path.join(dp, fn)
-                tf = os.path.join(root, "Custom", "notes",
+                tf = os.path.join(root, *_tw.NOTES_DIR.split("/"),
                                   os.path.relpath(sf, ndir))
                 os.makedirs(os.path.dirname(tf), exist_ok=True)
                 shutil.copy2(sf, tf)
@@ -1542,7 +1501,7 @@ def _apply_preset_tweaks(root, preset_dir):
     for group in ("combo", "hit"):
         gdir = os.path.join(src, group)
         if os.path.isdir(gdir):
-            # Snapshot factory originals into Custom/orig/<group>/ BEFORE
+            # Snapshot factory originals into Assets/Custom/orig/<group>/ BEFORE
             # overwriting root files with preset's tweaked images!
             _tw.ensure_group_orig(root, group)
             for fn in os.listdir(gdir):
@@ -1563,17 +1522,10 @@ def _apply_preset_tweaks(root, preset_dir):
     return n
 
 
-def apply_preset_tweaks(root, preset_dir, do_backup=True, backup_base=None,
-                        dry_run=False):
-    """Apply a preset's tweaks snapshot as a normal apply operation.
-
-    Returns the standard info dict so run_apply_batch can include every file
-    it will overwrite (root combo/hit images, Custom/notes files, tweaks.json)
-    in the combined backup before anything is written.
-    """
+def apply_preset_tweaks(root, preset_dir, dry_run=False):
+    """Apply a preset's tweaks snapshot (images + tweaks.json) to the skin root."""
     src = os.path.join(preset_dir, "tweaks")
-    info = {"scheme": "tweaks", "deleted": [], "written": [],
-            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+    info = {"scheme": "tweaks", "deleted": [], "written": [], "dry_run": dry_run}
     if not os.path.isdir(src):
         return info
     targets = set()
@@ -1584,7 +1536,7 @@ def apply_preset_tweaks(root, preset_dir, do_backup=True, backup_base=None,
         for dp, _dn, fns in os.walk(ndir):
             for fn in fns:
                 rel = os.path.relpath(os.path.join(dp, fn), ndir)
-                targets.add(os.path.join("Custom", "notes", rel).replace("\\", "/"))
+                targets.add((_tw.NOTES_DIR + "/" + rel).replace("\\", "/"))
     for group in ("combo", "hit"):
         gdir = os.path.join(src, group)
         if os.path.isdir(gdir):
@@ -1594,15 +1546,11 @@ def apply_preset_tweaks(root, preset_dir, do_backup=True, backup_base=None,
     info["written"] = sorted(targets)
     if dry_run:
         return info
-    if do_backup and backup_base:
-        bdir = _prepare_latest_backup(backup_base)
-        info["backed_up"] = backup_files(root, targets, bdir)
-        info["backup_dir"] = bdir if info["backed_up"] else None
     _apply_preset_tweaks(root, preset_dir)
     return info
 
 
-def apply_ini_snapshot(root, variant, do_backup=True, backup_base=None, dry_run=False):
+def apply_ini_snapshot(root, variant, dry_run=False):
     """用预设保存的完整 skin.ini 快照覆盖根目录（整份复制，不做字段级合并）。
 
     预设的 ini 是完整文件快照：NoteImage 路径、各 K 的列宽/ColumnStart、判定线
@@ -1610,24 +1558,24 @@ def apply_ini_snapshot(root, variant, do_backup=True, backup_base=None, dry_run=
     """
     dest = os.path.join(root, "skin.ini")
     info = {"scheme": "skin.ini/%s" % variant.get("name", "preset"),
-            "deleted": [], "written": ["skin.ini"],
-            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+            "deleted": [], "written": ["skin.ini"], "dry_run": dry_run}
     src = variant.get("file", "")
     if not os.path.isfile(src):
         return {"ok": False, "error": "preset skin.ini missing", "deleted": [],
                 "written": [], "scheme": "skin.ini"}
     if dry_run:
         return info
-    if do_backup and backup_base and os.path.isfile(dest):
-        bdir = _prepare_latest_backup(backup_base)
-        shutil.copy2(dest, os.path.join(bdir, "skin.ini"))
-        info["backed_up"] = 1
-        info["backup_dir"] = bdir
     shutil.copy2(src, dest)
+    # 旧预设的 ini 快照可能仍写着 Custom/notes/...；迁到 Assets/Custom/notes/...
+    try:
+        _tw.migrate_legacy_custom(root)
+    except Exception:
+        import traceback
+        traceback.print_exc()
     return info
 
 
-def apply_score_percent(root, variant, do_backup=True, backup_base=None, dry_run=False):
+def apply_score_percent(root, variant, dry_run=False):
     # score-percent 是"两套 × 原版/@2x"共四个文件：default（白色 % 图标）、
     # middle（透明长条）。应用时把原版和 @2x 一起复制，避免根目录里混搭。
     name = "score-percent.png"
@@ -1638,15 +1586,11 @@ def apply_score_percent(root, variant, do_backup=True, backup_base=None, dry_run
     dest = os.path.join(root, name)
     dest2x = os.path.join(root, name2x)
     info = {"scheme": f"score-percent/{variant['name']}", "deleted": [], "written": [],
-            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+            "dry_run": dry_run}
     names = [name] + ([name2x] if has2x else [])
     if dry_run:
         info["written"] = names
         return info
-    if do_backup and backup_base:
-        bdir = _prepare_latest_backup(backup_base)
-        info["backed_up"] = backup_files(root, names, bdir)
-        info["backup_dir"] = bdir if info["backed_up"] else None
     for n in names:
         p = os.path.join(root, n)
         if os.path.isfile(p):
@@ -1660,7 +1604,7 @@ def apply_score_percent(root, variant, do_backup=True, backup_base=None, dry_run
     return info
 
 
-def apply_selection_mod(root, variant, do_backup=True, backup_base=None, dry_run=False):
+def apply_selection_mod(root, variant, dry_run=False):
     # Only icons that belong to SOME selection-mod variant are "managed".
     # Icons that live ONLY in the skin root — selection-mod-key1..9.png, and any
     # custom root-only mod icon — are unmanaged and must survive a variant
@@ -1684,17 +1628,11 @@ def apply_selection_mod(root, variant, do_backup=True, backup_base=None, dry_run
     del_names = sorted(n for n in root_files if n in managed and n not in src_files)
 
     info = {"scheme": f"selection-mod/{variant['name']}", "deleted": [], "written": [],
-            "backed_up": 0, "backup_dir": None, "dry_run": dry_run}
+            "dry_run": dry_run}
     if dry_run:
         info["deleted"] = del_names
         info["written"] = sorted(src_files)
         return info
-    if do_backup and backup_base:
-        bdir = _prepare_latest_backup(backup_base)
-        # Back up BOTH the deleted AND the overwritten (written) icons, so
-        # "Restore last backup" returns the skin to exactly its previous state.
-        info["backed_up"] = backup_files(root, set(del_names) | set(src_files), bdir)
-        info["backup_dir"] = bdir if info["backed_up"] else None
     for name in del_names:
         os.remove(os.path.join(root, name))
         info["deleted"].append(name)
@@ -2062,20 +2000,6 @@ def _make_layout_apply_fn(method, col, score, combo, hit, variant=None, forced_1
     return fn
 
 
-def backup_paths(root, abs_paths, backup_dir):
-    """Back up absolute files into backup_dir, preserving paths relative to root."""
-    os.makedirs(backup_dir, exist_ok=True)
-    n = 0
-    for ap in abs_paths:
-        rel = os.path.relpath(ap, root)
-        dst = os.path.join(backup_dir, rel)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        if os.path.isfile(ap):
-            shutil.copy2(ap, dst)
-            n += 1
-    return n
-
-
 def save_preset(presets_dir, name, notes, columnwidth_ini_src,
                 score_percent, selection_mod, cover_src, desc=""):
     """Create a new preset subfolder and return its metadata dict.
@@ -2271,10 +2195,14 @@ def preset_summary(meta):
 class State:
     def __init__(self, path):
         self.path = path
+        self.reload()
+
+    def reload(self):
+        """(Re)load state.json from disk, keeping defaults for missing keys."""
         self.data = {"last_tap": None, "last_ln": None, "tap_since_ln": False}
-        if os.path.isfile(path):
+        if os.path.isfile(self.path):
             try:
-                with open(path, "r", encoding="utf-8") as f:
+                with open(self.path, "r", encoding="utf-8") as f:
                     self.data.update(json.load(f))
             except Exception:
                 pass
@@ -2583,6 +2511,14 @@ def ask_ln_switch(parent, ln_label):
 # --------------------------------------------------------------------------- #
 # Main GUI
 # --------------------------------------------------------------------------- #
+def _label_pair(label):
+    """(english, chinese) tuple or plain string → bilingual pair for the snapshot log."""
+    if isinstance(label, (tuple, list)) and len(label) == 2:
+        return str(label[0]), str(label[1])
+    s = str(label or "")
+    return s, s
+
+
 class App(tk.Tk):
     def __init__(self, model, output_root, state, backup_base, settings, presets_dir):
         super().__init__()
@@ -2591,6 +2527,11 @@ class App(tk.Tk):
         self.source_root = model.root       # where material categories are READ from
         self.state = state
         self.backup_base = backup_base
+        # 统一快照：backup/latest = 上一次操作前的可写皮肤状态（详见 data/backup.py）
+        self.snapshots = SnapshotStore(backup_base, state_path=getattr(state, "path", None))
+        stale = self.snapshots.load()
+        if stale and not same_root(stale.get("root", ""), output_root):
+            self.snapshots.clear()
         self.settings = settings
         self.presets_dir = presets_dir      # preset library folder (user-changeable)
         self.title(t("7912 Skin Customizer — v1.5"))
@@ -2644,7 +2585,7 @@ class App(tk.Tk):
         bar = tk.Frame(self)
         self._global_bar = bar        # 让 _build() 重建时能销毁旧栏，避免叠加/丢按钮
         bar.pack(side="bottom", fill="x")
-        tk.Button(bar, text=t("Restore last backup"), command=self.restore_last).pack(side="right", padx=8, pady=4)
+        tk.Button(bar, text=t("Restore last backup"), command=self.open_restore_log).pack(side="right", padx=8, pady=4)
         tk.Button(bar, text=t("Settings…"), command=self.open_settings).pack(side="right", padx=8, pady=4)
         self._root_label = tk.Label(bar, text="", anchor="w")
         self._root_label.pack(side="left", padx=8)
@@ -2691,7 +2632,16 @@ class App(tk.Tk):
 
     def set_output_root(self, new_root):
         """Change only where edited files are WRITTEN (the skin root)."""
+        changed = not same_root(self.output_root, new_root)
         self.output_root = new_root
+        if changed:
+            # 快照绑定输出根目录：换皮肤后旧快照不再适用，清空（避免恢复到别的皮肤）
+            self.snapshots.clear()
+            try:
+                _tw.migrate_legacy_custom(new_root)
+            except Exception:
+                import traceback
+                traceback.print_exc()
         self.settings.set("skin_root", new_root)
         self._refresh_root_labels()
         self.sync_all_tabs()
@@ -2839,32 +2789,199 @@ class App(tk.Tk):
                  font=("Segoe UI", 8), fg="#888", justify="left").pack(anchor="w", padx=14, pady=(10, 0))
         tk.Button(dlg, text=t("Close"), command=dlg.destroy).pack(anchor="e", padx=14, pady=(6, 12))
 
-    # shared apply primitives ------------------------------------------------ #
+    # ---- 统一快照 / 修改入口 / 恢复日志窗口 -------------------------------- #
+    def _capture_snapshot(self, tag, label, extra=None):
+        """把 (英文, 中文) 标签对写进 manifest：label=当前语言显示，labels=双语原文。"""
+        en, zh = _label_pair(label)
+        display = zh if get_lang() == "zh" else en
+        ext = {"labels": {"en": en, "zh": zh}}
+        if extra:
+            ext.update(extra)
+        return self.snapshots.capture(self.output_root, tag, display, state_path=self.state.path,
+                                      extra=ext)
+
+    @contextlib.contextmanager
+    def change(self, tag, label):
+        """统一修改入口：先整状态快照到 backup/.pending，操作结束提交。
+
+        没有改动（作用域文件与 state.json 都没变）→ 丢弃 pending，旧 latest 保留；
+        有改动 → pending 成为新的 backup/latest（“上一次操作” = 本次，备份 = 操作前状态）。
+        异常退出时若已产生改动也会提交，保证仍可恢复。
+        """
+        self._capture_snapshot(tag, label)
+        try:
+            yield
+        except Exception:
+            try:
+                self.snapshots.commit(self.output_root)
+            except Exception:
+                self.snapshots.abort()
+            raise
+        else:
+            self.snapshots.commit(self.output_root)
+
     def restore_last(self):
-        bdir = os.path.join(self.backup_base, BACKUP_LATEST)
-        if not os.path.isdir(bdir):
-            messagebox.showinfo("Restore", t("No backup found."))
-            return
-        files = []
-        for dp, _, fns in os.walk(bdir):
-            for fn in fns:
-                files.append(os.path.relpath(os.path.join(dp, fn), bdir))
-        if not files:
-            messagebox.showinfo("Restore", t("Backup is empty."))
-            return
-        if not messagebox.askyesno("Restore",
-                                    f"Restore the last backup ({len(files)} file(s))?\n"
-                                    f"This copies its files back to their original location."):
-            return
-        n = 0
-        for rel in files:
-            src = os.path.join(bdir, rel)
-            dst = os.path.join(self.output_root, rel)
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copy2(src, dst)
-            n += 1
+        """把 backup/latest 精确写回（文件回退 + 删除新增文件 + 恢复 state.json）。
+        恢复前的状态也会成为新的 latest，所以再点一次「恢复上次备份」= 撤销这次恢复。"""
+        manifest = self.snapshots.load()
+        if not manifest:
+            messagebox.showinfo(t("Restore last backup"), t("No backup found."))
+            return None
+        if not same_root(manifest.get("root", ""), self.output_root):
+            messagebox.showwarning(
+                t("Restore last backup"),
+                t("This backup belongs to another skin folder:\n%s\nCurrent output: %s\nIt will not be restored here.")
+                % (manifest.get("root", ""), self.output_root))
+            return None
+        missing = self.snapshots.missing_copies(manifest)
+        if missing:
+            messagebox.showerror(
+                t("Restore last backup"),
+                t("Some snapshot copies are missing (backup/latest/files is incomplete): %s\nRestore is disabled.") % ", ".join(missing[:6]))
+            return None
+        old_label = manifest.get("label") or manifest.get("tag") or t("(unknown operation)")
+        old_labels = dict(manifest.get("labels") or {})
+        old_labels.setdefault("en", old_label)
+        old_labels.setdefault("zh", old_label)
+        if manifest.get("tag") == "backup.restore":
+            # 正在撤销上一次「恢复」= 重做它之前的那次操作；用 origin_labels 防止标签层层嵌套。
+            # restore_dir 交替记录 undo/redo：第 3 次恢复起也正确标成 undo。
+            origin_labels = dict(manifest.get("origin_labels") or old_labels)
+            direction = "redo" if manifest.get("restore_dir") == "undo" else "undo"
+        else:
+            origin_labels = old_labels
+            direction = "undo"
+        key = "Restore last backup (redo: %s)" if direction == "redo" else "Restore last backup (undo: %s)"
+        origin_labels.setdefault("en", old_labels["en"])
+        origin_labels.setdefault("zh", old_labels["zh"])
+        en_tpl, zh_tpl = t_pair(key)
+        label = (en_tpl % origin_labels["en"], zh_tpl % origin_labels["zh"])
+        origin = origin_labels["zh"] if get_lang() == "zh" else origin_labels["en"]
+        self._capture_snapshot("backup.restore", label,
+                               extra={"origin_label": origin, "origin_labels": origin_labels,
+                                      "restore_dir": direction})
+        try:
+            res = self.snapshots.restore(self.output_root)
+        except Exception as e:
+            self.snapshots.abort()
+            messagebox.showerror(t("Restore"), str(e))
+            return None
+        if res and res.get("state_restored"):
+            self.state.reload()
+        self.snapshots.commit(self.output_root)
         self.sync_all_tabs()
-        self.set_status(f"Restored {n} file(s) from the last backup.")
+        state_note = ""
+        if res.get("state_action") == "written":
+            state_note = t(" and restored state.json")
+        elif res.get("state_action") == "removed":
+            state_note = t(" and removed the newly created state.json")
+        msg = t("Restored last backup: wrote back %d file(s), removed %d newly created file(s)%s.") % (
+            res["written"], res["removed"], state_note)
+        self.set_status(msg + " " + t("(Click Restore last backup again to undo this restore.)"))
+        return res
+
+    def open_restore_log(self):
+        """「恢复上次备份」入口：调试日志风格窗口，列出上一次操作覆盖/删除/新增了什么；
+        窗口里的「恢复这次备份」按钮才真正执行恢复。"""
+        manifest = self.snapshots.load()
+        if not manifest:
+            messagebox.showinfo(
+                t("Restore last backup"),
+                t("No backup yet — apply something first (a note style, preset, judgement line mode, tint, texture tweaks…). "
+                  "The state before that operation will be saved here."))
+            return None
+        root_ok = same_root(manifest.get("root", ""), self.output_root)
+        missing = self.snapshots.missing_copies(manifest)
+        if missing:
+            messagebox.showerror(
+                t("Restore last backup"),
+                t("Some snapshot copies are missing (backup/latest/files is incomplete): %s\nRestore is disabled.") % ", ".join(missing[:6]))
+            return None
+        self._restore_key = (manifest.get("root"), manifest.get("time"), manifest.get("tag"),
+                             manifest.get("label"), len(manifest.get("files") or {}))
+        if root_ok:
+            diff = self.snapshots.diff(self.output_root)
+        else:
+            diff = {"overwritten": [], "deleted": [], "created": [], "unchanged": 0,
+                    "state": {"changed": False, "changes": [], "available": False}, "empty": True}
+        win = tk.Toplevel(self)
+        self._restore_win = win
+        win.title(t("Last operation / backup log"))
+        win.geometry("980x640+%d+%d" % (max(0, self.winfo_rootx() + 130),
+                                        max(0, self.winfo_rooty() + 90)))
+        win.configure(bg="#15171c")
+        win.transient(self)
+        frame = tk.Frame(win, bg="#15171c")
+        frame.pack(fill="both", expand=True, padx=10, pady=(10, 4))
+        txt = tk.Text(frame, bg="#15171c", fg="#d6dae0", insertbackground="#d6dae0",
+                      relief="flat", bd=0, wrap="word", font=("Consolas", 10),
+                      padx=10, pady=8, spacing1=1, spacing3=1)
+        sb = tk.Scrollbar(frame, command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        txt.pack(side="left", fill="both", expand=True)
+        tags = {
+            "title": {"foreground": "#7fd7ff", "font": ("Consolas", 11, "bold")},
+            "section": {"foreground": "#ffd166"},
+            "overwrite": {"foreground": "#f0c674"},
+            "delete": {"foreground": "#ff7b72"},
+            "create": {"foreground": "#7ee787"},
+            "state": {"foreground": "#d2a8ff"},
+            "dim": {"foreground": "#8b949e"},
+            "ok": {"foreground": "#7ee787"},
+            "warn": {"foreground": "#ffa657"},
+            "sep": {"foreground": "#3d444d"},
+            "meta": {"foreground": "#d6dae0"},
+        }
+        for name, cfg in tags.items():
+            txt.tag_configure(name, **cfg)
+        for kind, text in format_log(manifest, diff, t, backup_dir=self.snapshots.latest_dir,
+                                     root_ok=root_ok, current_root=self.output_root,
+                                     lang=get_lang()):
+            txt.insert("end", text + "\n", kind)
+        txt.configure(state="disabled")
+        self._restore_text = txt
+        bar = tk.Frame(win, bg="#15171c")
+        bar.pack(fill="x", padx=10, pady=(4, 10))
+        can_restore = root_ok and not diff.get("empty", False)
+        self._restore_btn = tk.Button(
+            bar, text=t("Restore this backup"), command=lambda: self._restore_from_log(win),
+            bg="#2e7d32", fg="white", font=("Segoe UI", 10, "bold"), padx=12, pady=4,
+            state=("normal" if can_restore else "disabled"))
+        self._restore_btn.pack(side="right", padx=(8, 0))
+        tk.Button(bar, text=t("Close"), command=lambda: self._close_restore_log(win)).pack(side="right")
+        tk.Label(bar, text=t("Snapshot of the state before the last operation. Restore = undo it (and is itself recorded as the next operation)."),
+                 bg="#15171c", fg="#8b949e", font=("Segoe UI", 8)).pack(side="left")
+        try:
+            win.grab_set()      # 模态：窗口开着时主窗口不能做新操作（避免“恢复”落到另一份快照）
+        except Exception:
+            pass
+        return win
+
+    def _close_restore_log(self, win):
+        try:
+            win.grab_release()
+        except Exception:
+            pass
+        try:
+            win.destroy()
+        except Exception:
+            pass
+
+    def _restore_from_log(self, win):
+        cur = self.snapshots.load()
+        key = ((cur.get("root"), cur.get("time"), cur.get("tag"), cur.get("label"),
+                len(cur.get("files") or {})) if cur else None)
+        if key != getattr(self, "_restore_key", None):
+            self._close_restore_log(win)
+            messagebox.showwarning(
+                t("Last operation / backup log"),
+                t("The backup changed while this log was open — reopening the current log."))
+            self.open_restore_log()
+            return None
+        res = self.restore_last()
+        self._close_restore_log(win)
+        return res
 
     def set_status(self, msg):
         self.status.set(msg)
@@ -2897,63 +3014,42 @@ class App(tk.Tk):
         return {"notes": notes, "columnwidth_ini": cw_ini,
                 "score_percent": sp, "selection_mod": sm}
 
-    def run_apply(self, func, *args, **kwargs):
+    def run_apply(self, func, *args, tag="apply", label=None, inside=None, **kwargs):
+        """所有单步 Apply 的统一入口：整状态快照 → func(root, …, dry_run=False) → 提交快照。
+        inside(info)：可选的附带状态更新（如 state.set_tap / judge_style），在快照提交前执行，
+        这样只改 state 的操作也会被正确记录/恢复。"""
+        label = label or tag
         try:
-            info = func(*args, do_backup=True, backup_base=self.backup_base,
-                       dry_run=False, **kwargs)
+            with self.change(tag, label):
+                info = func(*args, dry_run=False, **kwargs)
+                if isinstance(info, dict) and info.get("ok") is False:
+                    raise RuntimeError(info.get("error") or "apply failed")
+                if inside is not None:
+                    inside(info)
         except Exception as e:
-            messagebox.showerror("Apply failed", str(e))
+            messagebox.showerror(t("Apply failed"), str(e))
             return None
-        # Plan B: keep only `latest`; remove any older timestamped backup folders
-        # so the backup directory never grows.
-        if os.path.isdir(self.backup_base):
-            for d in os.listdir(self.backup_base):
-                dp = os.path.join(self.backup_base, d)
-                if os.path.isdir(dp) and d != BACKUP_LATEST:
-                    shutil.rmtree(dp)
         deleted = len(info.get("deleted", []))
         written = len(info.get("written", []))
-        backed = info.get("backed_up", 0)
-        self.set_status(f"Applied {info['scheme']} — wrote {written}, removed {deleted}, "
-                        f"backed up {backed}.")
+        self.set_status(f"Applied {info.get('scheme', label)} — wrote {written}, removed {deleted}.")
         return info
 
-    def run_apply_batch(self, ops):
-        """Apply several categories as ONE operation with a SINGLE combined backup.
-
-        `ops` is a list of (func, args) where func(root, variant/scheme, ...) is
-        one of the apply_* engine functions. All files any op is about to touch
-        are backed up together into backup/latest/ FIRST, then every op runs with
-        do_backup=False. This way "Restore last backup" undoes the whole preset in
-        one click, instead of only the last category.
-        Returns the list of info dicts (or None on failure)."""
-        # 1) Collect every affected root file via dry-run.
-        affected = set()
-        try:
-            for func, args in ops:
-                dinfo = func(*args, do_backup=False, backup_base=None, dry_run=True)
-                affected |= set(dinfo.get("deleted", []))
-                affected |= set(dinfo.get("written", []))
-        except Exception as e:
-            messagebox.showerror("Apply failed", str(e))
-            return None
-        # 2) One combined backup snapshot.
-        bdir = _prepare_latest_backup(self.backup_base)
-        backup_files(self.output_root, affected, bdir)
-        # 3) Execute each op without its own backup.
+    def run_apply_batch(self, ops, tag="apply_batch", label=None, inside=None):
+        """多步操作（如应用预设）共用同一个快照：所有 ops 都在同一个 change() 里执行。"""
+        label = label or tag
         infos = []
         try:
-            for func, args in ops:
-                infos.append(func(*args, do_backup=False, backup_base=None, dry_run=False))
+            with self.change(tag, label):
+                for func, args in ops:
+                    inf = func(*args, dry_run=False)
+                    if isinstance(inf, dict) and inf.get("ok") is False:
+                        raise RuntimeError(inf.get("error") or "apply failed")
+                    infos.append(inf)
+                if inside is not None:
+                    inside(infos)
         except Exception as e:
-            messagebox.showerror("Apply failed", str(e))
+            messagebox.showerror(t("Apply failed"), str(e))
             return None
-        # 4) Prune any non-latest backup folders (Plan B: zero growth).
-        if os.path.isdir(self.backup_base):
-            for d in os.listdir(self.backup_base):
-                dp = os.path.join(self.backup_base, d)
-                if os.path.isdir(dp) and d != BACKUP_LATEST:
-                    shutil.rmtree(dp)
         return infos
 
     def _preset_notes_ops(self, notes, legacy_fallback):
@@ -3066,19 +3162,23 @@ class App(tk.Tk):
                                 "categories, or none could be resolved.\n\n"
                                 + ("Skipped:\n- " + "\n- ".join(skipped) if skipped else ""))
             return
-        infos = self.run_apply_batch(ops)
+        def _save_preset_state(_infos):
+            # Notes state bookkeeping so the sticky-head conflict detection stays accurate.
+            if notes:
+                if notes.get("tap"):
+                    self.state.set_tap(f"{notes.get('palette')}/{notes['tap']}")
+                if notes.get("ln"):
+                    self.state.set_ln(f"{notes.get('palette')}/{notes['ln']}")
+                self.state.save()
+
+        infos = self.run_apply_batch(ops, tag="preset.apply",
+                                     label=t_pair("Apply preset: %s", meta.get("name", "")),
+                                     inside=_save_preset_state)
         if infos is None:
             return
         for inf in infos:
             if inf.get("scheme") == "tweaks" and inf.get("written"):
                 applied.insert(0, "tweaks (%d file(s))" % len(inf.get("written", [])))
-        # Notes state bookkeeping so the sticky-head conflict detection stays accurate.
-        if notes:
-            if notes.get("tap"):
-                self.state.set_tap(f"{notes.get('palette')}/{notes['tap']}")
-            if notes.get("ln"):
-                self.state.set_ln(f"{notes.get('palette')}/{notes['ln']}")
-            self.state.save()
         self.sync_all_tabs()
         msg = f"Preset '{meta.get('name','')}' applied: " + ", ".join(applied) + "."
         if skipped:
@@ -3912,28 +4012,32 @@ class NotesTab(ttk.Frame):
         ini, ip = self._tw_build()
         if ini is None:
             return
+        target = self._tw_target.get()
+        sid = _tw.note_scheme_id(eff_pal, eff_tap, eff_ln)
+        info = {}
         try:
-            _prepare_latest_backup(self.app.backup_base)
-            backup_files(root, ["skin.ini"], os.path.join(self.app.backup_base, BACKUP_LATEST))
-        except Exception:
-            pass
-        info = _tw.build_note_scheme(root, ini, eff_pal, eff_tap, eff_ln,
-                                     self._tw_rgb,
-                                     float(self._tw_alpha.get()) / 100.0,
-                                     target=self._tw_target.get())
+            with self.app.change("notes.tint.apply", t_pair("Apply color: %s", sid)):
+                info = _tw.build_note_scheme(root, ini, eff_pal, eff_tap, eff_ln,
+                                             self._tw_rgb,
+                                             float(self._tw_alpha.get()) / 100.0,
+                                             target=target)
+                if info.get("fields"):
+                    ini.save(ip)
+                    data = _tw.load_tweaks(root)
+                    data["notes"] = {
+                        "scheme": info["id"], "palette": eff_pal,
+                        "tap": eff_tap, "ln": eff_ln,
+                        "color": _tw.rgb_to_hex(self._tw_rgb),
+                        "alpha": float(self._tw_alpha.get()) / 100.0,
+                        "target": target,
+                    }
+                    _tw.save_tweaks(root, data)
+        except Exception as e:
+            messagebox.showerror(t("Apply failed"), str(e))
+            return
         if not info.get("fields"):
             self._tw_status.configure(text=t("Nothing matched the selected target."))
             return
-        ini.save(ip)
-        data = _tw.load_tweaks(root)
-        data["notes"] = {
-            "scheme": info["id"], "palette": eff_pal,
-            "tap": eff_tap, "ln": eff_ln,
-            "color": _tw.rgb_to_hex(self._tw_rgb),
-            "alpha": float(self._tw_alpha.get()) / 100.0,
-            "target": self._tw_target.get(),
-        }
-        _tw.save_tweaks(root, data)
         self._tw_status.configure(text=t("Applied: %s") % info["id"])
         self.app.set_status("Tweaks: note color applied (%s)" % info["id"])
         tab = getattr(self.app, "tab_skin", None)
@@ -3945,17 +4049,18 @@ class NotesTab(ttk.Frame):
         ini, ip = self._tw_build()
         if ini is None:
             return
-        n = _tw.restore_note_scheme(root, ini)
-        if n:
-            try:
-                _prepare_latest_backup(self.app.backup_base)
-                backup_files(root, ["skin.ini"], os.path.join(self.app.backup_base, BACKUP_LATEST))
-            except Exception:
-                pass
-            ini.save(ip)
-        data = _tw.load_tweaks(root)
-        data.pop("notes", None)
-        _tw.save_tweaks(root, data)
+        n = 0
+        try:
+            with self.app.change("notes.tint.restore", t_pair("Restore default note path")):
+                n = _tw.restore_note_scheme(root, ini)
+                if n:
+                    ini.save(ip)
+                data = _tw.load_tweaks(root)
+                if data.pop("notes", None) is not None:
+                    _tw.save_tweaks(root, data)
+        except Exception as e:
+            messagebox.showerror(t("Apply failed"), str(e))
+            return
         self._tw_status.configure(text=t("Restored default note path.") if n else t("Nothing to restore."))
         tab = getattr(self.app, "tab_skin", None)
         if tab is not None:
@@ -4009,17 +4114,17 @@ class NotesTab(ttk.Frame):
 
     # -- 球皮的判定线模式：横线模式 <-> 圆环模式 （只适用于圆球 note） ------ #
     def _build_judge_style_area(self):
-        lf = tk.LabelFrame(self, text="球皮的判定线模式切换")
+        lf = tk.LabelFrame(self, text=t("Ball-skin judgement line mode"))
         lf.pack(side="bottom", fill="x", padx=12, pady=(0, 4))
         row = tk.Frame(lf)
         row.pack(fill="x", padx=6, pady=(2, 4))
         self.judge_var = tk.StringVar(value=current_judge_style(self.app.output_root))
-        # 与“百分比 / 选择模组”页一致的 Radiobutton（勾选式单选），固定中文文案
-        tk.Radiobutton(row, text="横线模式", variable=self.judge_var, value="line",
+        # 与“百分比 / 选择模组”页一致的 Radiobutton（勾选式单选）
+        tk.Radiobutton(row, text=t("Line mode"), variable=self.judge_var, value="line",
                        font=("Segoe UI", 11), command=self._on_judge_mode_pick).pack(side="left")
-        tk.Radiobutton(row, text="圆环模式", variable=self.judge_var, value="ring",
+        tk.Radiobutton(row, text=t("Ring mode"), variable=self.judge_var, value="ring",
                        font=("Segoe UI", 11), command=self._on_judge_mode_pick).pack(side="left", padx=(14, 0))
-        self.judge_note_lb = tk.Label(row, text="在圆环模式下，不推荐自行调整 ini 轨道宽度",
+        self.judge_note_lb = tk.Label(row, text=t("In ring mode, adjusting ini column widths yourself is not recommended."),
                                       fg="#b26a00", anchor="w")
         self.judge_note_lb.pack(side="left", padx=(10, 0))
         self._refresh_judge_style_ui()
@@ -4054,55 +4159,83 @@ class NotesTab(ttk.Frame):
                     t("Missing ring textures: %s\nPlease make sure the skin contains the pre-baked Assets/JudgementLine folder.")
                     % ", ".join(missing[:4]))
                 return
-        info = self.app.run_apply(apply_judge_style, root, target)
+        ring_en, ring_zh = t_pair("Ring mode")
+        line_en, line_zh = t_pair("Line mode")
+        mode_en, mode_zh = (ring_en, ring_zh) if target == "ring" else (line_en, line_zh)
+
+        def _save_mode(_info):
+            self.app.state.data["judge_style"] = target
+            self.app.state.save()
+
+        info = self.app.run_apply(apply_judge_style, root, target, tag="notes.judge_mode",
+                                  label=t_pair_lang("Switch judgement line mode → %s",
+                                                    (mode_en,), (mode_zh,)),
+                                  inside=_save_mode)
         if not info:
             self._refresh_judge_style_ui()
             return
         tab = getattr(self.app, "tab_skin", None)
         if tab is not None:
             tab.reload_ini()
-        self.app.state.data["judge_style"] = target
-        self.app.state.save()
         self._refresh_judge_style_ui()
         self.app.set_status(t("Judgement line switched to ring mode.") if target == "ring"
                             else t("Judgement line switched to line mode."))
 
-    def _sync_judge_mode_with_style(self):
-        """圆环判定线只烘焙了圆球的；手动换成其它 note 样式后自动回到横线模式。"""
+    def _apply_notes(self, palette, tap, ln, exclude_heads=False, head_mode="preserve",
+                     set_tap_label=None, set_ln_label=None):
+        """v1.5: rewrite the ROOT ini's NoteImage paths (no texture copying).
+
+        整个操作（重写 NoteImage + 清掉过期的染色记录 tweaks.json["notes"] + 圆环模式下
+        自动切回横线）都在同一个 change() 快照里完成，日志里能看到它改的全部内容。
+        """
         root = self.app.output_root
-        if current_judge_style(root) != "ring":
-            return
-        cur = current_notes_selection(root)
-        if cur and is_circle_ring_style(cur[1]):
-            self._refresh_judge_style_ui()
-            return
+        if head_mode == "tap":
+            tag, label = "notes.apply_tap", t_pair("Apply Tap: %s / %s", palette, tap)
+        elif head_mode == "ln":
+            tag, label = "notes.apply_ln", t_pair("Apply Long: %s / %s", palette, ln)
+        else:
+            tag, label = "notes.apply", t_pair("Apply notes: %s / %s / %s", palette, tap, ln)
+        auto_line = False
         try:
-            apply_judge_style(root, "line", do_backup=False)
-        except Exception:
-            return
+            with self.app.change(tag, label):
+                info = rewrite_notes(root, palette, tap, ln,
+                                     exclude_heads=exclude_heads, head_mode=head_mode,
+                                     dry_run=False)
+                if isinstance(info, dict) and info.get("ok") is False:
+                    raise RuntimeError(info.get("error") or "apply failed")
+                # 手动应用会重写全部 NoteImage（染色列也会被换掉）→ 旧的染色记录作废
+                data = _tw.load_tweaks(root)
+                if data.pop("notes", None) is not None:
+                    _tw.save_tweaks(root, data)
+                # 选择状态也在同一个快照里更新：即使 ini 字节没变（重复应用当前方案），
+                # 只改 state 的操作也会被记成一次可撤销的备份。
+                if set_tap_label:
+                    self.app.state.set_tap(set_tap_label)
+                if set_ln_label:
+                    self.app.state.set_ln(set_ln_label)
+                if set_tap_label or set_ln_label:
+                    self.app.state.save()
+                # 圆环判定线只烘焙了圆球的；换成其它 note 样式 → 同一操作里自动切回横线
+                if current_judge_style(root) == "ring":
+                    cur = current_notes_selection(root)
+                    if not (cur and is_circle_ring_style(cur[1])):
+                        apply_judge_style(root, "line")
+                        auto_line = True
+                        self.app.state.data["judge_style"] = "line"
+                        self.app.state.save()
+        except Exception as e:
+            messagebox.showerror(t("Apply failed"), str(e))
+            return None
         tab = getattr(self.app, "tab_skin", None)
         if tab is not None:
             tab.reload_ini()
-        self.app.state.data["judge_style"] = "line"
-        self.app.state.save()
-        self._refresh_judge_style_ui()
-        self.app.set_status(t("Note style is not the ball (circle) one — judgement line switched back to line mode."))
-
-    def _apply_notes(self, palette, tap, ln, exclude_heads=False, head_mode="preserve"):
-        """v1.5: rewrite the ROOT ini's NoteImage paths (no texture copying)."""
-        info = self.app.run_apply(rewrite_notes, self.app.output_root, palette, tap, ln,
-                                  exclude_heads=exclude_heads, head_mode=head_mode)
-        if info:
-            # Manual apply replaces every NoteImage path (tinted columns are
-            # rewritten to the chosen scheme too) → the old tint record is stale.
-            root = self.app.output_root
-            data = _tw.load_tweaks(root)
-            if data.pop("notes", None) is not None:
-                _tw.save_tweaks(root, data)
-            tab = getattr(self.app, "tab_skin", None)
-            if tab is not None:
-                tab.reload_ini()
-            self._sync_judge_mode_with_style()
+        if auto_line:
+            self._refresh_judge_style_ui()
+            self.app.set_status(t("Note style is not the ball (circle) one — judgement line switched back to line mode."))
+        else:
+            self._refresh_judge_style_ui()
+            self.app.set_status(f"Applied {info.get('scheme', label)} — wrote {len(info.get('written', []))}, "
+                                f"removed {len(info.get('deleted', []))}.")
         return info
 
     def apply_tap(self):
@@ -4124,16 +4257,12 @@ class NotesTab(ttk.Frame):
                 return
             if choice == "tap_only":
                 info = self._apply_notes(tap.palette, tap.name, ln,
-                                         exclude_heads=True, head_mode="preserve")
-                if info:
-                    self.app.state.set_tap(f"{tap.palette}/{tap.name}")
-                    self.app.state.save()
+                                         exclude_heads=True, head_mode="preserve",
+                                         set_tap_label=f"{tap.palette}/{tap.name}")
                 return
             # "tap_ln_head" -> full overwrite, fall through
-        info = self._apply_notes(tap.palette, tap.name, ln, head_mode="tap")
-        if info:
-            self.app.state.set_tap(f"{tap.palette}/{tap.name}")
-            self.app.state.save()
+        self._apply_notes(tap.palette, tap.name, ln, head_mode="tap",
+                          set_tap_label=f"{tap.palette}/{tap.name}")
 
     def apply_ln(self):
         ln = self._selected(self.ln_lb)
@@ -4152,10 +4281,8 @@ class NotesTab(ttk.Frame):
             if choice == "cancel":
                 return
             # "ln_only" -> full apply, fall through
-        info = self._apply_notes(ln.palette, tap, ln.name, head_mode="ln")
-        if info:
-            self.app.state.set_ln(f"{ln.palette}/{ln.name}")
-            self.app.state.save()
+        self._apply_notes(ln.palette, tap, ln.name, head_mode="ln",
+                          set_ln_label=f"{ln.palette}/{ln.name}")
 
     def _scheme_name_in_palette(self, pal, wanted, kind, preferred):
         """Keep the other half's scheme only if it exists in `pal`; palettes
@@ -4246,7 +4373,11 @@ class ScorePercentTab(ttk.Frame):
     def apply(self):
         sp = next((s for s in self.model.score_percent if s["name"] == self.var.get()), None)
         if sp:
-            info = self.app.run_apply(apply_score_percent, self.app.output_root, sp)
+            sp_label = sp.get("label", sp.get("name", ""))
+            info = self.app.run_apply(apply_score_percent, self.app.output_root, sp,
+                                      tag="score_percent.apply",
+                                      label=t_pair_lang("Apply Score Percent: %s",
+                                                        (sp_label,), (t(sp_label),)))
             if info:
                 tab = getattr(self.app, "tab_skin", None)
                 if tab is not None:
@@ -4324,7 +4455,11 @@ class SelectionModTab(ttk.Frame):
     def apply(self):
         sm = next((s for s in self.model.selection_mods if s["name"] == self.var.get()), None)
         if sm:
-            self.app.run_apply(apply_selection_mod, self.app.output_root, sm)
+            sm_label = sm.get("label", sm.get("name", ""))
+            self.app.run_apply(apply_selection_mod, self.app.output_root, sm,
+                               tag="selection_mod.apply",
+                               label=t_pair_lang("Apply Selection Mod: %s",
+                                                 (sm_label,), (t(sm_label),)))
 
 
 # --------------------------------------------------------------------------- #
@@ -4390,16 +4525,16 @@ def selftest(model, root, presets_dir=None):
     tap = model.tap_schemes(pal)[0] if (pal and model.tap_schemes(pal)) else None
     ln = model.ln_schemes(pal)[0] if (pal and model.ln_schemes(pal)) else None
     if tap:
-        info = apply_scheme(root, tap, do_backup=False, dry_run=True)
+        info = apply_scheme(root, tap, dry_run=True)
         print(f"tap {tap.palette}/{tap.name}: delete={info['deleted']}")
     if ln:
-        info = apply_scheme(root, ln, do_backup=False, dry_run=True)
+        info = apply_scheme(root, ln, dry_run=True)
         print(f"ln  {ln.palette}/{ln.name}: delete={info['deleted']}")
         print(f"   has_anim={ln.has_anim} has_head={ln.has_head}")
     # o2jam detection
     for s in model.schemes:
         if "o2jam" in s.name.lower() and s.has_anim:
-            info = apply_scheme(root, s, do_backup=False, dry_run=True)
+            info = apply_scheme(root, s, dry_run=True)
             print(f"o2jam {s.palette}/{s.name}: delete count={len(info['deleted'])} "
                   f"(should include L-0..11 frames)")
     cw = model.columnwidths[0] if model.columnwidths else None
@@ -4445,7 +4580,7 @@ def selftest(model, root, presets_dir=None):
 
     # exclude_heads: dry-run must not list head files in written set
     if ln and ln.has_head:
-        info = apply_scheme(root, ln, do_backup=False, dry_run=True, exclude_heads=True)
+        info = apply_scheme(root, ln, dry_run=True, exclude_heads=True)
         heads_written = [n for n in info["written"] if n in HEADS]
         assert not heads_written, f"exclude_heads leaked heads: {heads_written}"
         print(f"exclude_heads OK (written={len(info['written'])}, heads excluded)")
@@ -4507,7 +4642,7 @@ class TweaksTab(ttk.Frame):
     """Combo 数字（一组）与 mania hit 贴图（逐个）：颜色（乘色）/ 透明度 / 缩放。
 
     Combo 的 @2x 可连锁跟随缩放（默认），取消后可单独调 @2x 缩放。
-    应用会覆盖根目录文件（源 = Custom/orig 出厂快照，保证幂等）；可还原为默认。
+    应用会覆盖根目录文件（源 = Assets/Custom/orig 出厂快照，保证幂等）；可还原为默认。
     """
 
     MODES = (("rgb", "RGB"), ("hsl", "HSL"), ("oklch", "OKLCH"))
@@ -4523,7 +4658,7 @@ class TweaksTab(ttk.Frame):
         tk.Label(self, text=t("Texture tweaks"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(10, 2))
         tk.Label(self, text=t("Combo numbers and mania hit textures: tint, opacity and size. "
-                              "Apply overwrites the skin root files (originals are kept in Custom/orig)."),
+                              "Apply overwrites the skin root files (originals are kept in Assets/Custom/orig)."),
                  justify="left", wraplength=900, fg="#555").pack(anchor="w", padx=12)
 
         body = tk.Frame(self)
@@ -4904,40 +5039,39 @@ class TweaksTab(ttk.Frame):
             x += im.width + pad
         return out
 
-    # -- 应用 / 还原 -------------------------------------------------------- #
-    def _backup(self, root, names):
-        try:
-            _prepare_latest_backup(self.app.backup_base)
-            backup_files(root, names, os.path.join(self.app.backup_base, BACKUP_LATEST))
-        except Exception:
-            pass
-
+    # -- 应用 / 还原（统一走 App.change 整状态快照） ------------------------- #
     def apply_combo(self):
         root = self.app.output_root
         params = self._params("combo")
-        names = _tw._file_list(root, "combo")
-        self._backup(root, names)
-        n = _tw.apply_combo(root, params)
-        self._tp["combo"] = params
-        self._save_params()
+        n = 0
+        try:
+            with self.app.change("tweaks.combo.apply", t_pair("Apply Combo")):
+                n = _tw.apply_combo(root, params)
+                self._tp["combo"] = params
+                self._save_params()
+        except Exception as e:
+            messagebox.showerror(t("Apply failed"), str(e))
+            return
         self._c_status.configure(text=t("Applied: %d file(s)") % n)
         self.app.set_status("Tweaks: combo applied (%d file(s))" % n)
         self._reload_preview()
 
     def restore_combo(self):
         root = self.app.output_root
-        bdir = os.path.join(self.app.backup_base, BACKUP_LATEST)
-        # Only snapshot backup when Custom/orig exists (so we don't wipe a fallback backup_dir!)
-        orig_dir = _tw._orig_dir(root, "combo")
-        if os.path.isdir(orig_dir) and os.listdir(orig_dir):
-            self._backup(root, _tw._file_list(root, "combo"))
-        n = _tw.restore_group(root, "combo", bdir)
-        if not n:
-            self._c_status.configure(text=t("No originals to restore (Custom/orig missing)."))
+        n = 0
+        try:
+            with self.app.change("tweaks.combo.restore", t_pair("Restore Combo")):
+                n = _tw.restore_group(root, "combo")
+                if n:
+                    self._tp["combo"] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0,
+                                         "lock_2x": True, "scale_2x": 100.0}
+                    self._save_params()
+        except Exception as e:
+            messagebox.showerror(t("Apply failed"), str(e))
             return
-        self._tp["combo"] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0,
-                             "lock_2x": True, "scale_2x": 100.0}
-        self._save_params()
+        if not n:
+            self._c_status.configure(text=t("No originals to restore (Assets/Custom/orig missing)."))
+            return
         self._load_controls()
         self._refresh("combo")
         self._c_status.configure(text=t("Restored %d file(s)") % n)
@@ -4950,10 +5084,15 @@ class TweaksTab(ttk.Frame):
         files = _tw._hit_files_for_key(root, key)
         if not files:
             return
-        self._backup(root, files)
-        n = _tw.apply_hit(root, key, params)
-        self._tp["hit"][key] = params
-        self._save_params()
+        n = 0
+        try:
+            with self.app.change("tweaks.hit.apply", t_pair("Apply Hit: %s", key)):
+                n = _tw.apply_hit(root, key, params)
+                self._tp["hit"][key] = params
+                self._save_params()
+        except Exception as e:
+            messagebox.showerror(t("Apply failed"), str(e))
+            return
         self._h_status.configure(text=t("Applied: %d file(s)") % n)
         self.app.set_status("Tweaks: hit %s applied" % key)
         self._reload_preview()
@@ -4961,16 +5100,19 @@ class TweaksTab(ttk.Frame):
     def restore_hit(self):
         root = self.app.output_root
         key = self._h_key.get()
-        bdir = os.path.join(self.app.backup_base, BACKUP_LATEST)
-        orig_dir = _tw._orig_dir(root, "hit")
-        if os.path.isdir(orig_dir) and os.listdir(orig_dir):
-            self._backup(root, _tw._hit_files_for_key(root, key))
-        n = _tw.restore_hit(root, key, bdir)
-        if not n:
-            self._h_status.configure(text=t("No originals to restore (Custom/orig missing)."))
+        n = 0
+        try:
+            with self.app.change("tweaks.hit.restore", t_pair("Restore Hit: %s", key)):
+                n = _tw.restore_hit(root, key)
+                if n:
+                    self._tp["hit"][key] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0}
+                    self._save_params()
+        except Exception as e:
+            messagebox.showerror(t("Apply failed"), str(e))
             return
-        self._tp["hit"][key] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0}
-        self._save_params()
+        if not n:
+            self._h_status.configure(text=t("No originals to restore (Assets/Custom/orig missing)."))
+            return
         self._load_controls()
         self._refresh("hit")
         self._h_status.configure(text=t("Restored %d file(s)") % n)
@@ -5147,8 +5289,14 @@ class SkinEditorTab(ttk.Frame):
     # -- 布局规则 ----------------------------------------------------------
     def apply_layout_rule(self):
         mode = "lane" if self.layout_var.get() == "Fixed Lane" else "playfield"
+        base_layout = self.layout_var.get()
+        suffix = " + 4+6K" if self.four_six_var.get() else ""
+        layout_label = t_pair_lang("Apply Layout: %s", (base_layout + suffix,),
+                                   (t(base_layout) + suffix,))
         info = self.app.run_apply(apply_width_rule, self.app.output_root,
-                                  mode, self.four_six_var.get())
+                                  mode, self.four_six_var.get(),
+                                  tag="ini.layout",
+                                  label=layout_label)
         if info:
             self.app.set_status("Layout applied: %s%s" %
                                 (self.layout_var.get(),
@@ -5257,7 +5405,7 @@ class SkinEditorTab(ttk.Frame):
             pref["ln"] = m.group(2)
             ln_matched = True
         if not (tap_matched and ln_matched):
-            # Recolored notes live under Custom/notes/...; tweaks.json still
+            # Recolored notes live under Assets/Custom/notes/...; tweaks.json still
             # records which palette/tap/ln they were derived from.
             notes = _tw.load_tweaks(self.app.output_root).get("notes") or {}
             if not tap_matched:
@@ -5545,16 +5693,18 @@ class SkinEditorTab(ttk.Frame):
         # 空值 = 删除该行，回到 osu 默认
         path = self.ini_path()
         try:
-            _prepare_latest_backup(self.app.backup_base)
-            backup_files(self.app.output_root, ["skin.ini"],
-                         os.path.join(self.app.backup_base, BACKUP_LATEST))
-        except OSError:
-            pass
-        if value == "":
-            sec.remove(key)
-        else:
-            sec.set(key, value)
-        self._ini.save(path)
+            removed_en, removed_zh = t_pair("(removed)")
+            with self.app.change("ini.edit", t_pair_lang("Edit skin.ini: %s = %s",
+                                                         (key, value or removed_en),
+                                                         (key, value or removed_zh))):
+                if value == "":
+                    sec.remove(key)
+                else:
+                    sec.set(key, value)
+                self._ini.save(path)
+        except Exception as e:
+            messagebox.showerror(t("Apply failed"), str(e))
+            return
         self.reload_ini()
         self.app.set_status("Skin Editor: %s = %s (saved)" % (key, value or "removed"))
 
@@ -5574,6 +5724,12 @@ def main():
     set_lang(settings.get("language", "en"))
 
     source_root, output_root, relocated = resolve_roots(settings, args.skin_root)
+    # 旧版把派生贴图放在 皮肤根/Custom/；现在统一到 Assets/Custom/（一次性迁移）
+    try:
+        _tw.migrate_legacy_custom(output_root)
+    except Exception:
+        import traceback
+        traceback.print_exc()
     model = SkinModel(source_root)
 
     # Preset library folder. Default sits next to the script; the user can point
@@ -5625,6 +5781,3 @@ def _show_relocated_notice(app, relocated):
 
 if __name__ == "__main__":
     main()
-
-
-

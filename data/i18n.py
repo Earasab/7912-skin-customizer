@@ -170,9 +170,9 @@ _ZH = {
     "Tweaks": "贴图调整",
     "Texture tweaks": "贴图调整",
     "Combo numbers and mania hit textures: tint, opacity and size. "
-    "Apply overwrites the skin root files (originals are kept in Custom/orig).":
+    "Apply overwrites the skin root files (originals are kept in Assets/Custom/orig).":
         "Combo 数字与 mania hit 贴图：颜色（染色）、透明度、尺寸。"
-        "应用会覆盖皮肤根目录文件（原图保存在 Custom/orig）。",
+        "应用会覆盖皮肤根目录文件（原图保存在 Assets/Custom/orig）。",
     "Combo numbers (one group)": "Combo 数字（一组）",
     "@2x follows scale": "@2x 跟随缩放",
     "@2x scale:": "@2x 缩放：",
@@ -185,7 +185,7 @@ _ZH = {
     "Restore Hit": "还原 Hit",
     "Applied: %d file(s)": "已应用：%d 个文件",
     "Restored %d file(s)": "已还原 %d 个文件",
-    "No originals to restore (Custom/orig missing).": "没有可还原的出厂图（Custom/orig 缺失）。",
+    "No originals to restore (Assets/Custom/orig missing).": "没有可还原的出厂图（Assets/Custom/orig 缺失）。",
     # ---- parameter groups ----
     "Tracks": "轨道",
     "Judgement line": "判定线",
@@ -208,6 +208,89 @@ _ZH = {
     "Judgement line switched to line mode.": "判定线已切到横线模式。",
     "Note style is not the ball (circle) one — judgement line switched back to line mode.":
         "当前音符不是圆球样式——判定线已自动切回横线模式。",
+
+    # ---- judgement line mode frame (ball notes only) ----
+    "Ball-skin judgement line mode": "球皮的判定线模式切换",
+    "Line mode": "横线模式",
+    "Ring mode": "圆环模式",
+    "In ring mode, adjusting ini column widths yourself is not recommended.":
+        "在圆环模式下，不推荐自行调整 ini 轨道宽度",
+    "Switch judgement line mode → %s": "切换判定线模式 → %s",
+
+    # ---- unified snapshot / restore log ----
+    "Last operation / backup log": "上次操作 / 备份日志",
+    "last operation / backup log": "上次操作 / 备份日志",
+    "Time": "时间",
+    "Last operation": "上次操作",
+    "Skin root": "皮肤根目录",
+    "Backup store": "备份位置",
+    "Snapshot": "快照",
+    "%d file(s) / %.2f MB — top-level files + Assets/Custom/** + state.json":
+        "%d 个文件 / %.2f MB — 根目录顶层文件 + Assets/Custom/** + state.json",
+    "Scope: top-level files of the skin root + Assets/Custom/** + state.json. "
+    "Read-only Assets, presets and the program folder are not included.":
+        "作用域：皮肤根目录顶层文件 + Assets/Custom/** + state.json；不含只读素材、预设、程序目录。",
+    "The snapshot was taken right before the operation above; restoring = undoing that operation.":
+        "快照取自上一步操作之前；恢复 = 精确撤销这次操作。",
+    "This backup belongs to another skin folder; it cannot be restored into the current output root.":
+        "这份备份来自另一个皮肤目录，不能恢复到当前输出根目录。",
+    "WHAT THIS BACKUP RESTORES (snapshot vs. current skin)": "这次备份会还原什么（快照 ↔ 当前皮肤）",
+    "overwritten — written back from this backup (%d)": "被覆盖 — 恢复时写回备份版本（%d 个）",
+    "deleted — written back from this backup (%d)": "被删除 — 恢复时写回备份版本（%d 个）",
+    "new files — removed on restore (%d)": "新增文件 — 恢复时删除（%d 个）",
+    "(none)": "（无）",
+    "unchanged files: %d (not listed)": "未变化：%d 个文件（不列出）",
+    "state.json — also restored with this backup:": "state.json — 也会随这次备份恢复：",
+    "state.json — created by this operation (removed on restore):": "state.json — 这次操作新建的状态（恢复时删除）：",
+    "state.json: no change": "state.json：未变化",
+    "Restore is disabled: the backup belongs to another skin root.": "无法恢复：这份备份属于另一个皮肤根目录。",
+    "Current state already matches this snapshot — nothing to restore.":
+        "当前状态已经与这份快照一致，无需恢复。",
+    "Restore writes back %d file(s), deletes %d newly created file(s)%s → skin returns to the state before this operation.":
+        "恢复会写回 %d 个文件、删除 %d 个新增文件%s → 回到这次操作之前的状态。",
+    " and state.json": "，并恢复 state.json",
+    " and removes the newly created state.json": "，并删除这次操作新建的 state.json",
+    "Restoring is itself recorded as the next operation, so clicking Restore again will undo the restore.":
+        "恢复本身也会记作下一次操作，所以再点「恢复上次备份」可以撤销这次恢复。",
+    "Restore this backup": "恢复这次备份",
+    "No backup yet — apply something first (a note style, preset, judgement line mode, tint, texture tweaks…). "
+    "The state before that operation will be saved here.":
+        "还没有备份：先做一次会修改皮肤的操作（应用音符样式、预设、判定线模式、染色、贴图调整…），"
+        "那次操作之前的状态会自动存到这里。",
+    "This backup belongs to another skin folder:\n%s\nCurrent output: %s\nIt will not be restored here.":
+        "这份备份来自另一个皮肤目录：\n%s\n当前输出：%s\n不会恢复到当前皮肤。",
+    "(unknown operation)": "（未知操作）",
+    "Restore last backup (undo: %s)": "恢复上次备份（撤销：%s）",
+    "Restore last backup (redo: %s)": "恢复上次备份（重做：%s）",
+    "Restored last backup: wrote back %d file(s), removed %d newly created file(s)%s.":
+        "已恢复上次备份：写回 %d 个文件，删除 %d 个新增文件%s。",
+    " and restored state.json": "，并恢复 state.json",
+    " and removed the newly created state.json": "，并删除这次操作新建的 state.json",
+    "(Click Restore last backup again to undo this restore.)": "（再点一次「恢复上次备份」可撤销这次恢复。）",
+    "The backup changed while this log was open — reopening the current log.":
+        "窗口打开期间备份已更新——正在重新打开当前日志。",
+    "Some snapshot copies are missing (backup/latest/files is incomplete): %s\nRestore is disabled.":
+        "快照副本缺失（backup/latest/files 不完整）：%s\n无法恢复。",
+    "Snapshot of the state before the last operation. Restore = undo it (and is itself recorded as the next operation).":
+        "快照记录的是上次操作之前的状态；恢复 = 撤销它（恢复本身也会被记为下一次操作）。",
+    # operation labels stored in the snapshot manifest
+    "Apply preset: %s": "应用预设：%s",
+    "Apply Tap: %s / %s": "应用单点音符：%s / %s",
+    "Apply Long: %s / %s": "应用长条音符：%s / %s",
+    "Apply notes: %s / %s / %s": "应用音符路径：%s / %s / %s",
+    "Apply color: %s": "应用染色：%s",
+    "Restore default note path": "还原默认 note 路径",
+    "Apply Score Percent: %s": "应用百分比：%s",
+    "Apply Selection Mod: %s": "应用选择模组：%s",
+    "Apply Hit: %s": "应用 Hit：%s",
+    "Restore Hit: %s": "还原 Hit：%s",
+    "Apply Layout: %s": "应用布局：%s",
+    "Edit skin.ini: %s = %s": "编辑 skin.ini：%s = %s",
+    "(removed)": "（删除）",
+    "Apply failed": "应用失败",
+    "Restore": "恢复",
+    "backup root": "备份根目录",
+    "current output": "当前输出",
 }
 
 _ZH_ALIASES = {
@@ -240,3 +323,33 @@ def t(text, **kw):
         except (KeyError, IndexError, ValueError):
             pass
     return out
+
+
+def t_pair(text, *args):
+    """Return (english, chinese) for a %-format template — used for snapshot
+    operation labels, which are stored bilingually so the backup log always
+    follows the CURRENT language even if it was recorded in the other one."""
+    en = text
+    zh = _ZH.get(text, text)
+    if args:
+        try:
+            en = text % args
+        except (TypeError, ValueError):
+            en = text
+        try:
+            zh = zh % args
+        except (TypeError, ValueError):
+            pass
+    return en, zh
+
+
+def t_pair_lang(text, en_args=(), zh_args=()):
+    """Like t_pair but the %-arguments themselves are localized (e.g. mode names)."""
+    en = text % tuple(en_args) if en_args else text
+    zh = _ZH.get(text, text)
+    if zh_args:
+        try:
+            zh = zh % tuple(zh_args)
+        except (TypeError, ValueError):
+            pass
+    return en, zh
