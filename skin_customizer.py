@@ -3499,7 +3499,7 @@ class NotesTab(ttk.Frame):
         super().__init__(parent)
         self.model = model
         self.app = app
-        tk.Label(self, text=t("Notes (tap + long)"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 2))
+        tk.Label(self, text=t("Notes (tap + long)"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(6, 2))
 
         # palette selector
         pframe = tk.Frame(self)
@@ -3517,7 +3517,7 @@ class NotesTab(ttk.Frame):
         self._build_judge_style_area()
 
         body = tk.Frame(self)
-        body.pack(fill="both", expand=True, padx=12, pady=6)
+        body.pack(fill="both", expand=True, padx=12, pady=4)
 
         # tap list
         lf_tap = tk.LabelFrame(body, text=t("Tap-note style"))
@@ -3543,21 +3543,21 @@ class NotesTab(ttk.Frame):
 
         # 1) Tap notes (1/2/S)
         tk.Label(rf, text=t("Tap notes (1/2/S)"), font=("Segoe UI", 9, "bold"),
-                 anchor="w").pack(anchor="w", pady=(2, 0))
+                 anchor="w").pack(anchor="w", pady=(0, 0))
         self.pv_tap = tk.Label(rf, bg="#181a20")
-        self.pv_tap.pack(anchor="w", pady=1)
+        self.pv_tap.pack(anchor="w", pady=0)
 
         # 2) Long note heads (1H/2H/SH)
         tk.Label(rf, text=t("Long note heads (1H/2H/SH)"), font=("Segoe UI", 9, "bold"),
-                 anchor="w").pack(anchor="w", pady=(6, 0))
+                 anchor="w").pack(anchor="w", pady=(4, 0))
         self.pv_ln_head = tk.Label(rf, bg="#181a20")
-        self.pv_ln_head.pack(anchor="w", pady=1)
+        self.pv_ln_head.pack(anchor="w", pady=0)
 
         # 3) Long note bodies (1L/2L/SL)
         tk.Label(rf, text=t("Long note bodies (1L/2L/SL)"), font=("Segoe UI", 9, "bold"),
-                 anchor="w").pack(anchor="w", pady=(6, 0))
+                 anchor="w").pack(anchor="w", pady=(4, 0))
         self.pv_ln_body = tk.Label(rf, bg="#181a20")
-        self.pv_ln_body.pack(anchor="w", pady=1)
+        self.pv_ln_body.pack(anchor="w", pady=0)
 
         # A Notes preset must capture BOTH the tap style (Tap- -> tap + head)
         # AND the long-note style (LN- -> body [+ head]) so Apply restores every
@@ -3665,7 +3665,7 @@ class NotesTab(ttk.Frame):
     # -- 自定义颜色（note 染色 + 透明度） ---------------------------------- #
     def _build_tw_area(self):
         lf = tk.LabelFrame(self, text=t("Custom color (tint)"))
-        lf.pack(fill="x", padx=12, pady=(0, 4))
+        lf.pack(fill="x", padx=12, pady=(0, 2))
         self._tw_mode = tk.StringVar(value="rgb")
         self._tw_rgb = [255, 255, 255]
         self._tw_alpha = tk.DoubleVar(value=100.0)
@@ -3673,14 +3673,14 @@ class NotesTab(ttk.Frame):
         self._tw_img = None
 
         top = tk.Frame(lf)
-        top.pack(fill="x", padx=6, pady=(4, 0))
+        top.pack(fill="x", padx=6, pady=(2, 0))
         tk.Label(top, text=t("Color mode:")).pack(side="left")
         for m, label in (("rgb", "RGB"), ("hsl", "HSL"), ("oklch", "OKLCH")):
             tk.Radiobutton(top, text=label, value=m, variable=self._tw_mode,
                            command=self._on_tw_mode).pack(side="left", padx=(6, 0))
 
         trow = tk.Frame(lf)
-        trow.pack(fill="x", padx=6, pady=(4, 0))
+        trow.pack(fill="x", padx=6, pady=(2, 0))
         tk.Label(trow, text=t("Target:")).pack(side="left")
         self._tw_target = tk.StringVar(value="1")
         ttk.Combobox(trow, textvariable=self._tw_target, state="readonly", width=10,
@@ -3724,10 +3724,10 @@ class NotesTab(ttk.Frame):
         for var in (self._tw_ok_l, self._tw_ok_c, self._tw_ok_h):
             var.trace_add("write", lambda *a: self._on_tw_input("oklch"))
 
-        self._tw_rgb_frame.pack(fill="x", padx=6, pady=(4, 0))
+        self._tw_rgb_frame.pack(fill="x", padx=6, pady=(2, 0))
 
         row = tk.Frame(lf)
-        row.pack(fill="x", padx=6, pady=(4, 0))
+        row.pack(fill="x", padx=6, pady=(2, 0))
         tk.Label(row, text=t("Opacity:")).pack(side="left")
         tk.Scale(row, from_=0, to=100, orient="horizontal", variable=self._tw_alpha,
                  length=160, command=lambda *a: self._tw_refresh()).pack(side="left")
@@ -3735,7 +3735,7 @@ class NotesTab(ttk.Frame):
         self._tw_alpha_lbl.pack(side="left", padx=(4, 0))
 
         row2 = tk.Frame(lf)
-        row2.pack(fill="x", padx=6, pady=(4, 0))
+        row2.pack(fill="x", padx=6, pady=(2, 0))
         self._tw_preview = tk.Label(row2, bg="#181a20")
         self._tw_preview.pack(side="left")
         btns = tk.Frame(row2)
@@ -4007,43 +4007,40 @@ class NotesTab(ttk.Frame):
         else:
             self.pv_ln_body.configure(image="", text="", bg="#181a20")
 
-    # -- 判定线样式：横线模式 <-> 圆环模式 ---------------------------------- #
+    # -- 球皮的判定线模式：横线模式 <-> 圆环模式 （只适用于圆球 note） ------ #
     def _build_judge_style_area(self):
-        row = tk.Frame(self)
-        row.pack(side="bottom", fill="x", padx=12, pady=(0, 6))
-        # 按钮与注释按需求使用固定中文文案（不随界面语言变化）
-        self.judge_btn = tk.Button(row, text="判定线样式切换",
-                                   command=self.toggle_judge_style,
-                                   bg="#00796b", fg="white",
-                                   font=("Segoe UI", 10, "bold"), padx=10, pady=3)
-        self.judge_btn.pack(side="left", padx=(0, 12))
-        self.judge_state_lb = tk.Label(row, text="", anchor="w",
-                                       font=("Segoe UI", 10, "bold"))
-        self.judge_state_lb.pack(side="left", padx=(0, 14))
-        self.judge_note_lb = tk.Label(
-            row, text="在圆环模式下，不推荐自行调整 ini 轨道宽度",
-            fg="#b26a00", anchor="w")
-        self.judge_note_lb.pack(side="left")
+        lf = tk.LabelFrame(self, text="球皮的判定线模式切换")
+        lf.pack(side="bottom", fill="x", padx=12, pady=(0, 4))
+        row = tk.Frame(lf)
+        row.pack(fill="x", padx=6, pady=(2, 4))
+        self.judge_var = tk.StringVar(value=current_judge_style(self.app.output_root))
+        # 与“百分比 / 选择模组”页一致的 Radiobutton（勾选式单选），固定中文文案
+        tk.Radiobutton(row, text="横线模式", variable=self.judge_var, value="line",
+                       font=("Segoe UI", 11), command=self._on_judge_mode_pick).pack(side="left")
+        tk.Radiobutton(row, text="圆环模式", variable=self.judge_var, value="ring",
+                       font=("Segoe UI", 11), command=self._on_judge_mode_pick).pack(side="left", padx=(14, 0))
+        self.judge_note_lb = tk.Label(row, text="在圆环模式下，不推荐自行调整 ini 轨道宽度",
+                                      fg="#b26a00", anchor="w")
+        self.judge_note_lb.pack(side="left", padx=(10, 0))
         self._refresh_judge_style_ui()
 
     def _refresh_judge_style_ui(self):
-        if not hasattr(self, "judge_state_lb"):
+        if not hasattr(self, "judge_var"):
             return
-        mode = current_judge_style(self.app.output_root)
-        if mode == "ring":
-            self.judge_state_lb.configure(text="当前：圆环模式", fg="#00796b")
-        else:
-            self.judge_state_lb.configure(text="当前：横线模式", fg="#666666")
+        self.judge_var.set(current_judge_style(self.app.output_root))
 
-    def toggle_judge_style(self):
-        """One-click switch: horizontal line <-> hollow ring judgement line."""
+    def _on_judge_mode_pick(self):
+        """复选框选择“横线模式 / 圆环模式”后立即应用（失败则把勾选拨回当前实际模式）。"""
         root = self.app.output_root
-        mode = current_judge_style(root)
-        target = "line" if mode == "ring" else "ring"
+        target = self.judge_var.get()
+        current = current_judge_style(root)
+        if target not in ("line", "ring") or target == current:
+            return
         if target == "ring":
             cur = current_notes_selection(root)
             tap_name = cur[1] if cur else ""
             if not is_circle_ring_style(tap_name):
+                self._refresh_judge_style_ui()
                 messagebox.showinfo(
                     t("Judgement line style"),
                     t("The ring judgement line currently only supports the ball (circle) note style.\n"
@@ -4051,6 +4048,7 @@ class NotesTab(ttk.Frame):
                 return
             missing = missing_ring_assets(root)
             if missing:
+                self._refresh_judge_style_ui()
                 messagebox.showerror(
                     t("Judgement line style"),
                     t("Missing ring textures: %s\nPlease make sure the skin contains the pre-baked Assets/JudgementLine folder.")
@@ -4058,6 +4056,7 @@ class NotesTab(ttk.Frame):
                 return
         info = self.app.run_apply(apply_judge_style, root, target)
         if not info:
+            self._refresh_judge_style_ui()
             return
         tab = getattr(self.app, "tab_skin", None)
         if tab is not None:
@@ -5626,8 +5625,6 @@ def _show_relocated_notice(app, relocated):
 
 if __name__ == "__main__":
     main()
-
-
 
 
 
