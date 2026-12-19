@@ -366,7 +366,7 @@ class SnapshotStore:
 # 调试日志风格文本（UI 用 Tk Text 上色；测试可直接拼字符串）
 # kinds: title / meta / sep / section / overwrite / delete / create / state / dim / ok / warn
 # --------------------------------------------------------------------------- #
-def format_log(manifest, diff, t, backup_dir="", root_ok=True, current_root="", lang=None):
+def format_log(manifest, diff, t, backup_dir="", root_ok=True, current_root="", lang=None, missing=None):
     lines = []
 
     def add(kind, text=""):
@@ -394,6 +394,10 @@ def format_log(manifest, diff, t, backup_dir="", root_ok=True, current_root="", 
         add("warn", "[WARN] " + t("This backup belongs to another skin folder; it cannot be restored into the current output root."))
         add("warn", "       %s: %s" % (t("backup root"), manifest.get("root", "")))
         add("warn", "       %s: %s" % (t("current output"), current_root))
+        add("sep", "-" * 78)
+    missing = list(missing or [])
+    if missing:
+        add("warn", "[WARN] " + t("Some snapshot copies are missing (backup/latest/files is incomplete): %s\nRestore is disabled.") % ", ".join(missing[:6]))
         add("sep", "-" * 78)
 
     ow, dl, cr = diff.get("overwritten", []), diff.get("deleted", []), diff.get("created", [])
@@ -432,7 +436,9 @@ def format_log(manifest, diff, t, backup_dir="", root_ok=True, current_root="", 
             add("dim", "  " + t("state.json: no change"))
     add("sep", "-" * 78)
 
-    if not root_ok:
+    if missing:
+        add("warn", "[SUMMARY] " + t("Restore is disabled: some snapshot copies are missing."))
+    elif not root_ok:
         add("warn", "[SUMMARY] " + t("Restore is disabled: the backup belongs to another skin root."))
     elif diff.get("empty"):
         add("ok", "[SUMMARY] " + t("Current state already matches this snapshot — nothing to restore."))
@@ -445,4 +451,18 @@ def format_log(manifest, diff, t, backup_dir="", root_ok=True, current_root="", 
         add("ok", "[SUMMARY] " + t("Restore writes back %d file(s), deletes %d newly created file(s)%s → skin returns to the state before this operation.")
             % (len(ow) + len(dl), len(cr), state_note))
         add("dim", "          " + t("Restoring is itself recorded as the next operation, so clicking Restore again will undo the restore."))
+    return lines
+
+
+def format_empty_log(t, lang=None):
+    """还没有任何快照时，「操作日志」页显示的说明（调试日志风格）。"""
+    lines = [
+        ("title", "7912 Skin Customizer · " + t("last operation / backup log")),
+        ("sep", "=" * 78),
+        ("meta", "[INFO] " + t("No backup yet — apply something first (a note style, preset, judgement line mode, tint, texture tweaks…). "
+                                "The state before that operation will be saved here.")),
+        ("dim", "       " + t("Snapshots are recorded automatically before every operation that can change the skin.")),
+        ("dim", "       " + t("Scope: top-level files of the skin root + Assets/Custom/** + state.json. "
+                                "Read-only Assets, presets and the program folder are not included.")),
+    ]
     return lines

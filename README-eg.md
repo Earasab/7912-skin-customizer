@@ -26,8 +26,9 @@ A small graphical tool: swap customizable parts of the **7912** osu!mania skin *
 
 ## 2. Window overview
 
-- **Top**: six tabs (left to right): **Preset**, **Notes**, **Score Percent**, **Selection Mod**, **.ini editor**, **Tweaks**
-- **Bottom**: status bar + `Settings…` / `Restore last backup` buttons (the latter opens a debug-log-style "last operation / backup log" window showing what the last operation changed, with the actual restore button inside)
+- **Top**: seven tabs (left to right): **Preset**, **Notes**, **Score Percent**, **Selection Mod**, **.ini editor**, **Tweaks**, **Operation log** (a permanently docked debug-log-style page: what the last operation overwrote / created / deleted + the `Restore this backup` button)
+- **Below the tabs**: three path lines (output / assets / presets) + `Settings…` / `Restore last backup` buttons (`Restore last backup` simply switches to the rightmost **Operation log** tab, where the actual restore button lives)
+- **Very bottom**: one-line status bar — transient notices only (`Ready.` / Applied / Restored / saved / layout, judgement-line, path, language switches / errors). It no longer repeats file counts, overwrite lists or restore details; those live only on the **Operation log** page
 
 > **Press Apply to write.** Selecting without pressing Apply changes nothing.
 >
@@ -209,7 +210,7 @@ Adjust the root's **Combo numbers** and **mania hit textures**: color, opacity, 
 | Feature | What it does |
 |---|---|
 | **Auto snapshot** | Before every operation that can change the skin (Apply preset / notes / layout / score percent / selection mod / judgement line mode / tint / Combo / Hit / Restore default / Restore Combo, Hit / `.ini` parameter edits…), the whole writable state *before* the operation is saved to `backup/latest/` |
-| **Restore last backup** (bottom-right) | Opens a **debug-log-style** "last operation / backup log" window: what the last operation overwrote, deleted, or newly created, and which `state.json` keys changed. The actual restore button ("Restore this backup") lives inside that window |
+| **Restore last backup** (bottom-right) | Switches to the **always-present rightmost** "Operation log" tab (debug-log style): what the last operation overwrote, deleted, or newly created, and which `state.json` keys changed. The actual restore button ("Restore this backup", bottom-right of the page) performs the restore. With no snapshot the page shows guidance and disables the button |
 | **Restore = exact undo** | Writes back overwritten/deleted files; removes files created by that operation (e.g. tint output under `Assets/Custom/notes/…`, `Assets/Custom/orig/…`); restores `state.json` (`last_tap` / `last_ln` / `judge_style`); refreshes every tab (Notes selection, judgement line mode, `.ini` editor) |
 | **The restore itself can be undone** | The pre-restore state becomes the new `backup/latest`: click Restore last backup → Restore this backup again to undo the restore (the log label shows "Restore last backup (undo/redo: …)") |
 | **`Assets/Custom/orig/`** | Factory snapshot of Combo / Hit used by Restore Combo / Restore Hit (also inside the snapshot scope) |
@@ -217,6 +218,7 @@ Adjust the root's **Combo numbers** and **mania hit textures**: color, opacity, 
 
 **What the snapshot covers**
 
+- **Status bar vs. Operation log**: the bottom status bar is a **one-line transient notice for the current tab** (`Ready.`, Applied, Restored, saved, switched, error…); it lists no files, no timestamps and has no restore control. The **Operation log** page is the **persistent, detailed record of the last operation plus the restore entry**. They only share a short confirmation that something was applied/restored — counts and lists are no longer duplicated. The three path lines under the tabs and `Skin root` in the log both point at the output skin (the log uses it to prove which skin the snapshot belongs to).
 - **Scope**: every top-level file of the skin root (`skin.ini`, `tweaks.json`, Combo/Hit, score-percent, selection-mod icons…) + `Assets/Custom/**` (tint outputs, orig factory snapshots) + `state.json`.
 - **Not included**: read-only material folders (`Assets/Notes` and the other three), presets, `settings.json`, the program itself.
 - **No change, no overwrite**: an operation that changes nothing (e.g. Restore default on an untinted skin) keeps the previous snapshot.

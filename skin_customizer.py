@@ -77,7 +77,7 @@ try:
     from data.commands import NOTE_LAYOUT
     from data.param_help import WIKI_URL, help_for, client_diff_for
     from data import tweaks as _tw
-    from data.backup import SnapshotStore, same_root, format_log
+    from data.backup import SnapshotStore, same_root, format_log, format_empty_log
     from data.catalog import Catalog
     from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
@@ -2519,6 +2519,108 @@ def _label_pair(label):
     return s, s
 
 
+class OperationLogTab(ttk.Frame):
+    """最右侧常驻的「操作日志」标签页（调试日志风格）。
+
+    显示上一次操作前的整状态快照与它的还原清单（覆盖/删除/新增/state 变化），
+    并提供「恢复这次备份」按钮。没有快照时显示引导说明并禁用按钮。
+    内容由 App 在快照提交 / 恢复 / 切换标签页 / 切换语言重建时刷新。
+    """
+
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self._restore_key = None
+
+        console = tk.Frame(self, bg="#15171c")
+        console.pack(fill="both", expand=True, padx=2, pady=(2, 0))
+        self.text = tk.Text(console, bg="#15171c", fg="#d6dae0", insertbackground="#d6dae0",
+                            relief="flat", bd=0, wrap="word", font=("Consolas", 10),
+                            padx=10, pady=8, spacing1=1, spacing3=1, state="disabled")
+        sb = tk.Scrollbar(console, command=self.text.yview)
+        self.text.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.text.pack(side="left", fill="both", expand=True)
+        tags = {
+            "title": {"foreground": "#7fd7ff", "font": ("Consolas", 11, "bold")},
+            "section": {"foreground": "#ffd166"},
+            "overwrite": {"foreground": "#f0c674"},
+            "delete": {"foreground": "#ff7b72"},
+            "create": {"foreground": "#7ee787"},
+            "state": {"foreground": "#d2a8ff"},
+            "dim": {"foreground": "#8b949e"},
+            "ok": {"foreground": "#7ee787"},
+            "warn": {"foreground": "#ffa657"},
+            "sep": {"foreground": "#3d444d"},
+            "meta": {"foreground": "#d6dae0"},
+        }
+        for name, cfg in tags.items():
+            self.text.tag_configure(name, **cfg)
+
+        bar = tk.Frame(self)
+        bar.pack(fill="x", padx=4, pady=(6, 4))
+        self.hint = tk.Label(bar, text="", anchor="w", justify="left", fg="#666",
+                             font=("Segoe UI", 8))
+        self.hint.pack(side="left", fill="x", expand=True)
+        self.restore_btn = tk.Button(
+            bar, text=t("Restore this backup"), command=self.on_restore,
+            bg="#2e7d32", fg="white", font=("Segoe UI", 10, "bold"), padx=12, pady=4,
+            state="disabled")
+        self.restore_btn.pack(side="right")
+        self.refresh()
+
+    @staticmethod
+    def _key(manifest):
+        if not manifest:
+            return None
+        return (manifest.get("root"), manifest.get("time"), manifest.get("tag"),
+                manifest.get("label"), len(manifest.get("files") or {}))
+
+    def _set_lines(self, lines):
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        for kind, s in lines:
+            self.text.insert("end", s + "\n", kind)
+        self.text.configure(state="disabled")
+        self.text.yview_moveto(0.0)
+
+    def refresh(self):
+        """从 backup/latest 重新读取并重绘（快照变了就跟着变）。"""
+        manifest = self.app.snapshots.load()
+        self._restore_key = self._key(manifest)
+        if not manifest:
+            self._set_lines(format_empty_log(t, lang=get_lang()))
+            self.hint.configure(text=t("Snapshots are recorded automatically before every operation that can change the skin."))
+            self.restore_btn.configure(state="disabled")
+            return
+        root_ok = same_root(manifest.get("root", ""), self.app.output_root)
+        missing = self.app.snapshots.missing_copies(manifest)
+        if root_ok:
+            diff = self.app.snapshots.diff(self.app.output_root)
+        else:
+            diff = {"overwritten": [], "deleted": [], "created": [], "unchanged": 0,
+                    "state": {"changed": False, "changes": [], "available": False}, "empty": True}
+        self._set_lines(format_log(manifest, diff, t, backup_dir=self.app.snapshots.latest_dir,
+                                   root_ok=root_ok, current_root=self.app.output_root,
+                                   lang=get_lang(), missing=missing))
+        self.hint.configure(text=t("Snapshot of the state before the last operation. Restore = undo it (and is itself recorded as the next operation)."))
+        can_restore = root_ok and not missing and not diff.get("empty", False)
+        self.restore_btn.configure(state=("normal" if can_restore else "disabled"))
+
+    def on_restore(self):
+        """「恢复这次备份」：内容若在别处被改过（理论上已自动刷新）先重绘，避免恢复错对象。"""
+        cur = self.app.snapshots.load()
+        if self._key(cur) != self._restore_key:
+            self.refresh()
+            messagebox.showwarning(
+                t("Last operation / backup log"),
+                t("The backup changed while this log was open — reopening the current log."))
+            return None
+        res = self.app.restore_last()
+        self.refresh()
+        return res
+
+
 class App(tk.Tk):
     def __init__(self, model, output_root, state, backup_base, settings, presets_dir):
         super().__init__()
@@ -2580,6 +2682,26 @@ class App(tk.Tk):
             self.notebook.add(self.tab_skin, text=t(".ini editor"))
         self.tab_tweaks = TweaksTab(self.notebook, self.model, self)
         self.notebook.add(self.tab_tweaks, text=t("Tweaks"))
+        # 调试日志风格的「操作日志」常驻在最右侧标签页（Tweaks 之后）
+        self.tab_log = OperationLogTab(self.notebook, self)
+        self.notebook.add(self.tab_log, text=t("Operation log"))
+        self.notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
+
+    def _on_tab_changed(self, _event=None):
+        """切到「操作日志」页时刷新（期间若做过操作，切过来就是最新快照）。"""
+        try:
+            if str(self.notebook.select()) == str(self.tab_log):
+                self.tab_log.refresh()
+        except Exception:
+            pass
+
+    def _refresh_log_tab(self):
+        tab = getattr(self, "tab_log", None)
+        if tab is not None:
+            try:
+                tab.refresh()
+            except Exception:
+                pass
 
     def _build_global_bar(self):
         bar = tk.Frame(self)
@@ -2629,6 +2751,7 @@ class App(tk.Tk):
                 tab_skin.reload_ini()
             except Exception:
                 pass
+        self._refresh_log_tab()
 
     def set_output_root(self, new_root):
         """Change only where edited files are WRITTEN (the skin root)."""
@@ -2816,9 +2939,11 @@ class App(tk.Tk):
                 self.snapshots.commit(self.output_root)
             except Exception:
                 self.snapshots.abort()
+            self._refresh_log_tab()
             raise
         else:
             self.snapshots.commit(self.output_root)
+            self._refresh_log_tab()
 
     def restore_last(self):
         """把 backup/latest 精确写回（文件回退 + 删除新增文件 + 恢复 state.json）。
@@ -2870,118 +2995,23 @@ class App(tk.Tk):
             self.state.reload()
         self.snapshots.commit(self.output_root)
         self.sync_all_tabs()
-        state_note = ""
-        if res.get("state_action") == "written":
-            state_note = t(" and restored state.json")
-        elif res.get("state_action") == "removed":
-            state_note = t(" and removed the newly created state.json")
-        msg = t("Restored last backup: wrote back %d file(s), removed %d newly created file(s)%s.") % (
-            res["written"], res["removed"], state_note)
-        self.set_status(msg + " " + t("(Click Restore last backup again to undo this restore.)"))
+        # 状态栏只留一句瞬时确认；写回/删除/state 的明细与“再点一次可撤销”都在「操作日志」页里。
+        self.set_status(t("Restored last backup."))
         return res
 
     def open_restore_log(self):
-        """「恢复上次备份」入口：调试日志风格窗口，列出上一次操作覆盖/删除/新增了什么；
-        窗口里的「恢复这次备份」按钮才真正执行恢复。"""
-        manifest = self.snapshots.load()
-        if not manifest:
-            messagebox.showinfo(
-                t("Restore last backup"),
-                t("No backup yet — apply something first (a note style, preset, judgement line mode, tint, texture tweaks…). "
-                  "The state before that operation will be saved here."))
+        """底部「恢复上次备份」：切到常驻的「操作日志」标签页并刷新（恢复按钮在那里）。
+        没有快照时也进入该页：页内显示引导说明并禁用恢复按钮（不再弹冗余对话框）。"""
+        tab = getattr(self, "tab_log", None)
+        if tab is None:
             return None
-        root_ok = same_root(manifest.get("root", ""), self.output_root)
-        missing = self.snapshots.missing_copies(manifest)
-        if missing:
-            messagebox.showerror(
-                t("Restore last backup"),
-                t("Some snapshot copies are missing (backup/latest/files is incomplete): %s\nRestore is disabled.") % ", ".join(missing[:6]))
-            return None
-        self._restore_key = (manifest.get("root"), manifest.get("time"), manifest.get("tag"),
-                             manifest.get("label"), len(manifest.get("files") or {}))
-        if root_ok:
-            diff = self.snapshots.diff(self.output_root)
-        else:
-            diff = {"overwritten": [], "deleted": [], "created": [], "unchanged": 0,
-                    "state": {"changed": False, "changes": [], "available": False}, "empty": True}
-        win = tk.Toplevel(self)
-        self._restore_win = win
-        win.title(t("Last operation / backup log"))
-        win.geometry("980x640+%d+%d" % (max(0, self.winfo_rootx() + 130),
-                                        max(0, self.winfo_rooty() + 90)))
-        win.configure(bg="#15171c")
-        win.transient(self)
-        frame = tk.Frame(win, bg="#15171c")
-        frame.pack(fill="both", expand=True, padx=10, pady=(10, 4))
-        txt = tk.Text(frame, bg="#15171c", fg="#d6dae0", insertbackground="#d6dae0",
-                      relief="flat", bd=0, wrap="word", font=("Consolas", 10),
-                      padx=10, pady=8, spacing1=1, spacing3=1)
-        sb = tk.Scrollbar(frame, command=txt.yview)
-        txt.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
-        txt.pack(side="left", fill="both", expand=True)
-        tags = {
-            "title": {"foreground": "#7fd7ff", "font": ("Consolas", 11, "bold")},
-            "section": {"foreground": "#ffd166"},
-            "overwrite": {"foreground": "#f0c674"},
-            "delete": {"foreground": "#ff7b72"},
-            "create": {"foreground": "#7ee787"},
-            "state": {"foreground": "#d2a8ff"},
-            "dim": {"foreground": "#8b949e"},
-            "ok": {"foreground": "#7ee787"},
-            "warn": {"foreground": "#ffa657"},
-            "sep": {"foreground": "#3d444d"},
-            "meta": {"foreground": "#d6dae0"},
-        }
-        for name, cfg in tags.items():
-            txt.tag_configure(name, **cfg)
-        for kind, text in format_log(manifest, diff, t, backup_dir=self.snapshots.latest_dir,
-                                     root_ok=root_ok, current_root=self.output_root,
-                                     lang=get_lang()):
-            txt.insert("end", text + "\n", kind)
-        txt.configure(state="disabled")
-        self._restore_text = txt
-        bar = tk.Frame(win, bg="#15171c")
-        bar.pack(fill="x", padx=10, pady=(4, 10))
-        can_restore = root_ok and not diff.get("empty", False)
-        self._restore_btn = tk.Button(
-            bar, text=t("Restore this backup"), command=lambda: self._restore_from_log(win),
-            bg="#2e7d32", fg="white", font=("Segoe UI", 10, "bold"), padx=12, pady=4,
-            state=("normal" if can_restore else "disabled"))
-        self._restore_btn.pack(side="right", padx=(8, 0))
-        tk.Button(bar, text=t("Close"), command=lambda: self._close_restore_log(win)).pack(side="right")
-        tk.Label(bar, text=t("Snapshot of the state before the last operation. Restore = undo it (and is itself recorded as the next operation)."),
-                 bg="#15171c", fg="#8b949e", font=("Segoe UI", 8)).pack(side="left")
         try:
-            win.grab_set()      # 模态：窗口开着时主窗口不能做新操作（避免“恢复”落到另一份快照）
+            self.notebook.select(tab)
+            tab.refresh()
+            tab.restore_btn.focus_set()
         except Exception:
             pass
-        return win
-
-    def _close_restore_log(self, win):
-        try:
-            win.grab_release()
-        except Exception:
-            pass
-        try:
-            win.destroy()
-        except Exception:
-            pass
-
-    def _restore_from_log(self, win):
-        cur = self.snapshots.load()
-        key = ((cur.get("root"), cur.get("time"), cur.get("tag"), cur.get("label"),
-                len(cur.get("files") or {})) if cur else None)
-        if key != getattr(self, "_restore_key", None):
-            self._close_restore_log(win)
-            messagebox.showwarning(
-                t("Last operation / backup log"),
-                t("The backup changed while this log was open — reopening the current log."))
-            self.open_restore_log()
-            return None
-        res = self.restore_last()
-        self._close_restore_log(win)
-        return res
+        return tab
 
     def set_status(self, msg):
         self.status.set(msg)
@@ -3029,9 +3059,8 @@ class App(tk.Tk):
         except Exception as e:
             messagebox.showerror(t("Apply failed"), str(e))
             return None
-        deleted = len(info.get("deleted", []))
-        written = len(info.get("written", []))
-        self.set_status(f"Applied {info.get('scheme', label)} — wrote {written}, removed {deleted}.")
+        # 状态栏只留瞬时确认；文件数/清单明细在「操作日志」页
+        self.set_status(t("Applied."))
         return info
 
     def run_apply_batch(self, ops, tag="apply_batch", label=None, inside=None):
@@ -3060,7 +3089,7 @@ class App(tk.Tk):
         `legacy_fallback=True` keeps the old v1.4 behaviour (copy scheme files
         to the root) for presets saved without a skin.ini snapshot.
         """
-        ops, applied, skipped = [], [], []
+        ops, skipped = [], []
         pal = notes.get("palette")
         tap_name, ln_name = notes.get("tap"), notes.get("ln")
         root_ini = os.path.join(self.output_root, "skin.ini")
@@ -3083,7 +3112,6 @@ class App(tk.Tk):
                             rewrite_notes(r, p, tp, ln, head_mode=hm,
                                           keep_custom=True, **kw),
                             (self.output_root, pal, eff_tap, eff_ln, hmode)))
-                applied.append(f"notes {pal}/{eff_tap}+{eff_ln}")
             else:
                 skipped.append(f"notes {pal}/{tap_name}/{ln_name} (incomplete)")
         elif legacy_fallback:
@@ -3091,23 +3119,20 @@ class App(tk.Tk):
                 s = self.model.scheme_by_name(pal, tap_name)
                 if s:
                     ops.append((apply_scheme, (self.output_root, s)))
-                    applied.append(f"tap {pal}/{tap_name}")
                 else:
                     skipped.append(f"tap {pal}/{tap_name} (not found in source)")
             if ln_name:
                 s = self.model.scheme_by_name(pal, ln_name)
                 if s:
                     ops.append((apply_scheme, (self.output_root, s)))
-                    applied.append(f"ln {pal}/{ln_name}")
                 else:
                     skipped.append(f"ln {pal}/{ln_name} (not found in source)")
-        return ops, applied, skipped
+        return ops, skipped
 
     def apply_preset(self, meta):
         """Apply every stored (non-null) category of a preset to output_root."""
         ops = []
         skipped = []
-        applied = []
 
         # -- tweaks：自定义 note 方案图 + combo/hit 覆盖图（独立于 ini 快照） --
         preset_dir = meta.get("dir", "")
@@ -3122,16 +3147,13 @@ class App(tk.Tk):
         if (notes or cw) and os.path.isfile(preset_ini_paths):
             variant = {"name": f"preset:{meta.get('name','')}", "file": preset_ini_paths}
             ops.append((apply_ini_snapshot, (self.output_root, variant)))
-            applied.append("skin.ini (full snapshot)")
             if notes:
-                n_ops, n_applied, n_skipped = self._preset_notes_ops(notes, legacy_fallback=False)
+                n_ops, n_skipped = self._preset_notes_ops(notes, legacy_fallback=False)
                 ops += n_ops
-                applied += n_applied
                 skipped += n_skipped
         elif notes:
-            n_ops, n_applied, n_skipped = self._preset_notes_ops(notes, legacy_fallback=True)
+            n_ops, n_skipped = self._preset_notes_ops(notes, legacy_fallback=True)
             ops += n_ops
-            applied += n_applied
             skipped += n_skipped
         elif cw:
             skipped.append("column width (snapshot missing)")
@@ -3142,7 +3164,6 @@ class App(tk.Tk):
             sp = next((s for s in self.model.score_percent if s["name"] == spn), None)
             if sp:
                 ops.append((apply_score_percent, (self.output_root, sp)))
-                applied.append(f"score-percent {spn}")
             else:
                 skipped.append(f"score-percent {spn} (not found in source)")
 
@@ -3152,12 +3173,11 @@ class App(tk.Tk):
             sm = next((s for s in self.model.selection_mods if s["name"] == smn), None)
             if sm:
                 ops.append((apply_selection_mod, (self.output_root, sm)))
-                applied.append(f"selection-mod {smn}")
             else:
                 skipped.append(f"selection-mod {smn} (not found in source)")
 
         if not ops:
-            messagebox.showinfo("Apply preset",
+            messagebox.showinfo(t("Apply preset"),
                                 "Nothing to apply — this preset has no stored "
                                 "categories, or none could be resolved.\n\n"
                                 + ("Skipped:\n- " + "\n- ".join(skipped) if skipped else ""))
@@ -3176,14 +3196,12 @@ class App(tk.Tk):
                                      inside=_save_preset_state)
         if infos is None:
             return
-        for inf in infos:
-            if inf.get("scheme") == "tweaks" and inf.get("written"):
-                applied.insert(0, "tweaks (%d file(s))" % len(inf.get("written", [])))
         self.sync_all_tabs()
-        msg = f"Preset '{meta.get('name','')}' applied: " + ", ".join(applied) + "."
+        # 状态栏只报“应用了哪个预设 + 跳过了什么”；文件/state 明细看「操作日志」页
+        msg = t("Preset applied: %s") % meta.get("name", "")
         if skipped:
-            msg += " Skipped: " + "; ".join(skipped) + "."
-            messagebox.showwarning("Apply preset", msg)
+            msg += " " + t("Skipped: %s") % "; ".join(skipped)
+            messagebox.showwarning(t("Apply preset"), msg)
         self.set_status(msg)
 
 
@@ -4039,7 +4057,7 @@ class NotesTab(ttk.Frame):
             self._tw_status.configure(text=t("Nothing matched the selected target."))
             return
         self._tw_status.configure(text=t("Applied: %s") % info["id"])
-        self.app.set_status("Tweaks: note color applied (%s)" % info["id"])
+        self.app.set_status("Tweaks: note color applied")
         tab = getattr(self.app, "tab_skin", None)
         if tab is not None:
             tab.reload_ini()
@@ -4234,8 +4252,7 @@ class NotesTab(ttk.Frame):
             self.app.set_status(t("Note style is not the ball (circle) one — judgement line switched back to line mode."))
         else:
             self._refresh_judge_style_ui()
-            self.app.set_status(f"Applied {info.get('scheme', label)} — wrote {len(info.get('written', []))}, "
-                                f"removed {len(info.get('deleted', []))}.")
+            self.app.set_status(t("Applied."))
         return info
 
     def apply_tap(self):
@@ -5053,7 +5070,7 @@ class TweaksTab(ttk.Frame):
             messagebox.showerror(t("Apply failed"), str(e))
             return
         self._c_status.configure(text=t("Applied: %d file(s)") % n)
-        self.app.set_status("Tweaks: combo applied (%d file(s))" % n)
+        self.app.set_status("Tweaks: combo applied")
         self._reload_preview()
 
     def restore_combo(self):

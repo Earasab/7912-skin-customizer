@@ -219,6 +219,7 @@ _ZH = {
 
     # ---- unified snapshot / restore log ----
     "Last operation / backup log": "上次操作 / 备份日志",
+    "Operation log": "操作日志",
     "last operation / backup log": "上次操作 / 备份日志",
     "Time": "时间",
     "Last operation": "上次操作",
@@ -244,6 +245,7 @@ _ZH = {
     "state.json — created by this operation (removed on restore):": "state.json — 这次操作新建的状态（恢复时删除）：",
     "state.json: no change": "state.json：未变化",
     "Restore is disabled: the backup belongs to another skin root.": "无法恢复：这份备份属于另一个皮肤根目录。",
+    "Restore is disabled: some snapshot copies are missing.": "无法恢复：快照副本缺失。",
     "Current state already matches this snapshot — nothing to restore.":
         "当前状态已经与这份快照一致，无需恢复。",
     "Restore writes back %d file(s), deletes %d newly created file(s)%s → skin returns to the state before this operation.":
@@ -273,6 +275,8 @@ _ZH = {
         "快照副本缺失（backup/latest/files 不完整）：%s\n无法恢复。",
     "Snapshot of the state before the last operation. Restore = undo it (and is itself recorded as the next operation).":
         "快照记录的是上次操作之前的状态；恢复 = 撤销它（恢复本身也会被记为下一次操作）。",
+    "Snapshots are recorded automatically before every operation that can change the skin.":
+        "每次会修改皮肤的操作前，系统都会自动记录快照。",
     # operation labels stored in the snapshot manifest
     "Apply preset: %s": "应用预设：%s",
     "Apply Tap: %s / %s": "应用单点音符：%s / %s",
@@ -289,6 +293,10 @@ _ZH = {
     "(removed)": "（删除）",
     "Apply failed": "应用失败",
     "Restore": "恢复",
+    "Applied.": "已应用。",
+    "Restored last backup.": "已恢复上次备份。",
+    "Preset applied: %s": "已应用预设：%s",
+    "Skipped: %s": "跳过：%s",
     "backup root": "备份根目录",
     "current output": "当前输出",
 }
