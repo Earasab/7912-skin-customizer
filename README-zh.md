@@ -371,7 +371,7 @@
 | **恢复 = 精确撤销** | 写回被覆盖/删除的文件；删除该操作新增的文件（如自定义 Note 的 `Custom/NoteCustom/…`、环/框生成图、Combo/Hit 的 `Custom/orig/…`）；`tweaks.json` 的 `note_custom`/`combo`/`hit` 参数、`state.json`（`last_tap` / `last_ln` / `judge_style`）一并还原；并刷新各页（Notes 选中、Tweaks 控件/判定线、`.ini` 编辑器）。 |
 | **恢复本身也可撤销** | 恢复前的状态同样记作新的 `backup/latest`：再点一次「恢复上次备份」→「恢复这次备份」就是撤销刚才的恢复（日志里的操作名显示为「恢复上次备份（撤销/重做：…）」）。 |
 | **`Custom/orig/`** | Combo / Hit 的出厂快照，用于各自标签页的「恢复默认」（也在快照作用域内）。 |
-| **自定义 Note 的默认** | 在「贴图调整」的「自定义 Note」子页点「恢复默认」清空全部 `note_custom` 覆盖九格控件回默认；只清这一项，不碰 Combo/Hit/判定线。回 Notes 点「应用单点/应用长条」也会清自定义 Note，但保留判定线样式。 |
+| **自定义 Note 的默认** | 在「贴图调整」的「自定义 Note」子页点「恢复默认」清空全部 `note_custom` 覆盖并让九格控件回默认；只清这一项，不碰 Combo/Hit/判定线。回 Notes 点「应用单点/应用长条」也会清自定义 Note，但保留判定线样式。 |
 
 **快照记录什么：**
 

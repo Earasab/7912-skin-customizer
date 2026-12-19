@@ -1,299 +1,439 @@
-# 7912 Skin Customizer — User Guide
+# 7912 v1.5 Player Guide — Skin & Skin Customizer
 
-A small graphical tool: swap customizable parts of the **7912** osu!mania skin **without manually copying files** — key sprites, accuracy icon position, song-select mod icons, custom Note nine-grid, outline judgement line, Combo / hit texture tweaks — edit `skin.ini` directly with a live preview, and save a whole combination as a **preset** you can re-apply in one click.
+**7912 v1.5** is an osu!mania skin; **7912 Skin Customizer** is the graphical customization tool bundled with it. You don't need to copy files by hand to swap textures, apply presets, edit `skin.ini`, or make deeper customizations.
+
+This guide only answers player questions: **what is in this skin, how does each tab work, and how do I undo changes?** For the "why was it designed this way", see the design notes linked at the end.
+
+> Not sure how much you want to change? Look at the table below first and read only the tier you care about.
+
+| If you only want to… | Read | Tabs used |
+|---|---|---|
+| Pick a ready-made look and start playing | **Tier 1** | Preset |
+| Quickly change tap textures, Score Percent style, or the mod icon set | **Tier 2** | Notes, Score Percent, Selection Mod |
+| Change lane / judgement-line layout; customize Note, judgement-line style, Combo, or Hit | **Tier 3** | .ini editor, Tweaks |
+| Undo a mistake / restore a backup | "Backup & restore" at the end | Operation log, "Restore last backup" at the bottom right |
 
 ---
 
-## 1. Launch
+## Before you start (launch & interface)
+
+### Launching
 
 | Method | File | Python required? |
-|--------|------|------------------|
-| **Recommended** | `SkinCustomizer.exe` (single file, pre-built) | No |
-| Alternative | `skin_customizer.py` | Yes — Python 3.10+ (with `tkinter`) and `Pillow` |
+|---|---|---|
+| **Recommended** | `SkinCustomizer.exe` (single prebuilt file) | No |
+| Alternative | `skin_customizer.py` | Python 3.10+ (with `tkinter`) and `Pillow` |
 
 **Where to put it:**
 
-- **Default: inside the skin root** — `7912 v1.5/7912 Skin Customizer/` (the skin package ships with this folder). The program treats its parent folder as the skin root.
-- **Standalone also works**: copy `7912 Skin Customizer/` anywhere (Desktop, a separate folder, …). On first launch it **finds osu!** (stable or lazer) automatically and uses the `Skins/` folder under it, looking for a skin whose name contains `7912` and whose version is ≥ 1.5; with lazer's "External edit" it also picks up the temp export under `%LOCALAPPDATA%\Temp\<hash>\` automatically.
-- **For lazer users**: before importing the skin into lazer, copy `7912 Skin Customizer/` to the Desktop or another separate folder and run it there — that way importing the skin / external-edit exporting does not drag the program (~30 MB, with presets, backups, …) into the skin. Leaving it inside the skin also works.
-- If auto-detection fails you get a **folder picker** for the skin root, and the choice is remembered.
+- **Default: inside the skin root** — `7912 v1.5/7912 Skin Customizer/` (this folder ships with the skin package). The program treats the parent folder as the skin root.
+- **Standalone use is supported too**: copy `7912 Skin Customizer/` anywhere (Desktop, a separate folder, etc.) and run it there. On first launch it automatically looks for osu! (stable or lazer) skins whose name contains `7912` and whose version is ≥ 1.5; when using lazer's "external editing", it also automatically finds the temporary export folder under `%LOCALAPPDATA%\Temp\<hash>\`.
+- **Advice for lazer users**: before importing the skin into lazer, copy `7912 Skin Customizer/` to your Desktop or another separate folder and run it from there — that way lazer's import / external-edit export does not pull the program (presets, backups, etc.) into the skin. Keeping it inside the skin and running it there also works.
+- If auto-detection fails, a **dialog asks you to choose the skin root manually**; it remembers the choice once made.
 
-> The bottom-left shows the three current paths: **Output (skin root)**, **Source (assets)**, **Presets**. To change them: `Settings…` → `Change…` on each row. If osu! or the skin moved: `Settings…` → `Relocate / re-detect all paths`.
+> The lower left shows three paths: **Output (skin root)**, **Source (assets)**, **Preset**. To change them: `Settings…` → each row's `Change…`; if you moved osu! or the skin: `Settings…` → `Relocate / re-detect all paths`.
 >
-> Language: `Settings…` → **Language** (English / 中文) at the top; it takes effect immediately.
+> Language: `Settings…` → **Language** at the top (English / 中文); applies immediately.
+
+### Interface overview
+
+From top to bottom:
+
+- **7 tabs at the top** (left to right), matching the three tiers:
+
+| Tab | Tier | In one sentence |
+|---|---|---|
+| **Preset** | Tier 1 | Pick a ready-made setup |
+| **Notes** / **Score Percent** / **Selection Mod** | Tier 2 | Quickly swap textures and styles |
+| **.ini editor** / **Tweaks** | Tier 3 | Edit layout and ini parameters; customize Note / judgement-line / Combo / Hit |
+| **Operation log** | All tiers | See what the last operation changed and restore the backup from here |
+
+- **Below**: the Output / Source / Preset paths + `Settings…` / `Restore last backup` buttons. `Restore last backup` switches to the rightmost **Operation log** tab; the actual **Restore this backup** button lives there.
+- **At the very bottom**: a one-line status bar — transient notices only (`Ready.` / Applied / Restored / Saved / errors…); the detailed list is on the **Operation log** page.
+
+> **Changes are only written to the skin after you press the corresponding button.** Just selecting, dragging, or changing the preview = not applied yet.
+>
+> Every operation that actually modifies the skin first saves a full-state snapshot automatically; if you click something wrong, go to **Operation log** to restore it (see "Backup & restore" at the end).
 
 ---
 
-## 2. Window overview
+## Tier 1 | Just use a ready-made preset
 
-- **Top**: seven tabs (left to right): **Preset**, **Notes**, **Score Percent**, **Selection Mod**, **.ini editor**, **Tweaks**, **Operation log** (a permanently docked debug-log-style page: what the last operation overwrote / created / deleted + the `Restore this backup` button)
-- **Below the tabs**: three path lines (output / assets / presets) + `Settings…` / `Restore last backup` buttons (`Restore last backup` simply switches to the rightmost **Operation log** tab, where the actual restore button lives)
-- **Very bottom**: one-line status bar — transient notices only (`Ready.` / Applied / Restored / saved / layout, judgement-line, path, language switches / errors). It no longer repeats file counts, overwrite lists or restore details; those live only on the **Operation log** page
+> For: players who don't want to study parameters and just want a good-looking, comfortable setup to start playing.
+> Tab used: **Preset**.
 
-> **Press Apply to write.** Selecting without pressing Apply changes nothing.
->
-> Preview ≠ write: editing parameters, dragging sliders or switching dropdowns only updates the live preview; the corresponding button writes the files.
+### How to use it
 
----
-
-## 3. Preset
-
-A preset bundles the current choices from the other tabs (plus modified textures) into a named combo that can be re-applied in one click.
-
-The preset folder (`presets/{id}/`) stores:
-
-- `skin.ini`: full snapshot (including texture paths)
-- modified textures in `tweaks/` (`note_custom/` generated Custom Note images + `tweaks.json` nine-grid params, modified combo/hit images) — unmodified ones are only referenced by path
-
-**Buttons:**
+1. Open the program and go to the leftmost **Preset** tab.
+2. Click a preset in the list on the left (use `Refresh` to reread the presets folder).
+3. Click **Apply**. The categories the preset **actually stores** are restored to the skin in one go (look, layout, Score Percent, Selection Mod, etc.); categories the preset does not store are left as they are.
+4. Enter the game (or make osu! reload the skin) and check it out.
 
 | Button | What it does |
 |---|---|
-| **New preset** | Opens a dialog: name, note, tick the categories to store → Save |
-| **Apply** | Applies the selected preset to the skin (whole-state snapshot first) |
+| **Apply** | Applies the selected preset to the skin (a snapshot of the current state is taken first; undoable); only restores categories the preset actually stores |
+| **New preset** | Saves your current setup as a new preset (see below) |
+| **Edit** | Rename / edit notes / change cover; untick a category to drop it |
 | **Delete** | Deletes the selected preset (not recoverable) |
-| **Edit** | Change name / note / cover; untick a category to drop it |
-| **Refresh** | Re-reads the presets folder |
+| **Refresh** | Rereads the presets folder |
 
-**New preset dialog:**
+**Clicked something wrong?** Bottom right of the window: **Restore last backup** → switches to **Operation log** → inside the page, bottom right: **Restore this backup**.
 
-- **Preset name**: required
-- **Preset description / note**: free text
-- **Include categories**: `Notes` / `skin.ini` / `Score Percent` / `Selection Mod` (Combo/Hit and Custom Note tweaks are stored automatically in `tweaks/` when present)
-  - ticked = stored, unticked = skipped
-  - at least one category must be ticked
-- **Cover image**: optional; `Choose…` to pick one
+### The 8 bundled default presets at a glance
 
-> **Judgement line (Line / Outline) is not a separate category**: both styles are still written in `skin.ini` (`KeyImageN/ND` block, `StageHint`, `KeysUnderNotes`), saved/restored by the **full skin.ini snapshot**. With `Notes` ticked but `skin.ini` unticked, applying the preset does not change the judgement line style; however, saving a new preset in Outline style (or editing an Outline preset) with `skin.ini` unticked first asks for confirmation (see section 8). Custom Note generated images and nine-grid params are packed into `tweaks/` independently of skin.ini (frames are regenerated on apply, not packed).
+> Only the 8 bundled default presets are listed; if you or someone else saved extra presets, they will appear in the list as well.
 
-**Edit preset:**
+| Preset | Palette | Tap scheme | LN scheme | Width scheme | Judgement line Hit | Who it is for (one sentence) |
+|---|---|---|---|---|---|---|
+| **Default - Bar** | Pastel | Tap- bold | LN- nail | Fixed Playfield | 456 | Default brick-skin feel; a safe starting point for jumping right in |
+| **Default - Circle** | Pastel | Provided by LN&Tap- circle | LN&Tap- circle | Fixed Playfield | 475 | Default round-skin look; round-ball tap and LN body in one |
+| **For LN WALL player - Bar** | Monochrome | Tap- bold | LN- line | Fixed Playfield | 456 | For LN / wall players: brick skin + solid thin-line body |
+| **For LN WALL player - Circle** | Pastel | LN&Tap- circle | LN- dash | Fixed Playfield | 475 | For LN / wall players: round skin + dotted thin-line body |
+| **For NEW players** | Pastel | Tap- bold | LN- square | Fixed Lane | 456 | New to mania / want shorter, easier-to-read LNs |
+| **For Mapper** | Monochrome | Tap- light | LN- classic | Fixed Lane (narrow) | 475 | For mappers / chart readers; classic 1px LN body + narrow lanes |
+| **O2jam style** | Vivid | Tap- o2jam | LN- o2jam | Fixed Playfield | 456 | For O2jam fans: vivid palette + 12-frame animated LN body |
+| **For Percy Players** | Pastel | Tap- bold | LN- percy | Fixed Playfield | 456 | For players who like the PERCY-style short-body LN |
 
-- change name / note: edit → `Save`
-- drop a category: untick → `Save`
-- make a category use the *current* tab selection: untick then re-tick → `Save`
+How to read the table:
+
+- **Bar / Circle** refer to the judgement-line base and geometry family of the setup: **Bar (brick / bar skin)** puts the judgement line at 456, **Circle (round skin)** puts it at 475 (leaving room below for the glow, moved up by 5 overall); the names come from the original design.
+- **Fixed Playfield (fixed total width)**: the overall stage width is fixed, so each lane gets narrower as the key count grows. **Fixed Lane (fixed per-lane width)**: each lane keeps its width, so the total width grows with the key count. The width scheme in the table applies to all key counts — it is not set for one particular K.
+- **For Mapper** uses narrow lanes (33 each) and aligns the lanes to the right at 17/18K so they do not exceed the 5:4 stage; at other key counts it stays centred with the same narrow lanes.
+- All 8 bundled default presets save the **line judgement line style**. Want an outline judgement line? Apply a preset first, then go to the **Judgement line style** sub-tab under **Tweaks** in Tier 3, choose **Outline judgement line style**, and click **Apply**. To reuse it with one click later, save your own setup as a preset (see "Saving your own setup" below; remember to tick `skin.ini`).
+
+### Creating / editing presets
+
+A preset = one complete setup. By default it can store four categories (at least one must be ticked to save):
+
+- **Notes**: palette + Tap scheme + LN scheme
+- **skin.ini**: a full `skin.ini` snapshot (column widths, ColumnStart, HitPosition, `[Colours]`, judgement-line mode, etc.)
+- **Score Percent**: the selected Score Percent style
+- **Selection Mod**: the selected mod icon version
+
+In addition, **modified textures are saved automatically**: Combo / Hit adjustments, Custom Note generated images and parameters (`tweaks/`); untouched ones only keep their paths and are not copied. You can also name the preset, write notes, and choose a cover image.
+
+- To change a saved preset: select it → `Edit` → change name / notes / cover, or untick / re-tick categories. To make a category use "whatever the tabs currently show": untick it, tick it again → `Save`.
+- Applying a preset is a "full restore": `[General]`, `[Colours]`, judgement-line position, and judgement-line style all return to the saved values. If you only want to change column widths, don't use a whole preset — go to `.ini editor` in Tier 3.
+- **The default presets do NOT clear your Combo / Hit customizations automatically**: the 8 bundled presets do not pack Combo/Hit adjusted images, so applying them only restores Notes / layout / Score Percent / Selection Mod (plus any Custom Note packed with the preset). Combo/Hit adjustments you applied earlier stay. To return Combo/Hit to factory state, go to the corresponding sub-tab in **Tweaks** and click **Restore defaults**.
+- If a preset stores Custom Notes: applying it restores the generated images and parameters together; a preset saved on a Notes baseline clears the current Custom Notes when applied. Outline judgement line is not a separate category — it is written in `skin.ini` and saved/restored with that snapshot. **Saving an outline style without ticking `skin.ini`** pops up a confirmation dialog (see "Custom Notes and outline judgement lines in presets" in Tier 3).
+- **Use English letters / digits for preset names, or make sure your IME has committed the text**: with a Chinese IME, an uncommitted name may be saved as pinyin or the old name; select the preset and use `Edit` to rename it after saving.
 
 ---
 
-## 4. Notes
+## Tier 2 | A little customization (Notes / Score Percent / Selection Mod)
 
-### Swap key sprites
+> For: players who want a different tap texture style, Score Percent style, or mod icons, without touching layout, ini, or deep texture tweaks.
+> Tabs used: **Notes, Score Percent, Selection Mod** (left to right).
 
-1. Pick a **Palette**
-2. Left list: **tap-note style** → **Apply Tap**
-3. Right list: **long-note style** → **Apply Long**
-4. Preview shows: tap notes (1/2/S), long-note heads (1H/2H/SH), long-note bodies (1L/2L/SL)
+### Notes: swap tap and long-note textures
 
-> Recommended order: **Apply Tap first, then Apply Long** (hold heads have priority; wrong order triggers a confirmation dialog).
+This tab combines "palette + Tap scheme + LN scheme" into the look of your keys. The preview on the right shows taps (1/2/S), LN heads (1H/2H/SH), and LN bodies (1L/2L/SL) separately.
 
-### Applying the Notes baseline (overrides custom Note)
+**Order of operations:**
 
-The Notes-tab buttons **Apply Tap / Apply Long** write only the Notes baseline textures. If any **custom Note** overrides were applied before, the same snapshot operation removes all of them (`tweaks.json["note_custom"]` cleared, `Custom/NoteCustom/` PNGs deleted, nine-grid cells back to defaults). The **judgement line style** stays whatever is selected in Tweaks: in Outline style it is regenerated automatically from the new baseline tap silhouettes (falling back to Line only if generation fails). **Combo / Hit are not touched.**
+1. Choose a **Palette** first.
+2. Pick a **Tap** style on the left → click **Apply Tap**.
+3. Pick an **LN** style on the right → click **Apply Long**.
+4. Enter the game / reload the skin to check.
 
-> The old "Custom color (tint)" and the Notes-tab "Circle skin judgement line mode" box were removed: tinting merged into the nine-cell Custom Note editor (per-cell color/opacity/width/height/radius), and judgement line style moved to Tweaks with two choices (Line / Outline), committed by the big **Apply all**. See section 8.
+> Recommended order: **apply Tap first, then Long** (LN heads have higher priority; if you apply them in the wrong order, a confirmation dialog appears).
 
----
+**Palette:**
 
-## 5. Score Percent
+- **Monochrome**: monochrome blue family.
+- **Pastel**: pastel / white family, visually softer.
+- **Vivid**: vivid colours, pairs with the o2jam animated LN body.
 
-- **Default (top-right)**: percentage at the top-right, under the score
-- **Middle (wide transparent bar)**: a wide transparent `score-percent.png` is the `%` glyph at the end of the accuracy text in lazer, drawn at the texture's intrinsic size — the wider it is, the further left the accuracy digits sit; it is **not** stretched or force-centred by the screen aspect
-- **Aspect**: moved to the `.ini editor` top toolbar (same row as Keys / Client / Layout); `16:9` `16:10` `4:3` `5:4` `5:3` `25:16`, or type `1600x1024` / `1.5625`. It only changes the aspect ratio of the preview screen, never the intrinsic size of `score-percent.png`
+The Tap / LN schemes available differ slightly per palette; the dropdown only shows the schemes that exist for the current palette. Common starting points: `Pastel + Tap- bold + LN- square` (same as For NEW players), `Monochrome + Tap- light + LN- classic` (same as For Mapper), `Pastel + LN&Tap- circle` (Default - Circle, round skin).
 
-| Button | What it does |
+**Tap schemes (tap / LN head):**
+
+| Scheme | Traits |
 |---|---|
-| **Apply Score Percent** | Copies the selected assets to the skin root (vanilla + @2x together) |
+| `Tap- bold` | Thick block / brick-shaped tap; used by Default, For NEW players, For Percy, etc. |
+| `Tap- light` | Thinner, lighter tap; used by For Mapper |
+| `Tap- round` | Rounded tap shape |
+| `Tap- o2jam` | O2jam-style tap; used by O2jam style (under the Vivid palette) |
+| `LN&Tap- circle` | **Tap + H + L in one** round-ball scheme; selecting it provides both the tap and the round-ball LN (used by Default - Circle, For LN WALL - Circle) |
+
+**LN schemes (long notes):**
+
+| Scheme | Shape | Notes |
+|---|---|---|
+| `LN- classic` | Classic 1px | Classic LN with both H and L only 1px high; available in Monochrome and Pastel; used by For Mapper |
+| `LN- o2jam` | Classic 1px · animated | L is a 12-frame animation (`-0…-11`); H is also 1px; Vivid only; used by O2jam style |
+| `LN- square` | Short-body · base | Used by For NEW players; the pixel-exact head-to-tail baseline |
+| `LN- nail` | Short-body · nail | Nail-shaped body tuned from square; used by Default - Bar |
+| `LN- percy` | Short-body · PERCY | PERCY-style body shortened by about 100 px; used by For Percy Players |
+| `LN&Tap- circle` | Short-body · round body | Round-ball tap/H/L in one; used by Default - Circle, For LN WALL - Circle |
+| `LN- gradient` | Short-body · gradient | Semi-transparent gradient body |
+| `LN- line` | Short-body · solid thin line | Solid thin-line body (128 px wide); Monochrome only; used by For LN WALL - Bar |
+| `LN- dash` | Short-body · dotted thin line | Dotted white thin-line body (128 px wide); Pastel only; used by For LN WALL - Circle |
+
+Two community terms:
+
+- **Short-body ("投皮")**: a 32768-pixel ultra-long body (the community term; often called a PERCY skin in English) — it visually shortens the LN and eases reading pressure.
+- **Classic 1px ("古典皮")**: classic schemes where both H and L are 1px high (classic / O2jam styles).
+
+**Where the LN head (H) comes from:** if an LN scheme ships its own H, it uses that (e.g. o2jam, classic, circle); otherwise it uses the Tap scheme's H. When changing schemes, just follow "apply Tap first, then Long"; if a conflict confirmation appears, follow its prompt.
+
+**Applying a Notes baseline overrides Tier-3 customizations:** **Apply Tap / Apply Long** only write the baseline Notes textures. If you previously made **Custom Notes** in Tier 3, applying here clears all Custom Note overrides (the nine cells return to default and generated images are removed); the **Outline judgement line style** stays and automatically redraws the rings/frames for the new baseline tap silhouettes; **Combo / Hit are unaffected**. So it is best to settle on your Notes baseline first, then do Tier-3 customizations.
+
+### Score Percent
+
+Two styles; click **Apply Score Percent** to write them (the original + `@2x` are copied together):
+
+- **Default (top right)**: the percent sign sits at the top right, below the score.
+- **Middle (wide transparent bar)**: in lazer, `score-percent.png` is the `%` glyph at the end of the accuracy text and is drawn at the texture's intrinsic size — the wider the image, the further left the accuracy digits are pushed. It is not stretched with the aspect ratio and not forced to the centre.
+
+### Selection Mod
+
+Two styles; click **Apply Selection Mod** to write them:
+
+- **Full version**: icons with the full mod names.
+- **Simple version**: simplified icons.
+
+### Saving your setup from this tier
+
+After tweaking Notes / Score Percent / Selection Mod, to restore them with one click later: go back to **Preset** in Tier 1 → `New preset` → tick **Notes / Score Percent / Selection Mod** (also tick `skin.ini` if you want the layout / judgement line saved) → Save. Applying this preset later restores the whole setup.
 
 ---
 
-## 6. Selection Mod
+## Tier 3 | Deep customization (.ini editor / Tweaks)
 
-- **Full version**: icons with full mod-name captions
-- **Simple version**: compact icons
+> For: players who want to change lane widths / judgement-line position, edit `skin.ini` parameters directly, or customize Note, judgement-line style, Combo, and Hit.
+> Tabs used: **.ini editor, Tweaks**. Read "Know the skin first" before changing anything.
 
-| Button | What it does |
-|---|---|
-| **Apply Selection Mod** | Applies the selected mod icon set |
+### Know the skin first (assets & naming)
 
----
+**What the skin root looks like:**
 
-## 7. .ini editor
+```
+7912 v1.5/
+  skin.ini                    # all configuration (column widths, judgement-line position, colours, NoteImage paths…)
+  tweaks.json                 # applied Tweaks parameters (Combo/Hit/Custom Note)
+  Assets/                     # read-only assets; the program never modifies this
+    Notes/
+      Monochrome Palette/ · Pastel Palette/ · Vivid Palette/
+        Tap- bold/ · Tap- light/ · Tap- round/ · Tap- o2jam/ · LN&Tap- circle/
+        LN- classic/ · LN- square/ · LN- nail/ · LN- percy/ · LN- gradient/ · LN- line/ · LN- dash/ · LN- o2jam/
+          mania-note1.png / 2.png / S.png     # tap itself
+          mania-note1H.png / …                # LN head H (when the scheme provides one)
+          mania-note1L.png / … or L-0..-11.png # LN body L (single image, or o2jam's 12-frame animation)
+    JudgementLine/
+      mania-stage-hint.png    # line judgement-line texture (default)
+      empty.png               # 1×1 transparent (used as StageHint in outline style to turn off the line)
+  Custom/                     # the only writable derived area; created/maintained by the program (do not delete orig/ or cache indexes by hand)
+    NoteCustom/               # Custom Note generated images (tap/H as tap-*.png; LN body as ln-*.png or animation frames)
+    JudgementLine/            # dynamically generated rings/frames (ring-circle-* / ring-shape-*, with -glow; cache manifest)
+    orig/combo/               # Combo factory snapshot (saved the first time Combo adjustments are applied)
+    orig/hit/                 # Hit factory snapshot
+```
 
-Left: **live preview**. Right: **parameter table** and **parameter help**.
+**Naming you must know:**
 
-### Top controls
+- **The three note types 1 / 2 / S**: they are not "which column", but three texture types — normal / second / special column. How each key count maps to them is decided by the skin layout: for example, 4K actually uses `1,1,2,2` (no S), while the middle lane at 3K / 5K is S. That is why the **Custom Note** 3×3 grid is split by note type, not by physical lane.
+- **mania-note suffixes**: `mania-note1/2/S.png` is the tap itself; `…H.png` is the LN head; `…L.png` is the LN body; `…T.png` (in the skin root) is the shared transparent tail texture (T), 256×1 transparent by default and not something you need to change per scheme.
+- **T exists only once, in the skin root**: `mania-note1T.png / mania-note2T.png / mania-noteST.png` are the global transparent tails; preset `skin.ini` files do not write `NoteImageXT` mappings.
+- **Names in `skin.ini`**: `NoteImageN` is that column's tap, `NoteImageNH` is its LN head, and `NoteImageNL` is its LN body (N is the physical column number, starting at 0). These are the fields changed by the `.ini editor` and by applying **Custom Note**. When editing paths yourself, remember: `NoteImage0` is column 1, not "note 1".
+- **`Assets/` is read-only, `Custom/` is writable**: all replacements and generated images go into `Custom/`; original images and preset images are never modified. `Custom/orig/` is the factory reference for Combo/Hit, and the indexes in `Custom/JudgementLine/` are the ring/frame cache — do not delete them by hand; use **Restore defaults** or **Restore last backup** when you need cleanup.
+- **Colour and opacity are not a tint multiply**: custom Note tap/H are generated from the parameters from scratch; the LN body keeps the current base style's alpha shape / gradient / animation, with only a colour swap and horizontal rescale. The old "Custom color (tint)" feature has been merged into Custom Note; `Custom/notes/` is no longer generated.
+
+### .ini editor
+
+On the left is a **live preview**; on the right are the **parameter table** and **parameter help**.
+
+**Top controls:**
 
 | Control / button | What it does |
 |---|---|
-| **Keys** | 1–18K; switching updates the preview and the parameter table to that key count's `[Mania]` section |
-| **Client** | `stable` / `lazer` (affects some help texts and hints) |
-| **Aspect** | Preview screen aspect ratio: `16:9` `16:10` `4:3` `5:4` `5:3` `25:16`, or type `1600x1024` / `1.5625` (previously on the Score Percent tab; now on the same row as Keys / Client / Layout) |
-| **Layout** | `Fixed Lane` / `Fixed Playfield` (rules below) |
-| **4+6K** | 10K only: switches to the 4+6 layout (ten 100-wide lanes with negative spacing) |
-| **Apply Layout** | Writes the current layout rule into the root `skin.ini` (all key-count sections) |
-| **Refresh** | Re-reads the root `skin.ini` and syncs the dropdown to the actual layout |
+| **Keys** | 1–18K; switching changes the preview and the parameter table to that key count's `[Mania]` section |
+| **Client** | `stable` / `lazer` (affects some parameter help and hints) |
+| **Aspect** | Preview screen aspect ratio: `16:9` `16:10` `4:3` `5:4` `5:3` `25:16`, or type `1600x1024` / `1.5625` |
+| **Layout** | Two rule sets: `Fixed Lane` / `Fixed Playfield` (see the table below) |
+| **4+6K** | 10K only: switches to the special 4+6 layout (10 lanes of width 100 + negative spacing overlap) |
+| **Apply Layout** | Writes the current layout rules into the root `skin.ini` (all key-count sections) |
+| **Refresh** | Rereads the root `skin.ini` and syncs the dropdowns back to the actual layout in the file |
 
-**Layout rules (default values — do not edit lightly):**
+**Layout rules:**
 
 | Layout | Rule |
 |---|---|
-| **Fixed Lane** | all key counts: `ColumnStart = 85`, lane width **57** (9K total 513, right edge 598); 10–18K also 57, overflow is left to osu's scaling |
-| **Fixed Playfield** | total width = `456 × 0.618` (1–9K) / doubled (10–18K); lane = total ÷ keys (rounded); `ColumnStart = 326 − total/2` (326 is the 16:9 golden-ratio point, 61.8% from the right); 4K = width 70 / start 186 |
+| **Fixed Lane** | All key counts: `ColumnStart = 85`, each lane **57** wide (9K total width 513, right edge 598); 10–18K are also 57, and osu! scales the overflow itself |
+| **Fixed Playfield** | Total width = `456 × 0.618` (1–9K) / double that (10–18K); each lane = total width ÷ key count, rounded; `ColumnStart = 326 − total width/2` (326 is the 16:9 golden-section point at 61.8% from the right); 4K = width 70 / start 186 |
 
-> The dropdown is only the **preview/edit target**: selecting Fixed Lane while the file is still Fixed Playfield shows the Fixed-Lane rule values in the table and preview — **without writing anything**. Press **Apply Layout** to write it.
-> **Refresh** or a restart syncs the dropdown back to the file's actual layout.
+> The dropdown is only a "preview / edit target": if you select Fixed Lane while the file is still Fixed Playfield, the parameter table and preview follow Fixed Lane rules — **the file is not changed**. Only **Apply Layout** writes it. **Refresh** or a restart syncs the dropdown back to the actual layout in the file.
+>
+> In the default presets, the Bar family puts the judgement line at 456; this skin's Circle-family presets put it at 475 (room for the ring glow below); For Mapper uses judgement line 475 and narrow lanes of 33.
 
-> **score-percent is shown the way lazer really draws it**: `score-percent.png` is the `%` glyph of the accuracy text (lazer's `LegacySpriteText` maps `%` to `percent`). Its size = the texture's 1x logical size × `LegacyAccuracyCounter.Scale` (0.6 × 0.96), and the whole "digits + %" is right-aligned 17px from the HUD's right edge (x768 base). A wide transparent bar (the `middle` variant) therefore just pushes the accuracy digits left by its own intrinsic width — **the preview does not lock the digits to the panel centre and does not stretch the bar by the screen aspect** (this tool has no such auto-fit algorithm, and lazer doesn't do that either). Changing Aspect only changes the preview screen's aspect ratio; the percentage texture keeps its intrinsic size.
+**Working with the parameter table:**
 
-### Parameter table
-
-- **Click a row**: edit box + help appear below (including the osu default and stable/lazer differences)
-- **Edit the value**: the preview updates instantly (pending), **but nothing is written**
-- **Press Apply (or Enter)**: writes that value into the current key-count section of the root `skin.ini` (only that line changes; the rest keeps its formatting)
-- **Changing Keys / Layout / Refresh**: clears un-applied pending edits
+- **Click a row**: an edit field for that parameter + parameter help appears below (including osu!'s official default, stable/lazer differences).
+- **Change the value**: the preview updates immediately (pending), but **nothing is written to the file**.
+- **Press `Apply` (in the parameter area) or Enter**: writes the value into the current key-count section of the root `skin.ini` (only that line changes; the rest of the formatting is preserved).
+- **Switch Keys / Layout / Refresh**: pending un-applied edits are cleared.
 
 | Button | What it does |
 |---|---|
-| **Apply** (parameter area) | Writes the one parameter being edited into the current key-count section |
-| **Apply Layout** | Writes the whole layout geometry (ColumnStart/ColumnWidth/ColumnSpacing/ColumnLineWidth, …) into all key-count sections |
-| **Refresh** | Re-reads `skin.ini`; discards un-applied edits |
+| **Apply (parameter area)** | Writes the one parameter currently being edited into the current key-count section |
+| **Apply Layout** | Writes the whole layout geometry (ColumnStart/ColumnWidth/ColumnSpacing/ColumnLineWidth, etc.) into all key-count sections |
+| **Refresh** | Rereads `skin.ini`; discards un-applied changes |
 
-> ⚠️ Press `Apply` after editing a parameter, or it stays a preview; switching away clears it.
+> Remember to press `Apply` after editing a parameter, otherwise it is only a preview; switching away clears the pending value.
+>
+> If the outline judgement line is active, changing `ColumnWidth` / `HitPosition` / applying a layout regenerates the rings/frames for the new geometry automatically; only if generation fails does it switch back to the line style and report it in the status bar.
 
----
+### Tweaks
 
-## 8. Tweaks
+The **Tweaks** tab has **4 sub-tabs** (left to right): **Combo / Hit / Custom Note / Judgement line style**. All four share **the same pair of buttons at the bottom right of the page**:
 
-The **Tweaks** tab has exactly **four items** in sub-tabs: **Combo / Hit / Custom Note / Judgement line style**. Per-item Apply/Restore buttons are gone; only two big buttons sit at the bottom right:
-
-| Button | Effect |
+| Button (same position as before) | What it does |
 |---|---|
-| **Apply all** | Commits all four items in one batch under a single snapshot transaction. If a write fails, the whole batch is rolled back and an error is reported — no half-applied state. |
-| **Restore defaults** | Drops every custom Note override, restores Combo / Hit from `Custom/orig`, and switches the judgement line back to Line. The Notes palette/tap/ln selection is untouched. One snapshot; undoable with Restore last backup. |
+| **Apply** | **Applies only the current sub-tab**; it does not apply edits you have not applied on other tabs |
+| **Restore defaults** | **Resets only the current sub-tab to defaults**; it does not touch the other three tabs' settings, applied state, or unapplied drafts |
 
-### Combo numbers (one group)
+- Every **Apply** / **Restore defaults** is a separate operation with its own snapshot; use **Restore last backup** to undo the most recent one.
+- **Draft rules**: edit parameters on one tab but switch to another without clicking **Apply** — the draft stays in memory and is still there when you come back. Even if you click **Apply** or **Restore defaults** on another tab, this draft is neither cleared nor applied along with it. **Unapplied drafts are discarded when you close the program** (only states you have clicked **Apply** for are kept). When you apply a preset on the Preset tab, apply Notes again, or restore a backup, the sub-tabs refresh from what is actually on disk, and unapplied drafts are cleared too.
+- Each tab's **Restore defaults** only handles itself: Combo returns to white / 100% / 100%; Hit returns all images to factory; Custom Note clears all overrides; Judgement line returns to the line style. To reset all four, click **Restore defaults** once on each of the four sub-tabs. The default presets do not clear your Combo/Hit adjustments (see Tier 1).
 
-- RGB / HSL / OKLCH colour, opacity 0–100, scale 10–300%, `@2x follows scale` (uncheck to set `@2x scale` separately); 0/1/2/3 preview.
-- Big **Apply all** writes `combo-*.png` (incl. @2x) only when Combo params are non-default or Combo was applied before; the first real apply snapshots factory files into `Custom/orig/combo/`. Note/judgement-line-only applies never create `Custom/orig/` and never touch Combo files.
+#### Combo numbers (one group)
 
-### Mania hit textures (per image)
+- Colour mode RGB / HSL / OKLCH, opacity 0–100, scale 10–300%, `@2x follows scale` (untick it to adjust `@2x scale` separately); 0/1/2/3 previews.
+- Click **Apply** on this tab: `combo-*.png` (including @2x) is written only if the parameters are non-default or Combo was applied before. The first real apply saves the root original images into `Custom/orig/combo/`. Changing only Note/judgement-line settings does not create `Custom/orig/` or touch Combo files.
+- Click **Restore defaults** on this tab: copies the factory Combo images back from `Custom/orig/combo/` (if Combo was never applied, it only resets the controls); the other three tabs are untouched.
 
-- Pick `300 / 200 / 100 / 50 / 0 / 300g` from the dropdown; each key keeps its own colour / opacity / scale edits when you switch away and back.
-- Big **Apply all** writes every key that is non-default or was applied before; the first real apply snapshots factory files into `Custom/orig/hit/`. **Restore defaults** restores all Hit factory images and resets widgets.
-- Opacity 100% = solid opaque; original Combo digits are about 20% opaque and hit about 75%.
+#### Mania hit textures (per image)
 
-### Custom Note (3×3 nine-grid)
+- Pick `300 / 200 / 100 / 50 / 0 / 300g` from the dropdown; adjust colour / opacity / scale independently for each image. **Switching the dropdown does not lose the other image's edits**: edit 300, switch to 200 and edit it — the 300 draft is still there, and still there when you switch back.
+- Click **Apply** on this tab: writes every hit key on the Hit tab that is "non-default or previously applied" together (not only the image selected in the dropdown); the first real apply saves the originals into `Custom/orig/hit/`.
+- Click **Restore defaults** on this tab: copies all Hit images from orig back to factory, clears all Hit drafts on this tab, and resets the controls.
+- Opacity 100% = fully opaque solid colour; the original Combo numbers are about 20% opaque and Hit about 75%; pushing to 100% makes them fully opaque.
 
-Cells are grouped by **note type** (not physical column): row 1 = `note 1` / `note 2` / `note S`; row 2 = `LN 1H` / `LN 2H` / `LN SH`; row 3 = `LN 1L` / `LN 2L` / `LN SL`. Every cell keeps its own parameters while you switch; cells marked `●` are currently customized and applied. Column mapping follows `_column_colors` (4K = `[1,1,2,2]`, no S; 5K/3K middle column is S, etc.).
+#### Custom Note (3×3 grid)
+
+Split into nine cells by **note type** (not by physical lane): row 1 = `note 1` / `note 2` / `note S`; row 2 = `LN 1H` / `LN 2H` / `LN SH`; row 3 = `LN 1L` / `LN 2L` / `LN SL`. Each cell keeps its own parameters and does not reset when you switch cells; cells marked `●` are the custom cells currently applied.
 
 **Parameters (all 0–100%)**
 
-- First two rows (6 tap / H cells): **colour, width, height, corner radius, opacity**. Tap/H are generated **from scratch** as rounded rectangles: default white, width 100%, height 50%, radius 0%, opacity 80% (alpha 204). Visible W:H aspect is locked by default (2:1); width/height may be 0 (invisible, still draggable back), keeping the last non-zero ratio. Radius 100% = `min(w,h)/2`.
-- Third row (3 LN body cells): **colour, width, opacity** (no height/radius). The body is based on **the currently applied base style** (gradient / pattern / animation frames / 1px line / classic / dash / square / o2jam …): original alpha shape, gradient and animation are preserved, only RGB is replaced by the chosen colour (solid, not multiplied), and only the horizontal width is scaled. Default white, opacity 50% (absolute peak), width = the base style's current visible width (circle 75%, square 94%, dash 13%, classic 95%, o2jam 100%, …).
+- Top two rows (6 tap / H cells): **colour, width, height, radius, opacity**. tap / H are generated from scratch as rounded rectangles: default white, width 100%, height 50%, radius 0%, opacity 80% (alpha 204). Aspect ratio is locked to the visible w:h (2:1) by default; width/height can be 0 (invisible, still draggable back), and at 0 the last non-zero ratio is kept. Radius 100% = `min(w,h)/2`.
+- Third row (3 LN body cells): **colour, width, opacity** (no height / radius). The LN body is based on that target's **currently applied base style** (gradient / pattern / animation frames / 1px line / classic / dash / square / o2jam …): the original alpha shape and gradient/animation are preserved; alpha is used only as a mask for a **pure colour swap** (RGB = chosen colour, not multiplied with the original), and only width is changed horizontally. Default white, opacity 50% (absolute peak), width = the base style's current visible width (circle 75%, square 94%, dash 13%, classic 95%, o2jam 100%, …).
 
-**Default semantics & per-cell Apply all rules**
+**What "default" means, and the per-cell rules**
 
-- "Default" means "this cell has no custom override and follows the current Notes scheme": tap/H generate from scratch and never read the palette/source image; LN bodies are recomputed from the base style each time, never stacked on a previous customization.
-- Big **Apply all** decides per cell:
-  1. params ≠ default → generate/overwrite that cell; every `[Mania]` section/column of that note type points at `Custom/NoteCustom/...` in `skin.ini`;
-  2. params == default and the cell currently has a custom override → **drop that override**, restore the saved Notes baseline fields for the cell and delete old generated PNGs;
-  3. params == default and the cell has no override → do nothing at all.
-- No "touched widget" dirty flag and no per-cell reset button. To undo one cell, set it back to its default values and click Apply all.
-- Only fields for that note type are written: `NoteImage{i}` (tap), `NoteImage{i}H` (H), `NoteImage{i}L` (L). Other targets stay as they are; source files under `Assets/Notes` and preset images are never modified.
-- Preview: a light 4-lane vector sketch of the current cell's note size/radius/colour/opacity and closeness to neighbouring lanes; it also sketches where the outline stroke would sit when Outline style is selected. Dragging sliders never generates 2K files.
+- Default = "this cell has no custom override and follows the current Notes scheme"; tap/H are **generated from scratch and do not read palette / originals**; the LN body is recalculated from the original style every time and does not stack on the previous customization.
+- Clicking **Apply** on this tab decides per cell:
+  1. Parameters ≠ defaults → generate/overwrite that cell; all section/column fields for that note type in ini point to `Custom/NoteCustom/...`;
+  2. Parameters = defaults and the cell currently has a custom override → **drop that cell's override**; the fields return to that cell's saved Notes baseline images and the old generated images are deleted;
+  3. Parameters = defaults and the cell has no override → do nothing at all.
+- There is no dirty flag for "touched a widget" and no per-cell restore button. To undo a customized cell, set it back to default parameters and click **Apply** on this tab.
+- Writes are scoped by note type only: `NoteImage{i}` (tap), `NoteImage{i}H` (H), `NoteImage{i}L` (L); other targets are not overwritten, and neither the originals in `Assets/Notes` nor the Notes presets are changed.
+- Click **Restore defaults** on this tab: clears all `note_custom` overrides, deletes the generated images in `Custom/NoteCustom/`, and resets the nine cells' controls to defaults; Combo / Hit / judgement-line style are unaffected.
+- **Interaction with the outline judgement line**: if the judgement line is currently outline style, then after **Apply** or **Restore defaults** on this tab changes/restores tap shapes, the rings/frames are redrawn automatically from the new per-column tap silhouettes (it does not change the judgement-line style, nor does it apply a pending judgement-line selection). Only if generation fails does it switch back to the line style and tell you.
+- Preview: a lightweight 4-lane diagram showing the current cell's note width/height/radius/colour/opacity and how close it sits to neighbouring lanes, plus a rough indication of the stroke position under (including pending) outline style. Dragging sliders / changing parameters does not generate 2K images.
 
-### Judgement line style
+#### Judgement line style
 
-The fourth sub-tab holds two radios plus `Current: …` / `Pending: …` hints: **Line judgement line style** (default `Assets/JudgementLine/mania-stage-hint`, `KeysUnderNotes: 1`, no KeyImage block) and **Outline judgement line style** (`StageHint: empty`, `KeysUnderNotes: 0`, per-column `KeyImageN/ND`). Selecting a radio is only a choice; big **Apply all** commits it.
+The fourth sub-tab has just two radio options plus `Current: …` / `Pending: …` hints: **Line judgement line style** (default `Assets/JudgementLine/mania-stage-hint`, `KeysUnderNotes: 1`, no KeyImage block) and **Outline judgement line style** (`StageHint: empty`, `KeysUnderNotes: 0`, writes `KeyImageN/ND` per column). Changing the radio only selects; click **Apply** on this tab to write it. Click **Restore defaults** on this tab to return to line style and clear the pending selection (the other three tabs and their drafts are untouched).
 
-- **No longer circle-only**: Outline style uses each column's **currently effective tap silhouette** to draw a ring or a rounded-rectangle frame; one `KeyImage{i}` per column (different columns in the same `[Mania]` section may differ; each section uses its own `ColumnWidth` / `HitPosition`).
-  - Uncustomized columns follow the Notes baseline tap: the default circle keeps the legacy `ring-circle-w{W}-h{HIT}` pixel-exact recipe (matches all 21 baked reference pairs); other baselines (Tap-bold/light/round/o2jam…) get a frame/ring from their alpha outer contour.
-  - Customized columns use the custom-generated shape (only its alpha silhouette/radius/size matters, not colour).
-  - **LN heads H are never followed**; the ring only follows taps. Changing 1H/2H/SH to another shape does not make the ring hug H.
-- **Stroke rule**: stroke thickness is fixed at `t = 1.6 × W / 74`. The outer stroke transitions to an inner stroke **on all four sides simultaneously**: when the horizontal margin to the lane edge `m ≥ t`, the whole stroke lies outside the silhouette; as `m` shrinks, the outside part is clipped to `m` at the lane edge and the remaining `t-m` is drawn inside the silhouette; at `m=0` (width 100%) all four sides are inner stroke, flushing with the lane edge and never overlapping a neighbouring lane.
-- **Fully transparent column** (tap width or height is 0): no frame/ring is generated for that column and its `KeyImage` line is omitted; other columns are normal. Outline mode remains valid as long as any normal column exists.
-- **Auto-follow**: while Outline mode is active, editing `ColumnWidth` / `HitPosition` in the .ini editor, clicking Apply Layout, applying a preset with different widths/heights, undo/redo, or re-applying Notes all regenerate/repoint `KeyImageN/ND` in the same snapshot transaction and clean obsolete size files; only if generation fails does it automatically fall back to Line with a status message.
-- **Static fallback**: read-only `Assets/JudgementLine/ring-circle-*` remain the pixel-exact validation library for the 21 legacy circle pairs. Only when every column is still the default circle and dynamic generation fails does it fall back to those static files (status notes `static fallback`); the next successful apply bridges back to dynamic assets in `Custom/JudgementLine/`.
-- **Assets**: `Custom/JudgementLine/ring-circle-*` (default circle) and `ring-shape-<hash>-w{W}-h{HIT}*` (generic silhouettes), each with `-glow@2x.png`; cache index `manifest-shape.json` (legacy `manifest.json` still records circle-only entries for compatible readers). First full generation takes roughly 1–3 s; re-applying unchanged parameters reuses cache (no ini write, no redraw).
+- **No longer circle-only**: outline style draws a ring or rounded-rectangle frame from **each column's currently effective tap silhouette**, one `KeyImage{i}` per column (different columns in the same `[Mania]` section can have different shapes; each section uses its own `ColumnWidth` / `HitPosition`).
+  - Uncustomized columns: follow the current Notes baseline tap — the default circle gets the pixel-exact circle recipe (`ring-circle-w{W}-h{HIT}`); other baselines (Tap-bold/light/round/o2jam…) generate a rounded frame / ring from the alpha outer silhouette (`ring-shape-<hash>-w{W}-h{HIT}`).
+  - Customized columns: use the custom generated shape (colour-independent; only the alpha silhouette / radius / width and height are used).
+  - **LN heads H do not take part in the ring/frame**; the outline follows taps only. Changing 1H/2H/SH to another shape does not make the outline hug H.
+- **Stroke rule**: outline thickness is fixed at `t = 1.6 × W / 74`. Outer stroke → inner stroke transitions **synchronously on all four sides**: when the gap between the shape and the lane edge is `m ≥ t`, the whole stroke is drawn outside the silhouette (outer stroke); as `m` shrinks, the outer part is clipped by the lane edge to `m` and the remaining `t-m` is drawn inside the silhouette; at `m=0` (100% width) all four sides are inner stroke, flush with the edge without spilling into neighbouring lanes.
+- **Auto-follow**: while outline style is on, the following operations regenerate / repoint `KeyImageN/ND` from the latest ini and current tap silhouettes within the same snapshot, and clean up generated images that are no longer needed:
+  - clicking **Apply** on this tab again (e.g. after changing the baseline Notes or layout widths);
+  - clicking **Apply** or **Restore defaults** on the **Custom Note** tab;
+  - changing `ColumnWidth` / `HitPosition` or clicking **Apply Layout** in the `.ini editor`;
+  - applying a preset that changes widths/heights, re-applying Notes, restoring a backup, etc.
+  - If generation fails, it switches back to the line style automatically and says so in the status bar.
+- **Do not edit/delete the generated files by hand**: rings/frames and their cache live in `Custom/JudgementLine/` and are generated/cleaned by the program as needed; the read-only `Assets/JudgementLine/ring-circle-*` files are used for factory validation / failure fallback, not as day-to-day runtime files.
 
-### Custom Note and Outline style in presets
+#### Custom Notes and outline judgement lines in presets
 
-- Presets still have **4 categories** (Notes / skin.ini / Score Percent / Selection Mod); no fifth category.
-- When saving a preset while custom Note overrides exist, the **generated images of customized cells** (tap/H, LN bodies incl. animation frames) and the `tweaks.json["note_custom"]` state are packed into `tweaks/note_custom/`. Uncustomized cells keep following the preset's Notes / skin.ini baseline. Outline frame PNGs are not packed; applying the preset regenerates them from the final tap silhouettes and W/HIT so no stale size/shape remains.
-- Applying a preset with custom Note: after the ini snapshot / Notes rewrite, the custom state and images are re-aligned to the root ini — not overwritten by the Notes baseline.
-- Applying a preset saved on the Notes baseline (no `note_custom` snapshot): clears current custom Note state and generated PNGs and restores the preset baseline / Line snapshot.
-- **Confirmation dialog**: when saving a new preset while Outline style is active, or editing a preset whose stored style is Outline, but `skin.ini` is unticked → `askokcancel`:
-  > With the ring judgement line style, you should tick the current skin.ini. Are you sure you want to leave it unticked?
+- Presets still have **4 categories** (Notes / skin.ini / Score Percent / Selection Mod); there is no fifth category.
+- If there are Custom Note overrides when saving a preset: the **generated images of customized cells** (tap/H images, LN body images, including animation frames) and the `tweaks.json["note_custom"]` parameter state are packed together into the preset under `tweaks/note_custom/`; uncustomized cells keep following the preset's Notes / skin.ini baseline. Ring/frame generated images are not packed; they are regenerated on preset apply from the final tap silhouettes and W/HIT, avoiding stale sizes or shapes.
+- Applying a preset with customizations: after the ini snapshot / Notes rewrites, the custom state and generated images are realigned to the root ini so they are not overwritten by the Notes baseline.
+- Applying a preset saved on a Notes baseline (no Custom Note snapshot): clears the current Custom Note state and generated images, and restores the preset's Notes baseline / line-style snapshot.
+- **Confirmation dialog**: when creating a new preset while the current style is outline, or editing a preset whose saved style is outline, without `skin.ini` ticked → clicking Save pops up `askokcancel`:
 
-  (Chinese UI: `在使用环形判定线方式的情况下，你应该勾选当前 skin.ini，你确定要不勾选吗？`)
+  > With the ring judgement line style active, you should tick the current skin.ini. Are you sure you want to leave it unticked?
 
-  Cancel stays in the dialog; OK saves, but the preset does **not** include the judgement line style or layout-related frame PNGs / skin.ini snapshot. Applying that preset does not change the current judgement line style; it still saves/applies sizes, custom Note and Combo/Hit image content. Line style never prompts. Old presets without tweaks/custom Note remain compatible.
+  Cancel → stay in the dialog; OK → save, but the preset **does not include** the judgement-line style or layout-related ring/frame generated images / snapshots (no `skin.ini` stored). Applying that preset does not change the current judgement-line style; it only saves/applies pure image content such as sizes, Custom Notes, Combo/Hit. Line style does not trigger the dialog. Old presets (without tweaks images / Custom Note state) remain compatible.
 
 ---
 
-## 9. Backup & restore (one unified snapshot)
+## Backup & restore (all tiers)
 
 | Feature | What it does |
 |---|---|
-| **Auto snapshot** | Before every operation that can change the skin (Apply preset / notes / layout / score percent / selection mod / big Apply all / big Restore defaults / .ini edits…) the full writable skin state is stored in `backup/latest/`. Custom Note generation, outline generation/cleanup, Combo/Hit and ini writes of Apply all share one snapshot transaction (a failed batch rolls back entirely). |
-| **Restore last backup** (bottom-right) | Switches to the **always-present rightmost** "Operation log" tab (debug-log style): what the last operation overwrote, deleted, or newly created, and which `state.json` keys changed. The actual restore button ("Restore this backup", bottom-right of the page) performs the restore. With no snapshot the page shows guidance and disables the button |
-| **Restore = exact undo** | Writes back overwritten/deleted files; removes files created by that operation (e.g. Custom Note output under `Custom/NoteCustom/…`, outline frame PNGs, Combo/Hit `Custom/orig/…`); restores `state.json` (`last_tap` / `last_ln` / `judge_style`) and tweaks params; refreshes every tab (Notes selection, Tweaks nine-grid/judge radio, .ini editor preview, operation log). |
-| **The restore itself can be undone** | The pre-restore state becomes the new `backup/latest`: click Restore last backup → Restore this backup again to undo the restore (the log label shows "Restore last backup (undo/redo: …)") |
-| **`Custom/orig/`** | Factory snapshot of Combo / Hit used by big Restore defaults to restore Combo/Hit (also inside the snapshot scope) |
-| **Custom Note → Restore defaults** | Big Restore defaults drops all `note_custom` overrides, deletes `Custom/NoteCustom/` PNGs and resets nine-grid widgets in one snapshot. Notes-tab Apply Tap / Apply Long only drops custom Note overrides; it never touches judgement line style or Combo/Hit. |
+| **Automatic snapshot** | Before every operation that modifies the skin (applying a preset / Notes / layout / Score Percent / Selection Mod / **Apply** or **Restore defaults** on the current Tweaks sub-tab / editing a parameter in `.ini`…), the entire "writable skin state before the operation" is saved into `backup/latest/`. In Tweaks, all file writes, generation, and cleanup from one **Apply** or **Restore defaults** belong to the same snapshot transaction; if any step fails, the whole batch is rolled back and an error is shown — never half-applied. |
+| **Restore last backup** (bottom right of the window) | Switches to the **rightmost, always-present** **Operation log** tab: it lists which files the last operation overwrote/deleted, which files it added, and what changed in `state.json`. The **Restore this backup** button at the bottom right inside the page is what actually restores; with no snapshot, the page shows guidance and disables the button. |
+| **Restore = exact undo** | Writes back overwritten/deleted files; deletes files added by that operation (such as Custom Note `Custom/NoteCustom/…`, ring/frame generated images, Combo/Hit `Custom/orig/…`); restores `tweaks.json` `note_custom`/`combo`/`hit` parameters and `state.json` (`last_tap` / `last_ln` / `judge_style`) as well; and refreshes the tabs (Notes selection, Tweaks widgets/judgement line, `.ini editor`). |
+| **A restore can itself be undone** | The state before a restore is also recorded as the new `backup/latest`: clicking **Restore last backup** → **Restore this backup** again undoes the restore you just did (the operation name in the log reads "Restore last backup (undo/redo: …)"). |
+| **`Custom/orig/`** | Factory snapshots for Combo / Hit, used by **Restore defaults** on their respective tabs (and inside the snapshot scope). |
+| **Custom Note defaults** | Clicking **Restore defaults** on the **Custom Note** sub-tab in **Tweaks** clears all `note_custom` overrides and returns the nine cells' controls to defaults; it only clears this item and does not touch Combo/Hit/judgement line. Applying Tap/Long again on the Notes tab also clears Custom Notes, but keeps the judgement-line style. |
 
-**What the snapshot covers**
+**What a snapshot records:**
 
-- **Status bar vs. Operation log**: the bottom status bar is a **one-line transient notice for the current tab** (`Ready.`, Applied, Restored, saved, switched, error…); it lists no files, no timestamps and has no restore control. The **Operation log** page is the **persistent, detailed record of the last operation plus the restore entry**. They only share a short confirmation that something was applied/restored — counts and lists are no longer duplicated. The three path lines under the tabs and `Skin root` in the log both point at the output skin (the log uses it to prove which skin the snapshot belongs to).
-- **Scope**: every top-level file of the skin root (`skin.ini`, `tweaks.json`, Combo/Hit, score-percent, selection-mod icons…) + `Custom/**` (`NoteCustom/` output, orig factory snapshots, `JudgementLine/` generated outlines + manifests) + `state.json`.
-- **Not included**: read-only material folders (`Assets/Notes`, `Assets/JudgementLine` etc.), presets, `settings.json`, the program itself.
-- **No change, no overwrite**: an operation that changes nothing (e.g. Restore defaults while everything is already default) keeps the previous snapshot.
-- **Every extra file gets removed**: on restore, any file in scope that is not in the snapshot (including files you manually dropped in after the operation) is deleted — the "new files" section of the log lists each one, so check it before restoring.
-- **One slot**: `backup/latest/` holds only the most recent operation; there is no history stack.
-- **Changing the output root clears it**: switching the skin root in Settings / Relocate drops the old snapshot so skin A's backup can never be restored into skin B.
-- **Layout**: `backup/latest/manifest.json` (operation label / time / root / file hashes / state hash) + `backup/latest/files/<relative path>` + `backup/latest/state.json`.
+- **Status bar vs. Operation log**: the bottom status bar gives one line of transient feedback for the current page (`Ready.`, Applied, Restored, Saved, switched, error…); it lists no files, no times, and cannot restore. The **Operation log** page is the persistent record of the last operation plus the restore entry point.
+- **Scope**: **all top-level files** in the skin root (`skin.ini`, `tweaks.json`, Combo/Hit, score-percent, selection-mod icons…) + `Custom/**` (Custom Note generated images in `NoteCustom/`, factory snapshots in orig, rings/frames and cache in `JudgementLine/`) + `state.json`.
+- **Excluded**: read-only assets (`Assets/Notes`, `Assets/JudgementLine`, etc.), presets, `settings.json`, and the program itself.
+- **No change = no slot consumed**: an operation that produced no change at all (for example clicking **Restore defaults** while everything is already default) does not overwrite the previous snapshot.
+- **All extra files are removed on restore**: on restore, any file in scope that exists now but not in the snapshot (including files you manually placed there after the operation) is deleted — the "Added files" section of the log lists them one by one; read it before restoring.
+- **One slot**: `backup/latest/` keeps only the most recent operation; there is no history stack, and older states cannot be restored.
+- **Cleared on skin change**: after changing the output root / relocating in Settings, the old snapshot is cleared (so a backup from skin A is never restored into skin B).
 
-> A full snapshot is about 206 files / 1 MB (larger after custom LN bodies / outline frames / Combo/Hit) — that is what lets restore match the log exactly. The old gaps (only a few touched files backed up, `tweaks.json`/`state.json` missing, newly created files left behind, `current_notes_selection=None` after tint → Restore default → Restore backup) are all fixed.
-
----
-
-## 10. Things to watch out for
-
-1. **Press Apply after changing things**: selecting/editing without pressing the button writes nothing; switching away clears pending edits.
-2. **Apply Layout ≠ parameter Apply**: the former writes the whole layout (all key counts); the latter writes one field of the current key count.
-3. **Apply Tap first, then Apply Long** (wrong order triggers a confirmation dialog).
-4. **Don't run two instances at once** (both would write `skin.ini` and backups).
-5. **Switch skins or restart osu! after applying**: osu! caches textures.
-6. **Moving the program**: `presets/`, `settings.json`, `state.json` live next to the program; copying only the exe won't bring presets. In standalone mode the skin path is absolute — if osu! moves, use `Settings…` → `Relocate / re-detect all paths`.
-7. **`Custom/` is the only writable area; `Assets/` is read-only material.** Don't manually delete `Custom/orig/` (factory snapshots) or the manifest files in `Custom/JudgementLine/` (cache index). Restore defaults / Notes apply clean up obsolete generated output; source files under read-only `Assets/` are never modified. Restore default only re-points notes at `Assets/`; it does not delete derived tint files.
-8. **Presets get bigger**: modified textures are copied into the preset folder (modified only).
-9. To go back to the default textures: `Restore` for Combo/Hit; `Restore default` for Notes.
+> A full snapshot is about 206 files / 1 MB (larger after Custom Note LN bodies, ring/frame images, and Combo/Hit). That is what lets restore do "what the log says will be restored, is restored".
+>
+> To get back to a clean default: click **Restore defaults** once on each of the four sub-tabs in **Tweaks**, then re-apply the Notes baseline you want (default presets do not clear Combo/Hit adjustments). Do not delete `Custom/orig/` by hand; without it there are no factory images to restore.
 
 ---
 
-## 11. File layout
+## Notes / FAQ
+
+1. **Press Apply when you're done**: just selecting / editing without pressing the button writes nothing. **Apply / Restore defaults** in `Tweaks` affect only the **current sub-tab**; unapplied edits are kept only in memory for this run and are lost when the program closes.
+2. **Apply Layout ≠ Apply in the parameter area**: the former writes the whole layout (all key counts); the latter writes one field for the current key count.
+3. **Apply Tap first, then Long** (if the order is wrong, a confirmation dialog appears).
+4. **Do not run two instances at the same time** (they would both write `skin.ini` and backups).
+5. **Switch skins or restart osu! after applying**: osu! caches textures. stable reads the `Skins` folder directly — just reload the skin in-game; lazer works on a **copy made at import time** (it does not read the skins directory live), so after updating, delete the old entry / re-import the new skin, otherwise you will still see the old look from when you imported it.
+6. **Aspect** is in the `.ini editor` top toolbar (preview only; it does not change the size of Score Percent textures).
+7. **The only writable area is `Custom/`**; `Assets/` is read-only. Do not delete `Custom/orig/` (factory snapshots) or the cache indexes in `Custom/JudgementLine/` by hand; **Restore defaults** / applying Notes cleans up generated images that are no longer needed, and all originals stay untouched in the read-only `Assets/`.
+8. **Presets grow in size**: modified images are copied into the preset folder (only the modified ones).
+9. **Moving the program**: `presets/`, `settings.json`, and `state.json` live in the program folder; copying only the exe will not bring your presets along. In standalone mode the skin path is stored as an absolute path; if you move osu!, use `Settings…` → `Relocate / re-detect all paths`.
+10. **Old presets / old backups**: old presets (without tweaks snapshots) still apply normally. If a preset name is cut off by an IME in rare cases, select the preset and use `Edit` to rename it.
+
+---
+
+## File structure
 
 ```
 7912 Skin Customizer/
-  SkinCustomizer.exe    # packaged program
+  SkinCustomizer.exe    # packaged main program
   skin_customizer.py    # source
   README-zh.md / README-eg.md
   presets/              # presets (travel with the program)
   backup/               # one-slot snapshot: latest/{manifest.json, files/, state.json}
   settings.json         # paths + language
-  state.json            # last applied tap/LN styles
+  state.json            # last applied tap/LN + judgement-line style
 ```
 
 Skin root (`7912 v1.5/`):
 
 ```
-skin.ini                # root config (written by the .ini editor)
-tweaks.json             # texture tweak parameters
-Custom/                 # the only writable derived area (created on first Custom Note / Combo or Hit apply / Outline mode; inside snapshot scope)
-  NoteCustom/           # Custom Note output (tap/H tap-*.png, LN bodies ln-*.png / o2jam animation frames)
+skin.ini                # root configuration (written by the .ini editor)
+tweaks.json             # applied Tweaks parameters (Combo/Hit/Custom Note)
+Custom/                 # the only writable derived area (created on first Custom Note / Combo, Hit / outline apply; inside snapshot scope)
+  NoteCustom/           # Custom Note generated images (tap/H tap-*.png, LN body ln-*.png / o2jam animation frames)
   orig/combo/           # Combo factory snapshot
   orig/hit/             # Hit factory snapshot
-  JudgementLine/        # generated outline assets (ring-circle-* / ring-shape-* + manifest-shape.json; manifest.json holds circle entries only for legacy readers)
-Assets/                 # read-only materials
-  Notes/ …              # originals (score-percent / selection-mod likewise)
-  JudgementLine/        # line mania-stage-hint, empty; static ring golden library kept for this intermediate version
+  JudgementLine/        # dynamically generated rings/frames (ring-circle-* / ring-shape-* + cache manifest)
+Assets/                 # read-only assets
+  Notes/ …              # originals (likewise for score-percent / selection-mod)
+  JudgementLine/        # line mania-stage-hint, empty; ring-circle-* for validation / failure fallback only
 ```
+
+---
+
+## Want to know "why it's designed this way"?
+
+This guide covers only **how to use it and what is in it**. For the design thinking, reading trade-offs, and why the geometry/opacity values are what they are, see the companion design notes: **[7912的osu!mania 皮肤设计经验帖.md](7912的osu!mania%20皮肤设计经验帖.md)** (in Chinese; for skin designers and curious players — not required reading before using the tool).
