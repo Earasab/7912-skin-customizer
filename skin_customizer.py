@@ -3176,7 +3176,7 @@ class App(tk.Tk):
         self.set_status(t("Applied."))
         return info
 
-    def run_apply_batch(self, ops, tag="apply_batch", label=None, inside=None):
+    def run_apply_batch(self, ops, tag="apply_batch", label=None, inside=None, sync_on_error=True):
         """多步操作（大应用/恢复默认/应用预设）共用同一个快照：所有 ops 在同一个 change() 里执行。
 
         任一步抛错或返回 ok=False → 整批回滚到 pending 捕获（文件、tweaks、state 全回退），
@@ -3195,10 +3195,11 @@ class App(tk.Tk):
                     inside(infos)
         except Exception as e:
             messagebox.showerror(t("Apply failed"), str(e))
-            try:
-                self.sync_all_tabs()
-            except Exception:
-                pass
+            if sync_on_error:
+                try:
+                    self.sync_all_tabs()
+                except Exception:
+                    pass
             return None
         return infos
 
@@ -4444,6 +4445,8 @@ class TweaksTab(ttk.Frame):
         self._busy = True
         self._imgs = {}
         self._tp = self._load_params()
+        # 草稿（本次运行内暂存，只有点该子页签的「应用」才写入皮肤；关程序即丢）
+        self._hit_drafts = {k: dict(v) for k, v in self._tp["hit"].items()}
         raw_tw = _tw.load_tweaks(app.output_root)
         self._had_combo_apply = bool(raw_tw.get("combo"))
         self._had_hit_keys = set((raw_tw.get("hit") or {}).keys())
@@ -4464,7 +4467,8 @@ class TweaksTab(ttk.Frame):
         tk.Label(self, text=t("Texture tweaks"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(8, 2))
         tk.Label(self, text=t("Four items: Combo, Hit, Custom Note and Judgement line style. "
-                              "The big Apply writes all four in one go; Restore defaults undoes every custom override."),
+                              "The Apply / Restore defaults buttons at the bottom right act only on the current sub-tab. "
+                              "Unapplied edits stay in memory while you switch tabs and are discarded when the app closes."),
                  justify="left", wraplength=940, fg="#555").pack(anchor="w", padx=12)
 
         self._sub = ttk.Notebook(self)
@@ -4541,10 +4545,10 @@ class TweaksTab(ttk.Frame):
         bar.pack(fill="x", padx=12, pady=(2, 8))
         self._tw_status = tk.Label(bar, text="", fg="#666")
         self._tw_status.pack(side="left")
-        self._reset_btn = tk.Button(bar, text=t("Restore defaults"), command=self.restore_defaults,
+        self._reset_btn = tk.Button(bar, text=t("Restore defaults"), command=self.restore_current,
                                     bg="#b23b3b", fg="white", padx=10)
         self._reset_btn.pack(side="right")
-        self._apply_btn = tk.Button(bar, text=t("Apply all"), command=self.apply_all,
+        self._apply_btn = tk.Button(bar, text=t("Apply"), command=self.apply_current,
                                     bg="#2e7d32", fg="white", padx=16, font=("Segoe UI", 10, "bold"))
         self._apply_btn.pack(side="right", padx=(0, 8))
 
@@ -4616,7 +4620,7 @@ class TweaksTab(ttk.Frame):
         self._n_opacity_sc = self._pct_scale(row2, self._n_opacity,
                                              lambda: self._note_on_scale("opacity"), 0, 100, 130)
         tk.Label(row2, text=t("Hint: cells left at their default values are not customized; they follow the current Notes scheme. "
-                              "Changing a previously customized cell back to its default values and clicking Apply all restores that cell."),
+                              "Changing a previously customized cell back to its default values and clicking Apply restores that cell."),
                  fg="#555", font=("Segoe UI", 8)).pack(side="left", padx=(12, 0))
 
     def _build_judge_ui(self, parent):
@@ -4624,7 +4628,7 @@ class TweaksTab(ttk.Frame):
         lf.pack(fill="x", padx=8, pady=8)
         tk.Label(lf, text=t("Line style: the default horizontal mania-stage-hint. Outline style: a ring/frame around each "
                             "column's current tap silhouette (per column; LN heads are not followed). "
-                            "Press Apply all to commit."), justify="left", wraplength=900, fg="#555").pack(anchor="w", padx=6, pady=(4, 2))
+                            "Click Apply on this tab to commit."), justify="left", wraplength=900, fg="#555").pack(anchor="w", padx=6, pady=(4, 2))
         row = tk.Frame(lf)
         row.pack(fill="x", padx=6, pady=(2, 2))
         self._judge_line_rb = tk.Radiobutton(row, text=t("Line judgement line style"), value="line",
@@ -4649,7 +4653,7 @@ class TweaksTab(ttk.Frame):
     def _judge_on_change(self):
         if self._busy:
             return
-        self._judge_hint.configure(text=t("Pending: %s (click Apply all)") % self._judge_label(self._judge_var.get()))
+        self._judge_hint.configure(text=t("Pending: %s (click Apply)") % self._judge_label(self._judge_var.get()))
         self._note_preview_refresh()
 
     def _load_note_controls(self):
@@ -4741,14 +4745,14 @@ class TweaksTab(ttk.Frame):
             if _nc.params_equal(cur_n, stored):
                 state_txt = t("Customized (applied) — this cell overrides the Notes baseline.")
             elif _nc.params_equal(cur_n, default):
-                state_txt = t("Customized (stored); equals default now — Apply all will drop this cell's override and restore Notes baseline.")
+                state_txt = t("Customized (stored); equals default now — Apply will drop this cell's override and restore Notes baseline.")
             else:
-                state_txt = t("Customized; new parameter changes are not applied yet — click Apply all.")
+                state_txt = t("Customized; new parameter changes are not applied yet — click Apply.")
         else:
             if _nc.params_equal(cur_n, default):
                 state_txt = t("Not customized — follows the current Notes scheme.")
             else:
-                state_txt = t("Unsaved changes: will be written for this cell on Apply all.")
+                state_txt = t("Unsaved changes: will be written for this cell when you click Apply.")
         self._n_hint.configure(text=t("Cell: %s — %s") % (_nc.TARGET_LABELS[tgt], state_txt))
 
     def _note_select_cell(self, tgt):
@@ -4860,114 +4864,291 @@ class TweaksTab(ttk.Frame):
         self._imgs["note"] = photo
         self._n_prev.configure(image=photo, text="", bg="#181a20")
 
-    # -- 大应用 / 大恢复默认（统一走 App.run_apply_batch 单次快照） ---------- #
+    # -- 按子页签应用 / 全局恢复默认（统一走 App.run_apply_batch 快照；失败整批回滚） -- #
     def _collect_hit_edits(self):
         try:
-            key = self._h_key.get()
-            self._tp["hit"][key] = self._params("hit")
+            self._hit_drafts[self._h_key.get()] = self._params("hit")
         except Exception:
             pass
 
-    def apply_all(self):
-        root = self.app.output_root
-        self._note_commit(refresh_hint=False)
-        self._collect_hit_edits()
-        controls = {k: dict(v) for k, v in self._note_controls.items()}
-        combo = self._params("combo")
-        hit_all = {k: dict(v) for k, v in self._tp["hit"].items()}
-        judge = self._judge_var.get()
-        if judge not in ("line", "ring"):
-            judge = "line"
-        combo_apply = (not self._is_default_combo(combo)) or self._had_combo_apply
-        hit_keys = [k for k in _tw.HIT_FILES
-                    if (not self._is_default_hit(hit_all.get(k))) or k in self._had_hit_keys]
+    def _current_tab(self):
+        try:
+            return int(self._sub.index(self._sub.select()))
+        except Exception:
+            return 0
 
-        def op_combo(r, dry_run=False):
+    def apply_current(self):
+        """右下角「应用」：只应用当前子页签的草稿（Combo / Hit / 自定义 Note / 判定线样式）。"""
+        return (self.apply_combo, self.apply_hit, self.apply_note, self.apply_judge)[self._current_tab()]()
+
+    def restore_current(self):
+        """右下角「恢复默认」：只把当前子页签恢复默认，不影响其他子页签及其草稿。"""
+        return (self.restore_combo, self.restore_hit, self.restore_note, self.restore_judge)[self._current_tab()]()
+
+    @staticmethod
+    def _default_combo_params():
+        return {"color": "#ffffff", "alpha": 1.0, "scale": 100.0, "lock_2x": True, "scale_2x": 100.0}
+
+    @staticmethod
+    def _default_hit_params():
+        return {"color": "#ffffff", "alpha": 1.0, "scale": 100.0}
+
+    def apply_combo(self):
+        """只应用当前 Combo 页的草稿；其他页未应用的草稿保持不动。"""
+        root = self.app.output_root
+        combo = self._params("combo")
+        combo_apply = (not self._is_default_combo(combo)) or self._had_combo_apply
+
+        def op(r, dry_run=False):
             n = _tw.apply_combo(r, combo) if combo_apply else 0
             return {"ok": True, "n": n}
 
-        def op_hit(r, dry_run=False):
+        def inside(infos):
+            self._tp["combo"] = dict(combo)
+            self._had_combo_apply = not self._is_default_combo(combo)
+            self._save_params()
+
+        infos = self.app.run_apply_batch([(op, (root,))], tag="tweaks.combo.apply",
+                                         label=t_pair("Apply Combo"), inside=inside,
+                                         sync_on_error=False)
+        if infos is None:
+            return False
+        n = (infos[0] or {}).get("n", 0)
+        self._c_status.configure(text=(t("Applied: %d file(s)") % n) if n else t("No changes to apply."))
+        self._refresh("combo")
+        self._reload_preview()
+        self.app.set_status(t("Combo applied."))
+        return True
+
+    def apply_hit(self):
+        """只应用当前 Hit 页的草稿（该页所有已改/已应用的 hit 键一起写入）。"""
+        root = self.app.output_root
+        self._collect_hit_edits()
+        hit_all = {k: dict(v) for k, v in self._hit_drafts.items()}
+        hit_keys = [k for k in _tw.HIT_FILES
+                    if (not self._is_default_hit(hit_all.get(k))) or k in self._had_hit_keys]
+
+        def op(r, dry_run=False):
             n = 0
             for k in hit_keys:
                 n += _tw.apply_hit(r, k, hit_all.get(k) or {})
             return {"ok": True, "n": n}
 
-        def op_note(r, dry_run=False):
+        def inside(infos):
+            self._tp["hit"] = {k: dict(v) for k, v in hit_all.items()}
+            self._had_hit_keys = set(k for k in hit_keys if not self._is_default_hit(hit_all.get(k)))
+            self._save_params()
+
+        infos = self.app.run_apply_batch([(op, (root,))], tag="tweaks.hit.apply",
+                                         label=t_pair("Apply Hit"), inside=inside,
+                                         sync_on_error=False)
+        if infos is None:
+            return False
+        n = (infos[0] or {}).get("n", 0)
+        self._h_status.configure(text=(t("Applied: %d file(s)") % n) if n else t("No changes to apply."))
+        self._refresh("hit")
+        self._reload_preview()
+        self.app.set_status(t("Hit textures applied."))
+        return True
+
+    def apply_note(self):
+        """只应用当前自定义 Note 页的九格草稿；其他页未应用的草稿保持不动。"""
+        root = self.app.output_root
+        self._note_commit(refresh_hint=False)
+        controls = {k: dict(v) for k, v in self._note_controls.items()}
+
+        def op(r, dry_run=False):
             inf = _nc.apply_controls(r, controls)
+            # 环形判定线依赖每列 tap 轮廓：自定义 Note 改变形状后自动重生成环/框
+            # （只更新环图形状，不改判定线样式；失败时 refresh 内部会切回横线）。
+            ring_info = refresh_ring_after_change(r) if current_judge_style(r) == "ring" else None
+            if isinstance(ring_info, dict) and ring_info.get("auto_line"):
+                inf["auto_line"] = True
+                inf["ring_error"] = ring_info.get("error") or ""
             inf["ok"] = True
             return inf
 
-        def op_judge(r, dry_run=False):
-            return apply_judge_style(r, judge, dry_run=dry_run)
-
         def inside(infos):
-            self._tp["combo"] = combo
-            self._tp["hit"] = hit_all
-            self._save_params()
-            self._had_combo_apply = combo_apply
-            self._had_hit_keys = set(k for k, v in hit_all.items() if not self._is_default_hit(v))
-            self.app.state.data["judge_style"] = current_judge_style(root)
-            self.app.state.save()
             controls2, defaults2, state2 = _nc.load_controls(root)
             self._note_controls = {k: dict(v) for k, v in controls2.items()}
             self._note_defaults = {k: dict(v) for k, v in defaults2.items()}
             self._note_applied = set((state2.get("applied") or {}).keys())
             self._note_applied_params = {k: dict((v or {}).get("params") or {})
                                          for k, v in (state2.get("applied") or {}).items()}
+            self.app.state.data["judge_style"] = current_judge_style(root)
+            self.app.state.save()
 
-        ops = [(op_combo, (root,)), (op_hit, (root,)), (op_note, (root,)), (op_judge, (root,))]
-        infos = self.app.run_apply_batch(ops, tag="tweaks.apply",
-                                         label=t_pair("Apply texture tweaks"), inside=inside)
+        infos = self.app.run_apply_batch([(op, (root,))], tag="tweaks.note.apply",
+                                         label=t_pair("Apply Custom Note"), inside=inside,
+                                         sync_on_error=False)
         if infos is None:
-            self._load_note_controls()
-            return
+            return False
+        self._note_sync_widgets()
         self._reload_preview()
-        self.app.sync_all_tabs()
-        self.app.set_status(t("Texture tweaks applied."))
+        if (infos[0] or {}).get("auto_line"):
+            self._load_judge()
+            self.app.set_status(t("Ring textures could not be regenerated — judgement line switched back to line mode: %s")
+                                % ((infos[0] or {}).get("ring_error") or ""))
+        else:
+            self.app.set_status(t("Custom Note applied."))
+        return True
 
-    def restore_defaults(self):
+    def apply_judge(self):
+        """只应用当前判定线样式页的选择；其他页未应用的草稿保持不动。"""
         root = self.app.output_root
+        judge = self._judge_var.get()
+        if judge not in ("line", "ring"):
+            judge = "line"
 
-        def op_combo(r, dry_run=False):
+        def op(r, dry_run=False):
+            return apply_judge_style(r, judge, dry_run=dry_run)
+
+        def inside(infos):
+            self.app.state.data["judge_style"] = current_judge_style(root)
+            self.app.state.save()
+
+        infos = self.app.run_apply_batch([(op, (root,))], tag="tweaks.judge.apply",
+                                         label=t_pair("Apply judgement line style"), inside=inside,
+                                         sync_on_error=False)
+        if infos is None:
+            return False
+        self._load_judge()
+        self._reload_preview()
+        self.app.set_status(t("Judgement line style applied."))
+        return True
+
+    def restore_combo(self):
+        """当前 Combo 页：Combo 回出厂白色/100%/100%，其他三页及其草稿不动。"""
+        root = self.app.output_root
+        had_before = bool(self._had_combo_apply or not self._is_default_combo(self._tp.get("combo")))
+
+        def op(r, dry_run=False):
             return {"ok": True, "n": _tw.restore_group(r, "combo")}
 
-        def op_hit(r, dry_run=False):
+        def inside(infos):
+            if had_before and not (infos[0] or {}).get("n"):
+                return
+            self._tp["combo"] = self._default_combo_params()
+            self._had_combo_apply = False
+            self._save_params()
+
+        infos = self.app.run_apply_batch([(op, (root,))], tag="tweaks.combo.restore",
+                                         label=t_pair("Restore Combo"), inside=inside,
+                                         sync_on_error=False)
+        if infos is None:
+            return False
+        n = (infos[0] or {}).get("n", 0)
+        if had_before and not n:
+            self._c_status.configure(text=t("No originals to restore (Custom/orig missing)."))
+            self._refresh("combo")
+            self._reload_preview()
+            self.app.set_status(t("No originals to restore (Custom/orig missing)."))
+            return False
+        self._c_rgb = [255, 255, 255]
+        self._c_alpha.set(100.0); self._c_scale.set(100.0)
+        self._c_lock.set(True); self._c_scale2x.set(100.0)
+        self._sync_inputs("combo")
+        self._c_status.configure(text=(t("Restored %d file(s)") % n) if n else t("Already at defaults."))
+        self._refresh("combo")
+        self._reload_preview()
+        self.app.set_status(t("Combo restored to defaults."))
+        return True
+
+    def restore_hit(self):
+        """当前 Hit 页：全部 Hit 回出厂并清空本页草稿；Combo / Note / 判定线不动。"""
+        root = self.app.output_root
+        had_before = bool(self._had_hit_keys)
+
+        def op(r, dry_run=False):
             n = 0
             for k in _tw.HIT_FILES:
                 n += _tw.restore_hit(r, k)
             return {"ok": True, "n": n}
 
-        def op_note(r, dry_run=False):
+        def inside(infos):
+            if had_before and not (infos[0] or {}).get("n"):
+                return
+            self._tp["hit"] = {k: self._default_hit_params() for k in _tw.HIT_FILES}
+            self._hit_drafts = {k: self._default_hit_params() for k in _tw.HIT_FILES}
+            self._had_hit_keys = set()
+            self._save_params()
+
+        infos = self.app.run_apply_batch([(op, (root,))], tag="tweaks.hit.restore",
+                                         label=t_pair("Restore Hit"), inside=inside,
+                                         sync_on_error=False)
+        if infos is None:
+            return False
+        n = (infos[0] or {}).get("n", 0)
+        if had_before and not n:
+            self._h_status.configure(text=t("No originals to restore (Custom/orig missing)."))
+            self._refresh("hit")
+            self._reload_preview()
+            self.app.set_status(t("No originals to restore (Custom/orig missing)."))
+            return False
+        self._load_hit_controls()
+        self._h_status.configure(text=(t("Restored %d file(s)") % n) if n else t("Already at defaults."))
+        self._refresh("hit")
+        self._reload_preview()
+        self.app.set_status(t("Hit textures restored to defaults."))
+        return True
+
+    def restore_note(self):
+        """当前自定义 Note 页：清掉全部自定义 Note 覆盖，九格回默认；其他三页及其草稿不动。"""
+        root = self.app.output_root
+
+        def op(r, dry_run=False):
             inf = _nc.revert_all(r)
+            ring_info = refresh_ring_after_change(r) if current_judge_style(r) == "ring" else None
+            if isinstance(ring_info, dict) and ring_info.get("auto_line"):
+                inf["auto_line"] = True
+                inf["ring_error"] = ring_info.get("error") or ""
             inf["ok"] = True
             return inf
 
-        def op_judge(r, dry_run=False):
-            return apply_judge_style(r, "line", dry_run=dry_run)
-
         def inside(infos):
-            self._tp["combo"] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0,
-                                 "lock_2x": True, "scale_2x": 100.0}
-            self._tp["hit"] = {k: {"color": "#ffffff", "alpha": 1.0, "scale": 100.0} for k in _tw.HIT_FILES}
-            self._save_params()
-            self._had_combo_apply = False
-            self._had_hit_keys = set()
-            self.app.state.data["judge_style"] = "line"
-            self.app.state.save()
             controls2, defaults2, state2 = _nc.load_controls(root)
             self._note_controls = {k: dict(v) for k, v in controls2.items()}
             self._note_defaults = {k: dict(v) for k, v in defaults2.items()}
             self._note_applied = set()
             self._note_applied_params = {}
+            self.app.state.data["judge_style"] = current_judge_style(root)
+            self.app.state.save()
 
-        ops = [(op_combo, (root,)), (op_hit, (root,)), (op_note, (root,)), (op_judge, (root,))]
-        infos = self.app.run_apply_batch(ops, tag="tweaks.restore_defaults",
-                                         label=t_pair("Restore texture tweaks defaults"), inside=inside)
+        infos = self.app.run_apply_batch([(op, (root,))], tag="tweaks.note.restore",
+                                         label=t_pair("Restore Custom Note defaults"), inside=inside,
+                                         sync_on_error=False)
         if infos is None:
-            return
+            return False
+        self._note_sync_widgets()
         self._reload_preview()
-        self.app.sync_all_tabs()
-        self.app.set_status(t("Texture tweaks restored to defaults."))
+        if (infos[0] or {}).get("auto_line"):
+            self._load_judge()
+            self.app.set_status(t("Ring textures could not be regenerated — judgement line switched back to line mode: %s")
+                                % ((infos[0] or {}).get("ring_error") or ""))
+        else:
+            self.app.set_status(t("Custom Note restored to defaults."))
+        return True
+
+    def restore_judge(self):
+        """当前判定线样式页：回横线样式并清掉本页待应用选择；其他三页及其草稿不动。"""
+        root = self.app.output_root
+
+        def op(r, dry_run=False):
+            return apply_judge_style(r, "line", dry_run=dry_run)
+
+        def inside(infos):
+            self.app.state.data["judge_style"] = "line"
+            self.app.state.save()
+
+        infos = self.app.run_apply_batch([(op, (root,))], tag="tweaks.judge.restore",
+                                         label=t_pair("Restore judgement line style defaults"), inside=inside,
+                                         sync_on_error=False)
+        if infos is None:
+            return False
+        self._load_judge()
+        self._reload_preview()
+        self.app.set_status(t("Judgement line style restored to defaults."))
+        return True
 
     # -- 滑块：带 % 数值标签 + 键盘微调 ------------------------------------- #
     def _pct_scale(self, row, var, refresh, lo, hi, length):
@@ -5044,6 +5225,7 @@ class TweaksTab(ttk.Frame):
     def reload_from_disk(self):
         """Reload combo/hit/note/judge params and previews from output_root."""
         self._tp = self._load_params()
+        self._hit_drafts = {k: dict(v) for k, v in self._tp["hit"].items()}
         raw_tw = _tw.load_tweaks(self.app.output_root)
         self._had_combo_apply = bool(raw_tw.get("combo"))
         self._had_hit_keys = set((raw_tw.get("hit") or {}).keys())
@@ -5068,7 +5250,7 @@ class TweaksTab(ttk.Frame):
         self._load_hit_controls()
 
     def _load_hit_controls(self):
-        h = self._tp["hit"].get(self._h_key.get()) or {}
+        h = self._hit_drafts.get(self._h_key.get()) or {}
         self._h_rgb = list(_tw.hex_to_rgb(h.get("color", "#ffffff")))
         self._h_alpha.set(float(h.get("alpha", 1.0)) * 100.0)
         self._h_scale.set(float(h.get("scale", 100.0)))
@@ -5212,7 +5394,7 @@ class TweaksTab(ttk.Frame):
             return
         if prefix == "hit":
             try:
-                self._tp["hit"][self._h_key.get()] = self._params("hit")
+                self._hit_drafts[self._h_key.get()] = self._params("hit")
             except Exception:
                 pass
         self._refresh(prefix)
@@ -5252,7 +5434,7 @@ class TweaksTab(ttk.Frame):
         root = self.app.output_root
         params = self._params(prefix)
         if prefix == "hit":
-            self._tp["hit"][self._h_key.get()] = params
+            self._hit_drafts[self._h_key.get()] = params
         im = None
         try:
             if prefix == "combo":
@@ -5291,85 +5473,6 @@ class TweaksTab(ttk.Frame):
             out.alpha_composite(im, (x, pad))
             x += im.width + pad
         return out
-
-    # -- 应用 / 还原（统一走 App.change 整状态快照） ------------------------- #
-    def apply_combo(self):
-        root = self.app.output_root
-        params = self._params("combo")
-        n = 0
-        try:
-            with self.app.change("tweaks.combo.apply", t_pair("Apply Combo")):
-                n = _tw.apply_combo(root, params)
-                self._tp["combo"] = params
-                self._save_params()
-        except Exception as e:
-            messagebox.showerror(t("Apply failed"), str(e))
-            return
-        self._c_status.configure(text=t("Applied: %d file(s)") % n)
-        self.app.set_status("Tweaks: combo applied")
-        self._reload_preview()
-
-    def restore_combo(self):
-        root = self.app.output_root
-        n = 0
-        try:
-            with self.app.change("tweaks.combo.restore", t_pair("Restore Combo")):
-                n = _tw.restore_group(root, "combo")
-                if n:
-                    self._tp["combo"] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0,
-                                         "lock_2x": True, "scale_2x": 100.0}
-                    self._save_params()
-        except Exception as e:
-            messagebox.showerror(t("Apply failed"), str(e))
-            return
-        if not n:
-            self._c_status.configure(text=t("No originals to restore (Custom/orig missing)."))
-            return
-        self._load_controls()
-        self._refresh("combo")
-        self._c_status.configure(text=t("Restored %d file(s)") % n)
-        self._reload_preview()
-
-    def apply_hit(self):
-        root = self.app.output_root
-        key = self._h_key.get()
-        params = self._params("hit")
-        files = _tw._hit_files_for_key(root, key)
-        if not files:
-            return
-        n = 0
-        try:
-            with self.app.change("tweaks.hit.apply", t_pair("Apply Hit: %s", key)):
-                n = _tw.apply_hit(root, key, params)
-                self._tp["hit"][key] = params
-                self._save_params()
-        except Exception as e:
-            messagebox.showerror(t("Apply failed"), str(e))
-            return
-        self._h_status.configure(text=t("Applied: %d file(s)") % n)
-        self.app.set_status("Tweaks: hit %s applied" % key)
-        self._reload_preview()
-
-    def restore_hit(self):
-        root = self.app.output_root
-        key = self._h_key.get()
-        n = 0
-        try:
-            with self.app.change("tweaks.hit.restore", t_pair("Restore Hit: %s", key)):
-                n = _tw.restore_hit(root, key)
-                if n:
-                    self._tp["hit"][key] = {"color": "#ffffff", "alpha": 1.0, "scale": 100.0}
-                    self._save_params()
-        except Exception as e:
-            messagebox.showerror(t("Apply failed"), str(e))
-            return
-        if not n:
-            self._h_status.configure(text=t("No originals to restore (Custom/orig missing)."))
-            return
-        self._load_controls()
-        self._refresh("hit")
-        self._h_status.configure(text=t("Restored %d file(s)") % n)
-        self._reload_preview()
 
     def _reload_preview(self):
         tab = getattr(self.app, "tab_skin", None)

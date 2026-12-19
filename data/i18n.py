@@ -346,6 +346,36 @@ _ZH = {
     "Pending: %s (click Apply all)": "待应用：%s（点「应用全部」生效）",
     "With the ring judgement line style, you should tick the current skin.ini. Are you sure you want to leave it unticked?":
         "在使用环形判定线方式的情况下，你应该勾选当前 skin.ini，你确定要不勾选吗？",
+    # ---- Tweaks v2.1: per-tab Apply (drafts kept in memory, discarded on close); global Restore defaults ----
+    "Apply Custom Note": "应用自定义 Note",
+    "Apply judgement line style": "应用判定线样式",
+    "No changes to apply.": "没有可应用的改动。",
+    "Combo applied.": "Combo 已应用。",
+    "Hit textures applied.": "Hit 贴图已应用。",
+    "Custom Note applied.": "自定义 Note 已应用。",
+    "Judgement line style applied.": "判定线样式已应用。",
+    "Four items: Combo, Hit, Custom Note and Judgement line style. Each sub-tab has its own Apply: it writes only that tab's settings. Unapplied edits stay in memory while you switch tabs and are discarded when the app closes. Restore defaults (bottom right) resets all four items.":
+        "四项：Combo、Hit、自定义 Note、判定线样式。每个子页签各有自己的「应用」：只写入当前页的设置；未应用的改动在切换子页签时留在内存里，关掉程序就丢弃。右下角「恢复默认」会把四项一起恢复默认。",
+    "Hint: cells left at their default values are not customized; they follow the current Notes scheme. Changing a previously customized cell back to its default values and clicking Apply restores that cell.":
+        "提示：参数保持默认值的格子不算自定义，沿用 Notes 当前方案；已自定义的格子改回默认值再点本页「应用」会撤销该格覆盖、恢复其 Notes 基准。",
+    "Line style: the default horizontal mania-stage-hint. Outline style: a ring/frame around each column's current tap silhouette (per column; LN heads are not followed). Click Apply on this tab to commit.":
+        "横线样式：默认的水平 mania-stage-hint 判定线。环形样式：按每列当前生效的 tap 轮廓生成圆环或圆角方框（逐列独立；不跟随长条头 H）。选好后点本页「应用」生效。",
+    "Pending: %s (click Apply)": "待应用：%s（点本页「应用」生效）",
+    "Unsaved changes: will be written for this cell when you click Apply.": "参数已修改，点本页「应用」后写入该格",
+    "Customized (stored); equals default now — Apply will drop this cell's override and restore Notes baseline.":
+        "已自定义（已存储）；当前参数已回到默认值 — 点本页「应用」将撤销该格覆盖并恢复 Notes 基准。",
+    "Customized; new parameter changes are not applied yet — click Apply.": "已自定义；新改的参数还没应用 — 点本页「应用」写入",
+    # ---- Tweaks v2.2: shared bottom Apply / Restore defaults act on current sub-tab only ----
+    "Four items: Combo, Hit, Custom Note and Judgement line style. The Apply / Restore defaults buttons at the bottom right act only on the current sub-tab. Unapplied edits stay in memory while you switch tabs and are discarded when the app closes.":
+        "四项：Combo、Hit、自定义 Note、判定线样式。右下角的「应用」/「恢复默认」只作用于当前子页签；未应用的改动在切换子页签时留在内存里，关掉程序就丢弃。",
+    "Restore Hit": "还原 Hit",
+    "Restore Custom Note defaults": "恢复自定义 Note 默认",
+    "Restore judgement line style defaults": "恢复判定线样式默认",
+    "Already at defaults.": "已经是默认值。",
+    "Combo restored to defaults.": "Combo 已恢复默认。",
+    "Hit textures restored to defaults.": "Hit 贴图已恢复默认。",
+    "Custom Note restored to defaults.": "自定义 Note 已恢复默认。",
+    "Judgement line style restored to defaults.": "判定线样式已恢复默认。",
 }
 
 _ZH_ALIASES = {
