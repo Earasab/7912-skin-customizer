@@ -116,6 +116,40 @@ class Dev9Regressions(unittest.TestCase):
                 store.restore(str(root))
             self.assertEqual((root / "skin.ini").read_text(encoding="utf-8"), "current\n")
 
+    def test_ring_roundtrip_preserves_unmanaged_key_images(self):
+        with tempfile.TemporaryDirectory(prefix="dev9-keyimages-") as td:
+            root = Path(td)
+            owned = ["   KeyImage0: Custom/keys/mine", "   KeyImage0D: Custom/keys/mine-pressed",
+                     "   KeyImage2: Assets/alt/bar // hand-edited"]
+            body = "[General]\nName: synthetic\n\n[Mania]\nKeys: 4\nColumnWidth: 74,74,74,74\n"
+            body += "ColumnStart: 178\nHitPosition: 475\nKeysUnderNotes: 1\nStageHint: Assets/JudgementLine/mania-stage-hint\n"
+            body += "\n".join(owned) + "\n"
+            write(root / "skin.ini", body)
+            generated = {"columns": {0: ["Custom/JudgementLine/test-base"] * 4}, "generated": [], "reused": [], "circle_ball": True}
+            with mock.patch.object(sc._jo, "ensure_outline_assets", return_value=generated), \
+                    mock.patch.object(sc._sl, "sync_for_judge_mode", return_value={"written": []}):
+                self.assertTrue(sc.apply_judge_style(str(root), "ring")["ok"])
+                ring_text = (root / "skin.ini").read_text(encoding="utf-8")
+                self.assertIn(sc.JUDGE_RING_START, ring_text)
+                self.assertEqual(sc._ring_saved_keys(ring_text), owned)
+                active = [l for l in ring_text.splitlines() if sc._is_key_image_line(l)]
+                self.assertEqual(len(active), 8)
+                self.assertTrue(all("Custom/JudgementLine/test-base" in l for l in active))
+                self.assertTrue(sc.apply_judge_style(str(root), "ring")["ok"])
+                ring_again = (root / "skin.ini").read_text(encoding="utf-8")
+                self.assertEqual(sc._ring_saved_keys(ring_again), owned)
+                active = [l for l in ring_again.splitlines() if sc._is_key_image_line(l)]
+                self.assertEqual(len(active), 8)
+                self.assertTrue(all("Custom/JudgementLine/test-base" in l for l in active))
+                self.assertTrue(sc.apply_judge_style(str(root), "line")["ok"])
+                restored = (root / "skin.ini").read_text(encoding="utf-8")
+                self.assertNotIn(sc.JUDGE_RING_START, restored)
+                active = [l for l in restored.splitlines() if sc._is_key_image_line(l)]
+                self.assertEqual(active, owned)
+                before = restored
+                self.assertTrue(sc.apply_judge_style(str(root), "line")["ok"])
+                self.assertEqual((root / "skin.ini").read_text(encoding="utf-8"), before)
+
     def test_save_tweaks_failure_keeps_previous_file_and_cleans_temp(self):
         with tempfile.TemporaryDirectory(prefix="dev9-tweak-atomic-") as td:
             root = Path(td)

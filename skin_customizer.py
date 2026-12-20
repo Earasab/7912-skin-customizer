@@ -943,6 +943,7 @@ JUDGE_LINE_HINT = "Assets/JudgementLine/mania-stage-hint"   # 横线模式 Stage
 JUDGE_EMPTY_HINT = "Assets/JudgementLine/empty"             # 圆环模式 StageHint（透明）
 JUDGE_RING_START = "// >>> Judge ring >>>"
 JUDGE_RING_END = "// <<< Judge ring <<<"
+JUDGE_SAVED_KEY_PREFIX = "// ring-saved-key: "
 
 
 def is_circle_ring_style(scheme_name):
@@ -1035,12 +1036,36 @@ def _set_section_value(lines, key, value):
     return lines
 
 
-def _judge_ring_block(k, widths, hit, base_list):
-    """KeyImage block for one [Mania] section (per-column ring/frame base list)."""
+def _is_key_image_line(line):
+    return bool(re.match(r"(?i)^\s*KeyImage\d+D?\s*:", line))
+
+
+def _ring_saved_keys(text):
+    """Original user KeyImage lines stashed inside an existing managed ring block."""
+    saved = []
+    inside = False
+    for line in text.split("\n"):
+        st = line.strip()
+        if st == JUDGE_RING_START:
+            inside = True
+            continue
+        if st == JUDGE_RING_END:
+            inside = False
+            continue
+        raw = line.lstrip()
+        if inside and raw.startswith(JUDGE_SAVED_KEY_PREFIX):
+            saved.append(raw[len(JUDGE_SAVED_KEY_PREFIX):])
+    return saved
+
+
+def _judge_ring_block(k, widths, hit, base_list, saved_keys=()):
+    """Managed KeyImage block; user KeyImage lines ride along as ignored comments."""
     lines = [JUDGE_RING_START,
              "=======================",
              "// Key Images (outline judge) //",
              "======================="]
+    for raw in saved_keys:
+        lines.append("   " + JUDGE_SAVED_KEY_PREFIX + raw)
     for i, w in enumerate(widths):
         base = base_list[i] if i < len(base_list) else None
         if not base:
@@ -1126,10 +1151,15 @@ def apply_judge_style(root, mode, dry_run=False):
         if k is None:
             out.append(b.strip("\n"))
             continue
+        saved_keys = _ring_saved_keys(b)
         lines = _strip_judge_block(b).split("\n")
-        # drop any stray KeyImage lines (e.g. hand-edited) before rebuilding
-        lines = [l for l in lines if not re.match(r"(?i)^\s*KeyImage\d+D?\s*:", l)]
         if mode == "ring":
+            # Ring mode temporarily owns KeyImageN/D. Preserve hand-written or
+            # external mappings as comments so switching back to line restores them.
+            active_keys = [l for l in lines if _is_key_image_line(l)]
+            if active_keys:
+                saved_keys = active_keys
+            lines = [l for l in lines if not _is_key_image_line(l)]
             widths = _jr.section_widths(b, k)
             if not widths:
                 out.append("\n".join(lines).strip("\n"))
@@ -1137,7 +1167,7 @@ def apply_judge_style(root, mode, dry_run=False):
             hit = round(_jr.section_hit(b), 3)
             lines = _set_section_value(lines, "KeysUnderNotes", "0")
             lines = _set_section_value(lines, "StageHint", JUDGE_EMPTY_HINT)
-            block = _judge_ring_block(k, widths, hit, (base_by_sec or {}).get(sec_i) or [])
+            block = _judge_ring_block(k, widths, hit, (base_by_sec or {}).get(sec_i) or [], saved_keys)
             idx = next((i for i, l in enumerate(lines) if l.strip() == "// Notes //"), None)
             if idx is None:
                 idx = next((i for i, l in enumerate(lines) if re.match(r"(?i)^\s*NoteImage\d+", l)), None)
@@ -1146,6 +1176,8 @@ def apply_judge_style(root, mode, dry_run=False):
             lines[idx:idx] = block.split("\n")
             changed += 1
         else:
+            if saved_keys:
+                lines.extend(saved_keys)
             lines = _set_section_value(lines, "KeysUnderNotes", "1")
             lines = _set_section_value(lines, "StageHint", JUDGE_LINE_HINT)
         out.append("\n".join(lines).strip("\n"))
