@@ -2480,26 +2480,43 @@ def delete_preset(presets_dir, preset_id):
     return False
 
 
+def _preset_notes_text(notes):
+    """Format Notes selection for the preset dialog / details pane."""
+    if not notes:
+        return None
+    sep = "，" if get_lang() == "zh" else ", "
+    parts = []
+    if notes.get("tap"):
+        parts.append("Tap=%s" % notes["tap"])
+    if notes.get("ln"):
+        parts.append("LN=%s" % notes["ln"])
+    return "[%s] %s" % (notes.get("palette", "") or "—", sep.join(parts) if parts else "—")
+
+
+def _preset_score_label(value):
+    keys = {"default": "Default (top-right)",
+            "middle": "Middle (wide transparent bar)"}
+    return t(keys.get(value, value))
+
+
+def _preset_selection_label(value):
+    return t(value) if value else value
+
+
 def preset_summary(meta):
     """Human-readable one-line-per-category summary for the details pane."""
     lines = []
     n = meta.get("notes")
     if n:
-        parts = []
-        if n.get("tap"):
-            parts.append(f"tap={n['tap']}")
-        if n.get("ln"):
-            parts.append(f"ln={n['ln']}")
-        pal = n.get("palette", "")
-        lines.append(f"Notes [{pal}]: " + (", ".join(parts) if parts else "—"))
+        lines.append("%s: %s" % (t("Note schemes"), _preset_notes_text(n)))
     else:
-        lines.append("Notes: — (skip)")
-    lines.append("skin.ini: full snapshot"
-                 if meta.get("columnwidth") else "skin.ini: — (skip)")
-    lines.append(f"Score Percent: {meta['score_percent']}"
-                 if meta.get("score_percent") else "Score Percent: — (skip)")
-    lines.append(f"Selection Mod: {meta['selection_mod']}"
-                 if meta.get("selection_mod") else "Selection Mod: — (skip)")
+        lines.append("%s: %s" % (t("Note schemes"), t("— (skip)")))
+    lines.append("%s: %s" % (t(".ini editor"), t("full snapshot")
+                             if meta.get("columnwidth") else t("— (skip)")))
+    lines.append("%s: %s" % (t("Score Percent"), _preset_score_label(meta["score_percent"])
+                             if meta.get("score_percent") else t("— (skip)")))
+    lines.append("%s: %s" % (t("Selection Mod"), _preset_selection_label(meta["selection_mod"])
+                             if meta.get("selection_mod") else t("— (skip)")))
     tt = meta.get("texture_tweaks")
     if tt is not None:
         if tt:
@@ -2513,7 +2530,7 @@ def preset_summary(meta):
                     tdata = {}
             lines.append("%s: %s" % (t("Texture tweaks"), _preset_texture_summary(tdata)))
         else:
-            lines.append("%s: — (skip)" % t("Texture tweaks"))
+            lines.append("%s: %s" % (t("Texture tweaks"), t("— (skip)")))
     elif meta.get("dir"):
         tp = os.path.join(meta["dir"], "tweaks", "tweaks.json")
         if os.path.isfile(tp):
@@ -2989,6 +3006,12 @@ class App(tk.Tk):
                   getattr(self, "_global_bar", None)):
             if w:
                 w.destroy()
+        # 旧页签已经销毁：清掉旧 widget 引用，避免新 NotesTab 构造时把
+        # app.tab_notes.designer 误认成旧的语言重建前的控件（写旧 Combobox 会 TclError → 白屏）。
+        for attr in ("tab_notes", "tab_design", "tab_tweaks", "tab_sp", "tab_sm",
+                     "tab_preset", "tab_skin", "tab_log"):
+            if hasattr(self, attr):
+                setattr(self, attr, None)
 
         if not hasattr(self, "aspect_var"):
             # 画面比例是全局设置：在 .ini 编辑器顶部工具行编辑，预览共用
@@ -3009,6 +3032,10 @@ class App(tk.Tk):
             # 「音符」一级页内含「音符」+「Note 设计」两个子标签，编辑器与 Notes 放在一起
             self.tab_notes = _ns_ui.NotesWorkspace(self.notebook, self.model, self)
             self.tab_design = self.tab_notes          # 代理到子标签 NoteDesignerTab
+            try:
+                self.tab_notes.designer.refresh_edit_palette_choices()
+            except Exception:
+                pass
             self.tab_tweaks = TweaksTab(self.notebook, self.model, self,
                                         note_parent=self.tab_notes.designer.note_host)
             self.tab_notes.tweaks = self.tab_tweaks
@@ -3851,24 +3878,16 @@ class PresetTab(ttk.Frame):
         def snapshot_fresh_label(key):
             s = self.app.snapshot_selection()
             if key == "notes":
-                n = s["notes"]
-                if n:
-                    parts = []
-                    if n.get("tap"):
-                        parts.append(f"tap={n['tap']}")
-                    if n.get("ln"):
-                        parts.append(f"ln={n['ln']}")
-                    return f"[{n['palette']}] " + (", ".join(parts) if parts else "—")
-                return "— nothing selected"
+                return _preset_notes_text(s["notes"]) or t("— nothing selected")
             elif key == "columnwidth":
-                return ("current root skin.ini" if s["columnwidth_ini"]
-                        else "— no root skin.ini")
+                return (t("current root skin.ini") if s["columnwidth_ini"]
+                        else t("— no root skin.ini"))
             elif key == "score_percent":
-                return s["score_percent"] or "— none"
+                return _preset_score_label(s["score_percent"]) if s["score_percent"] else t("— none")
             elif key == "selection_mod":
-                return s["selection_mod"] or "— none"
+                return _preset_selection_label(s["selection_mod"]) if s["selection_mod"] else t("— none")
             elif key == "texture_tweaks":
-                return s.get("texture_tweaks_summary") or "— none"
+                return s.get("texture_tweaks_summary") or t("— none")
             return "—"
 
         def add_check(key, title, value_text, initial_checked, disabled):
@@ -3898,21 +3917,13 @@ class PresetTab(ttk.Frame):
         # current tab snapshot.
         if editing:
             n = meta.get("notes")
-            if n:
-                parts = []
-                if n.get("tap"):
-                    parts.append(f"tap={n['tap']}")
-                if n.get("ln"):
-                    parts.append(f"ln={n['ln']}")
-                notes_txt = f"[{n['palette']}] " + (", ".join(parts) if parts else "—")
-            else:
-                notes_txt = "— nothing stored"
-            cw_txt = ("current root skin.ini" if meta.get("columnwidth")
-                      else "— none stored")
-            sp_txt = meta.get("score_percent") or "— none stored"
-            sm_txt = meta.get("selection_mod") or "— none stored"
+            notes_txt = _preset_notes_text(n) or t("— nothing stored")
+            cw_txt = (t("current root skin.ini") if meta.get("columnwidth")
+                      else t("— none stored"))
+            sp_txt = _preset_score_label(meta.get("score_percent")) if meta.get("score_percent") else t("— none stored")
+            sm_txt = _preset_selection_label(meta.get("selection_mod")) if meta.get("selection_mod") else t("— none stored")
             if meta.get("texture_tweaks") is False:
-                tex_txt = "— none stored"
+                tex_txt = t("— none stored")
             else:
                 tdata = {}
                 tp = os.path.join(meta.get("dir", ""), "tweaks", "tweaks.json")
@@ -3923,32 +3934,25 @@ class PresetTab(ttk.Frame):
                     except Exception:
                         tdata = {}
                 tex_bits = _preset_tweak_subset(tdata, False, True)
-                tex_txt = _preset_texture_summary(tex_bits) if tex_bits else "— none stored"
+                tex_txt = _preset_texture_summary(tex_bits) if tex_bits else t("— none stored")
         else:
             n = snap["notes"]
-            notes_txt = "— nothing selected"
-            if n:
-                parts = []
-                if n.get("tap"):
-                    parts.append(f"tap={n['tap']}")
-                if n.get("ln"):
-                    parts.append(f"ln={n['ln']}")
-                notes_txt = f"[{n['palette']}] " + (", ".join(parts) if parts else "—")
-            cw_txt = ("current root skin.ini" if snap["columnwidth_ini"]
-                      else "— no root skin.ini")
-            sp_txt = snap["score_percent"] or "— none"
-            sm_txt = snap["selection_mod"] or "— none"
-            tex_txt = snap.get("texture_tweaks_summary") if snap.get("texture_tweaks") else "— none"
+            notes_txt = _preset_notes_text(n) or t("— nothing selected")
+            cw_txt = (t("current root skin.ini") if snap["columnwidth_ini"]
+                      else t("— no root skin.ini"))
+            sp_txt = _preset_score_label(snap["score_percent"]) if snap["score_percent"] else t("— none")
+            sm_txt = _preset_selection_label(snap["selection_mod"]) if snap["selection_mod"] else t("— none")
+            tex_txt = snap.get("texture_tweaks_summary") if snap.get("texture_tweaks") else t("— none")
 
         # new mode disables a category with nothing to store; edit mode keeps
         # every category enabled so a previously-skipped one can be ticked on.
-        add_check("notes", "Notes", notes_txt, pre_enabled["notes"],
+        add_check("notes", t("Note schemes"), notes_txt, pre_enabled["notes"],
                   (not editing) and not pre_enabled["notes"])
-        add_check("columnwidth", "skin.ini", cw_txt, pre_enabled["columnwidth"],
+        add_check("columnwidth", t(".ini editor"), cw_txt, pre_enabled["columnwidth"],
                   (not editing) and not pre_enabled["columnwidth"])
-        add_check("score_percent", "Score Percent", sp_txt, pre_enabled["score_percent"],
+        add_check("score_percent", t("Score Percent"), sp_txt, pre_enabled["score_percent"],
                   (not editing) and not pre_enabled["score_percent"])
-        add_check("selection_mod", "Selection Mod", sm_txt, pre_enabled["selection_mod"],
+        add_check("selection_mod", t("Selection Mod"), sm_txt, pre_enabled["selection_mod"],
                   (not editing) and not pre_enabled["selection_mod"])
         add_check("texture_tweaks", t("Texture tweaks"), tex_txt, pre_enabled["texture_tweaks"],
                   (not editing) and not pre_enabled["texture_tweaks"])
@@ -4985,12 +4989,12 @@ class TweaksTab(ttk.Frame):
             return
 
         # ---------------- 素材：九格 ----------------
-        mat = tk.LabelFrame(parent, text=t("Source grid — nine cells (pick a cell to edit)"))
-        mat.pack(fill="x", padx=8, pady=(4, 3))
-        mat_body = tk.Frame(mat)
-        mat_body.pack(fill="x", padx=8, pady=(3, 0))
-        grid = tk.Frame(mat_body)
-        grid.pack(side="left", anchor="nw")
+        top_row = tk.Frame(parent)
+        top_row.pack(fill="x", padx=8, pady=(4, 3))
+        mat = tk.LabelFrame(top_row, text=t("Source grid — nine cells (pick a cell to edit)"))
+        mat.pack(side="left", anchor="n", fill="y")
+        grid = tk.Frame(mat)
+        grid.pack(anchor="w", padx=8, pady=(3, 0))
         tk.Label(grid, text="", width=7).grid(row=0, column=0)
         for ci, lab in enumerate(("1", "2", "S")):
             tk.Label(grid, text=lab, font=("Segoe UI", 9, "bold")).grid(row=0, column=ci + 1, padx=2, pady=(0, 2))
@@ -5010,7 +5014,7 @@ class TweaksTab(ttk.Frame):
                                           width=14, state="readonly")
         self._n_ln_base_cb.pack(side="left", padx=(4, 0))
         if hasattr(d, "build_percy_panel"):
-            d.build_percy_panel(mat_body)
+            d.build_percy_panel(top_row)
         self._n_hint = tk.Label(mat, text="", anchor="w", fg="#555", justify="left", wraplength=540)
         self._n_hint.pack(anchor="w", padx=8, pady=(2, 3))
 

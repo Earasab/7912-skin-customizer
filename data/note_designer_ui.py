@@ -77,9 +77,9 @@ class NoteDesignerTab(ttk.Frame):
     # ------------------------------------------------------------------ #
     def build_percy_panel(self, parent):
         lf = tk.LabelFrame(parent, text=_tr(
-            "Percy 长条尾部 · 投出像素（只影响 LN- percy）",
-            "Percy LN tail · inset pixels (LN- percy only)"))
-        lf.pack(side="left", anchor="nw", fill="both", expand=True, padx=(18, 0))
+            "LN L 显示长度设置（只影响 LN- percy）",
+            "LN L length setting (LN- percy only)"))
+        lf.pack(side="left", anchor="n", fill="both", expand=True, padx=(8, 0))
         wrap = tk.Frame(lf)
         wrap.pack(fill="both", expand=True, padx=6, pady=(3, 4))
         self._percy_canvas = tk.Canvas(wrap, width=164, height=112, bg="#181a20",
@@ -104,9 +104,11 @@ class NoteDesignerTab(ttk.Frame):
                   bg="#2e7d32", fg="white", padx=14, font=("Segoe UI", 9, "bold")).pack(side="left")
         tk.Label(right, text=_tr(
             "0 px = 零投（和其他 LN 形状顶在同一位置）；默认 95 px。\n"
-            "只重渲染 LN- percy 的 1L / 2L / SL，其他形状不受影响。",
+            "零投基准按 74 px 最宽轨道（如 test 预设）配合 Tap- bold 的 Note H（约 37 px 高）划定；"
+            "其他轨道宽度或 Note H 下可能略有出入。",
             "0 px = zero inset (flush with the other LN shapes); default 95 px.\n"
-            "Only LN- percy's 1L / 2L / SL are re-rendered; other shapes are untouched."),
+            "The zero line assumes a 74 px widest track (e.g. the test preset) with Tap- bold's Note H "
+            "(about 37 px high); other track widths or Note H shapes may differ slightly."),
             fg="#666", font=("Segoe UI", 8), justify="left", wraplength=205).pack(anchor="w", pady=(5, 0))
         self._percy_panel_ready = True
         self.sync_percy_controls()

@@ -43,9 +43,9 @@ class NotesTab(ttk.Frame):
         self._palettes = []
         self._fixed = []
 
-        tk.Label(self, text=_tr("音符 Notes（Tap + Long）", "Notes (Tap + Long)"),
+        tk.Label(self, text=_tr("预设 Note 方案", "Preset Note schemes"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(6, 0))
-        tk.Label(self, text=_tr(
+        self._intro_lbl = tk.Label(self, text=_tr(
             "配色 + 形状 = 最终效果。① 配色是一套 9 槽颜色 + 描边（Tap / H / L 共用这一套）；② 形状是一套 Tap 形状 + LN 形状。"
             " 选好配色点「应用配色」，选好形状点「应用形状」；两者会叠加，先应用哪个都不会抹掉另一个。"
             " 下面列出的只是内置预设，可在本页选、也可到右侧「自定义 Note 方案」自己编辑配色、形状或描边。",
@@ -53,7 +53,16 @@ class NotesTab(ttk.Frame):
             "② a shape is one Tap silhouette + one LN silhouette. Pick colours and click “Apply palette”, pick shapes and click "
             "“Apply shape”; the two stack and neither replaces the other. The entries below are built-in presets you can pick here, "
             "or edit/create your own palette, shape or outline on the right in “Custom Note schemes”."),
-            fg="#555", justify="left", wraplength=560).pack(anchor="w", padx=12, pady=(1, 0))
+            fg="#555", justify="left", wraplength=560)
+        self._intro_lbl.pack(anchor="w", fill="x", padx=12, pady=(1, 0))
+        def _fit_notes_wrap(event):
+            try:
+                wrap = max(260, int(event.width) - 40)
+                self._intro_lbl.configure(wraplength=wrap)
+                self._hint_lbl.configure(wraplength=wrap)
+            except Exception:
+                pass
+        self.bind("<Configure>", _fit_notes_wrap, add="+")
 
         # ① 配色（一套 9 槽，同时作用于 Tap + LN） #
         qf = tk.LabelFrame(self, text=_tr("① 配色 — 9 槽颜色 + 描边（Tap 和 LN 共用一套）",
@@ -88,8 +97,9 @@ class NotesTab(ttk.Frame):
         import_export.configure(menu=ie)
         import_export.pack(side="left", padx=(0, 4))
         self.hint_var = tk.StringVar(value="")
-        tk.Label(tools, textvariable=self.hint_var, fg="#a15c00", justify="left",
-                 wraplength=155).pack(side="left", padx=(4, 0))
+        self._hint_lbl = tk.Label(qf, textvariable=self.hint_var, fg="#a15c00", justify="left",
+                                  anchor="w", wraplength=560)
+        self._hint_lbl.pack(fill="x", padx=8, pady=(0, 3))
 
         # ② 形状（同属一个“形状”框：Tap 形状 + LN 形状两半） #
         shf = tk.LabelFrame(self, text=_tr("② 形状 — 一套 = Tap 形状 + LN 形状（内置预设，可在右侧自定义）",
@@ -151,11 +161,22 @@ class NotesTab(ttk.Frame):
         tk.Button(sfrow, text=_tr("预览专用方案", "Preview special"), command=self.preview_fixed).pack(side="left", padx=(4, 0))
         tk.Button(sfrow, text=_tr("应用专用方案", "Apply special"), command=self.apply_fixed,
                   bg="#ef6c00", fg="white").pack(side="left", padx=(4, 0))
-        tk.Button(sfrow, text=_tr("导入外部专用方案…", "Import external special…"),
+        tk.Button(sfrow, text=_tr("导入外部专用方案（选文件夹）…", "Import external special (choose folder)…"),
                   command=self.import_external_special).pack(side="left", padx=(4, 0))
         tk.Label(sf, text=_tr("🔒 O2jam 等固定美术不参与配色 / 描边 / 形状替换",
                               "🔒 O2jam etc.: fixed artwork, not recoloured by palettes"),
                  fg="#666", font=("Segoe UI", 8)).pack(anchor="w", padx=6, pady=(0, 3))
+        tk.Label(sf, text=_tr(
+            "导入格式：选一个文件夹（不要子文件夹），直接放入固定命名的 PNG：mania-note1.png、mania-note2.png、mania-noteS.png；"
+            "再加上对应的 mania-note1L.png、mania-note2L.png、mania-noteSL.png"
+            "（或从 mania-note1L-0.png 开始的连续动画帧，1L/2L/SL 各自编号）。"
+            "mania-note1H.png、mania-note2H.png、mania-noteSH.png 可选，缺失时用对应 Tap 图代替。",
+            "Import format: choose ONE flat folder (no subfolders) containing PNGs with these fixed names: "
+            "mania-note1.png, mania-note2.png, mania-noteS.png; plus the matching "
+            "mania-note1L.png, mania-note2L.png, mania-noteSL.png "
+            "(or consecutive animation frames starting at mania-note1L-0.png, numbered separately for 1L/2L/SL). "
+            "mania-note1H.png, mania-note2H.png, mania-noteSH.png are optional and fall back to the matching Tap image when absent."),
+            fg="#666", font=("Segoe UI", 8), justify="left", wraplength=760).pack(anchor="w", padx=6, pady=(0, 3))
 
         self._busy = False
         self.refresh_all()
@@ -986,6 +1007,12 @@ class NotesTab(ttk.Frame):
 
     def destroy(self):
         try:
+            if getattr(self, "_preview_after_id", None) is not None:
+                self.after_cancel(self._preview_after_id)
+                self._preview_after_id = None
+        except Exception:
+            pass
+        try:
             shutil.rmtree(self._preview_dir, ignore_errors=True)
         except Exception:
             pass
@@ -1005,6 +1032,8 @@ class NotesWorkspace(ttk.Frame):
         self.paned.pack(fill="both", expand=True)
         # 共用大预览：右侧常驻，两个子标签都看到同一块；左侧子标签只放各自的控件
         pf = tk.LabelFrame(self.paned, text=_tr("大预览（7K，共用；只预览，不写盘）", "Big preview (7K, shared; preview only)"))
+        tk.Label(pf, text=_tr("其他调整项见“贴图调整”标签页", "Other adjustments are on the “Tweaks” tab"),
+                 fg="#888", font=("Segoe UI", 8), anchor="w").pack(side="bottom", anchor="w", padx=6, pady=(0, 3))
         self.preview_canvas = tk.Canvas(pf, bg="#16181f", highlightthickness=0, width=470, height=500)
         self.preview_canvas.pack(fill="both", expand=True, padx=4, pady=(4, 0))
         self.preview_canvas.bind("<Configure>", lambda e: self._schedule_sub_refresh(), add="+")
@@ -1077,6 +1106,15 @@ class NotesWorkspace(ttk.Frame):
 
     def on_shown(self):
         self._schedule_sub_refresh()
+
+    def destroy(self):
+        try:
+            if getattr(self, "_preview_after", None) is not None:
+                self.after_cancel(self._preview_after)
+                self._preview_after = None
+        except Exception:
+            pass
+        super().destroy()
 
     def show_notes(self):
         self.nb.select(self.notes)
