@@ -4,7 +4,8 @@
 * ColourLight# 是每列一个 RGBA；RGB 自动跟随当前已应用的 Tap 配色（1/2/S），
   alpha 是全列共用的透明度。
 * 环形判定线模式只保留 alpha=0（舞台灯光隐藏）；改回横线时恢复此前透明度。
-* 期望透明度存在 tweaks.json 的 stage_light.opacity（0..1），用来跨环形模式记忆。
+* 期望透明度存在 tweaks.json 的 stage_light.opacity（0..1），用来跨环形模式记忆；
+  尚未保存过时默认 50%。
 """
 
 import os
@@ -16,7 +17,7 @@ from data import tweaks as tw
 TAP_TYPES = ("1", "2", "S")
 STAGE_LIGHT_IMAGE = "mania-stage-light-full"
 DEFAULT_RGB = (55, 255, 255)
-DEFAULT_OPACITY = 1.0
+DEFAULT_OPACITY = 0.5
 
 
 def _opacity(value):
@@ -169,27 +170,16 @@ def sync_for_judge_mode(root, mode, dry_run=False):
     if not os.path.isfile(path):
         return {"ok": True, "mode": mode, "written": []}
     ini = SkinIni.load(path)
-    first_alpha = None
-    for sec in ini.mania_sections():
-        k = _keys(sec)
-        if not k:
-            continue
-        for i in range(k):
-            raw = sec.get("ColourLight%d" % (i + 1))
-            if raw:
-                first_alpha = _rgba(raw)[3]
-                break
-        if first_alpha is not None:
-            break
     saved = get_saved_opacity(root)
     if mode == "ring":
         if saved is None:
-            saved = (first_alpha / 255.0) if first_alpha else DEFAULT_OPACITY
+            saved = DEFAULT_OPACITY
             save_opacity(root, saved)
         target = 0
     elif mode == "line":
         if saved is None:
-            return {"ok": True, "mode": mode, "written": []}
+            saved = DEFAULT_OPACITY
+            save_opacity(root, saved)
         target = int(round(saved * 255.0))
     else:
         return {"ok": True, "mode": mode, "written": []}

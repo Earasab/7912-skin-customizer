@@ -444,7 +444,7 @@ _ZH = {
     "Apply stage light": "应用舞台灯光",
     "Stage light applied: ring judgement line hides it automatically (opacity 0%).": "已应用舞台灯光：环形判定线自动隐藏（透明度 0%）。",
     "Stage light applied: Tap colours, opacity %d%%.": "已应用舞台灯光：按 Tap 配色，透明度 %d%%。",
-    "Hide stage light for ring judgement line": "环形判定线：自动隐藏舞台灯光",
+    "Set stage light opacity": "设置舞台灯光透明度",
     "Default: Note H is saved to the Tap shape. Tick the box to include H when saving an LN shape.": "默认：Note H 存入 Tap 形状；勾选复选框后保存 LN 形状，Note H 一并存入 LN。",
 }
 

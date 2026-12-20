@@ -4656,7 +4656,7 @@ class TweaksTab(ttk.Frame):
         self._n_rgb = [255, 255, 255]
         self._n_mode = tk.StringVar(value="rgb")
         self._judge_var = tk.StringVar(value="line")
-        self._sl_opacity = tk.DoubleVar(value=100.0)
+        self._sl_opacity = tk.DoubleVar(value=50.0)
         self._sl_colors = None
         self._sl_swatches = {}
         self._sl_opacity_sc = None
@@ -4759,11 +4759,12 @@ class TweaksTab(ttk.Frame):
         self._scroll.bind("<MouseWheel>", self._on_scroll_wheel)
 
         self._busy = False
-        if current_judge_style(self.app.output_root) == "ring":
+        sl_mode = current_judge_style(self.app.output_root)
+        if sl_mode == "ring" or _sl.get_saved_opacity(self.app.output_root) is None:
             try:
                 with self.app.change("tweaks.stage_light.ring_sync",
-                                     t_pair("Hide stage light for ring judgement line")):
-                    _sl.sync_for_judge_mode(self.app.output_root, "ring")
+                                     t_pair("Set stage light opacity")):
+                    _sl.sync_for_judge_mode(self.app.output_root, sl_mode)
             except Exception:
                 pass
         self._load_controls()
@@ -4988,9 +4989,7 @@ class TweaksTab(ttk.Frame):
                     text=t("Current: ring judgement line — stage light hidden automatically (opacity 0%)"),
                     fg="#a15c00")
             else:
-                op = _sl.current_opacity(root)
-                if op is None:
-                    op = saved if saved is not None else _sl.DEFAULT_OPACITY
+                op = saved if saved is not None else _sl.DEFAULT_OPACITY
                 self._sl_opacity.set(round(float(op) * 100.0, 1))
                 self._sl_opacity_sc.configure(state="normal")
                 self._sl_mode_hint.configure(
