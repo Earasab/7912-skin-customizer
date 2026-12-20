@@ -101,6 +101,31 @@ def _read_json(path, default=None):
         return default
 
 
+def _corrupt_copies(src_dir, manifest):
+    """Copies that exist but no longer match the size/SHA-256 recorded at capture."""
+    bad = []
+    fdir = os.path.join(src_dir, FILES_DIR)
+    for rel, meta in sorted((manifest.get("files") or {}).items()):
+        p = os.path.join(fdir, *rel.split("/"))
+        if not os.path.isfile(p):
+            continue
+        try:
+            if os.path.getsize(p) != meta.get("size") or _sha256(p) != meta.get("sha256"):
+                bad.append(rel)
+        except OSError:
+            bad.append(rel)
+    sm = manifest.get("state") or {}
+    if sm.get("exists"):
+        p = os.path.join(src_dir, STATE_COPY)
+        if os.path.isfile(p):
+            try:
+                if os.path.getsize(p) != sm.get("size") or _sha256(p) != sm.get("sha256"):
+                    bad.append(STATE_COPY)
+            except OSError:
+                bad.append(STATE_COPY)
+    return sorted(bad)
+
+
 def _fmt_size(n):
     try:
         return "{:,} B".format(int(n))
@@ -175,6 +200,11 @@ class SnapshotStore:
         if (m.get("state") or {}).get("exists") and not os.path.isfile(os.path.join(self.latest_dir, STATE_COPY)):
             missing.append("state.json")
         return sorted(missing)
+
+    def corrupt_copies(self, manifest=None):
+        """Existing latest copies whose bytes do not match the manifest checksums."""
+        m = manifest or self.load()
+        return _corrupt_copies(self.latest_dir, m) if m else []
 
     def capture(self, root, tag, label, state_path=None, extra=None):
         """把当前状态整份存进 pending（不触碰旧 latest）。返回刚写入的 manifest。"""
@@ -314,10 +344,18 @@ class SnapshotStore:
         if not same_root(m.get("root", ""), root):
             raise ValueError("backup belongs to another skin root: %s" % m.get("root", ""))
         before = m.get("files", {})
-        cur = _scan(root)
         fdir = os.path.join(src_dir, FILES_DIR)
+        missing = [rel for rel in before
+                   if not os.path.isfile(os.path.join(fdir, *rel.split("/")))]
+        if (m.get("state") or {}).get("exists") and not os.path.isfile(os.path.join(src_dir, STATE_COPY)):
+            missing.append(STATE_COPY)
+        corrupt = _corrupt_copies(src_dir, m)
+        if missing or corrupt:
+            problems = (["missing: " + rel for rel in sorted(missing)]
+                        + ["checksum mismatch: " + rel for rel in corrupt])
+            raise ValueError("snapshot failed integrity check (%s)" % "; ".join(problems))
+        cur = _scan(root)
         written = 0
-        missing = []
         for rel, meta in before.items():
             c = cur.get(rel)
             # 只写回被覆盖 / 被删除的文件；未变化的文件保持原样（不改 mtime，也更快）
@@ -325,9 +363,6 @@ class SnapshotStore:
                 continue
             src = os.path.join(fdir, *rel.split("/"))
             dst = os.path.join(root, *rel.split("/"))
-            if not os.path.isfile(src):
-                missing.append(rel)
-                continue
             _copy_replace(src, dst)
             written += 1
         removed = 0

@@ -814,6 +814,21 @@ def _notes_block(k, palette, tap, ln, notes_prefix, notes_dir,
     return "\n".join(lines)
 
 
+def _with_preserved_tails(block_lines, old_tails):
+    """Keep existing NoteImage{T}T lines after their column's regenerated body."""
+    if not old_tails:
+        return block_lines
+    out = []
+    for line in block_lines:
+        out.append(line)
+        m = re.match(r"(?i)^\s*NoteImage(\d+)L\s*:", line)
+        if m:
+            tail = old_tails.get(int(m.group(1)))
+            if tail:
+                out.append(tail)
+    return out
+
+
 def _read_ini(path):
     with open(path, "rb") as f:
         raw = f.read()
@@ -1220,11 +1235,15 @@ def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True
             out.append(b)
             continue
         old_heads = {}
+        old_tails = {}
         old_custom = {}
         for line in b.split("\n"):
             m = re.match(r"(?i)^\s*NoteImage(\d+)H\s*:\s*(.+?)\s*$", line)
             if m:
                 old_heads[int(m.group(1))] = m.group(2)
+            m = re.match(r"(?i)^\s*NoteImage(\d+)T\s*:\s*(.+?)\s*$", line)
+            if m:
+                old_tails[int(m.group(1))] = line
             if not keep_custom:
                 continue
             m = re.match(r"(?i)^\s*NoteImage(\d+)([HLT]?)\s*:\s*(.+?)\s*$", line)
@@ -1234,15 +1253,15 @@ def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True
                             if not re.match(r"(?i)^\s*NoteImage\d+", l))
         block = _notes_block(k, palette, tap, ln, notes_prefix, notes_dir,
                              head_mode=head_mode, old_heads=old_heads)
+        blines = block.split("\n")
         if old_custom:
             # 预设应用专用：预设自带的 Tweaks 染色列（Custom/notes/...）保持不动，
             # 避免染色路径被方案重写抹回 Assets/Notes。
-            blines = block.split("\n")
             for bi, bl in enumerate(blines):
                 m = re.match(r"(?i)^\s*NoteImage(\d+)([HLT]?)\s*:", bl)
                 if m and (int(m.group(1)), m.group(2).upper()) in old_custom:
                     blines[bi] = old_custom[(int(m.group(1)), m.group(2).upper())]
-            block = "\n".join(blines)
+        block = "\n".join(_with_preserved_tails(blines, old_tails))
         if "// Colours //" in cleaned:
             cleaned = cleaned.replace("// Colours //", block + "\n// Colours //", 1)
         else:
@@ -1449,6 +1468,11 @@ def apply_width_rule(root, mode, four_six=False, dry_run=False,
         geom = geometry_for(mode, k, four_six, lane_width=lane_width, total_width=total_width)
         geom_ci = {gk.lower(): (gk, gv) for gk, gv in geom.items()}
         lines = b.split('\n')
+        old_tails = {}
+        for line in lines:
+            m = re.match(r'(?i)^\s*NoteImage(\d+)T\s*:', line)
+            if m:
+                old_tails[int(m.group(1))] = line
         result = []
         written = set()
         for line in lines:
@@ -1488,6 +1512,7 @@ def apply_width_rule(root, mode, four_six=False, dry_run=False,
                 block.append('   NoteImage%d: %s/%s/4+6K/mania-note%s' % (i, notes_prefix, pal, code))
                 block.append('   NoteImage%dH: %s/%s/4+6K/mania-note%sH' % (i, notes_prefix, pal, code))
                 block.append('   NoteImage%dL: %s/%s/4+6K/mania-note%sL' % (i, notes_prefix, pal, code))
+            block = _with_preserved_tails(block, old_tails)
             if '// Colours //' in body:
                 at = body.index('// Colours //')
                 body[at:at] = block
@@ -1515,6 +1540,7 @@ def apply_width_rule(root, mode, four_six=False, dry_run=False,
                 if head_p:
                     block.append('   NoteImage%dH: %s' % (i, head_p))
                 block.append('   NoteImage%dL: %s' % (i, ln_p))
+            block = _with_preserved_tails(block, old_tails)
             if '// Colours //' in body:
                 at = body.index('// Colours //')
                 body[at:at] = block
@@ -1655,19 +1681,27 @@ def _sync_preset_tweaks(root, preset_dir, editing, refresh_tweaks=False,
     return _snapshot_preset_tweaks(root, preset_dir, include_notes, include_textures)
 
 
+def _read_preset_tweaks(src):
+    """Load a preset's tweaks.json strictly: a damaged preset must abort, not half-apply."""
+    tp = os.path.join(src, "tweaks.json")
+    if not os.path.isfile(tp):
+        return {}
+    try:
+        with open(tp, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise ValueError("invalid preset tweaks.json: %s" % e)
+    if not isinstance(data, dict):
+        raise ValueError("invalid preset tweaks.json: expected an object")
+    return data
+
+
 def _apply_preset_tweaks(root, preset_dir, include_textures=True):
     """把预设目录里的 tweaks（图 + 参数）按类别复制回根目录。返回写入的文件数。"""
     src = os.path.join(preset_dir, "tweaks")
     if not os.path.isdir(src):
         return 0
-    tp = os.path.join(src, "tweaks.json")
-    tdata = {}
-    if os.path.isfile(tp):
-        try:
-            with open(tp, "r", encoding="utf-8") as f:
-                tdata = json.load(f)
-        except Exception:
-            tdata = {}
+    tdata = _read_preset_tweaks(src)
     note_data = _preset_tweak_subset(tdata, include_notes=True, include_textures=False)
     tex_data = _preset_tweak_subset(tdata, include_notes=False,
                                     include_textures=include_textures)
@@ -1715,23 +1749,20 @@ def _apply_preset_tweaks(root, preset_dir, include_textures=True):
                         shutil.copy2(sf, os.path.join(root, fn))
                         n += 1
     if note_data or tex_data:
-        try:
-            cur = _tw.load_tweaks(root)
-            if note_data:
-                cur.update(note_data)
-                if "note_custom" not in tdata:
-                    cur.pop("note_custom", None)
-                if "note_studio" not in tdata and isinstance(cur.get("note_studio"), dict):
-                    # 旧预设不含新模型：保留玩家的配色/形状库，但清掉 applied 标记
-                    st = cur["note_studio"]
-                    st.pop("applied", None)
-                    if not any(st.get(k) for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes")):
-                        cur.pop("note_studio", None)
-            if tex_data:
-                cur.update(tex_data)
-            _tw.save_tweaks(root, cur)
-        except Exception:
-            pass
+        cur = _tw.load_tweaks(root)
+        if note_data:
+            cur.update(note_data)
+            if "note_custom" not in tdata:
+                cur.pop("note_custom", None)
+            if "note_studio" not in tdata and isinstance(cur.get("note_studio"), dict):
+                # 旧预设不含新模型：保留玩家的配色/形状库，但清掉 applied 标记
+                st = cur["note_studio"]
+                st.pop("applied", None)
+                if not any(st.get(k) for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes")):
+                    cur.pop("note_studio", None)
+        if tex_data:
+            cur.update(tex_data)
+        _tw.save_tweaks(root, cur)
     return n
 
 
@@ -1741,14 +1772,7 @@ def apply_preset_tweaks(root, preset_dir, dry_run=False, include_textures=True):
     info = {"scheme": "tweaks", "deleted": [], "written": [], "dry_run": dry_run}
     if not os.path.isdir(src):
         return info
-    tdata = {}
-    try:
-        tp = os.path.join(src, "tweaks.json")
-        if os.path.isfile(tp):
-            with open(tp, "r", encoding="utf-8") as f:
-                tdata = json.load(f)
-    except Exception:
-        tdata = {}
+    tdata = _read_preset_tweaks(src)
     note_data = _preset_tweak_subset(tdata, include_notes=True, include_textures=False)
     tex_data = _preset_tweak_subset(tdata, include_notes=False,
                                     include_textures=include_textures)
@@ -2197,7 +2221,9 @@ def apply_score_percent(root, variant, dry_run=False, keys=4, stable_config=None
     if dry_run:
         info["written"] = names
         return info
-    for n in names:
+    # Both root variants are managed as a pair: never leave a stale @2x bar behind
+    # when the chosen source ships only the 1x texture.
+    for n in (name, name2x):
         p = os.path.join(root, n)
         if os.path.isfile(p):
             os.remove(p)
@@ -3697,6 +3723,12 @@ class App(tk.Tk):
             messagebox.showerror(
                 t("Restore last backup"),
                 t("Some snapshot copies are missing (backup/latest/files is incomplete): %s\nRestore is disabled.") % ", ".join(missing[:6]))
+            return None
+        corrupt = self.snapshots.corrupt_copies(manifest)
+        if corrupt:
+            messagebox.showerror(
+                t("Restore last backup"),
+                t("Snapshot integrity check failed (checksum mismatch): %s\nRestore is disabled.") % ", ".join(corrupt[:6]))
             return None
         old_label = manifest.get("label") or manifest.get("tag") or t("(unknown operation)")
         old_labels = dict(manifest.get("labels") or {})

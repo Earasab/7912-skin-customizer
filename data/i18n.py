@@ -269,6 +269,8 @@ _ZH = {
     "state.json: no change": "state.json：未变化",
     "Restore is disabled: the backup belongs to another skin root.": "无法恢复：这份备份属于另一个皮肤根目录。",
     "Restore is disabled: some snapshot copies are missing.": "无法恢复：快照副本缺失。",
+    "Snapshot integrity check failed (checksum mismatch): %s\nRestore is disabled.":
+        "快照校验失败（文件内容与备份记录不一致）：%s\n已停止恢复，未改动皮肤。",
     "Current state already matches this snapshot — nothing to restore.":
         "当前状态已经与这份快照一致，无需恢复。",
     "Restore writes back %d file(s), deletes %d newly created file(s)%s → skin returns to the state before this operation.":
