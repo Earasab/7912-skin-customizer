@@ -4751,12 +4751,8 @@ class TweaksTab(ttk.Frame):
 
     # -- 自定义 Note 九宫格 / 判定线样式（Tweaks 页） ----------------------- #
     def _build_note_ui(self, parent):
-        tk.Label(parent, text=t("Custom Note: nine cells by note type. Tap/H are generated from scratch "
-                                "(color, width, height, corner radius, opacity); LN bodies keep the currently applied "
-                                "style, recolor it cleanly and only scale width (color, width, opacity)."),
-                 justify="left", wraplength=940, fg="#555").pack(anchor="w", padx=8, pady=(6, 2))
         top = tk.Frame(parent)
-        top.pack(fill="x", padx=8, pady=(2, 0))
+        top.pack(fill="x", padx=8, pady=(6, 0))
         grid = tk.Frame(top)
         grid.pack(side="left", anchor="n")
         tk.Label(grid, text="", width=7).grid(row=0, column=0)
@@ -4771,13 +4767,7 @@ class TweaksTab(ttk.Frame):
                               command=lambda tg=target: self._note_select_cell(tg))
                 b.grid(row=ri + 1, column=ci + 1, padx=2, pady=2, sticky="ew")
                 self._note_btns[target] = b
-        pv = tk.Frame(top)
-        pv.pack(side="left", fill="x", expand=True, padx=(12, 0))
-        tk.Label(pv, text=t("Preview (4 lanes, current cell; outline preview follows the selected judgement line style)"),
-                 fg="#555", font=("Segoe UI", 8)).pack(anchor="w")
-        self._n_prev = tk.Label(pv, bg="#181a20", anchor="w")
-        self._n_prev.pack(anchor="w", pady=(2, 0))
-        self._n_hint = tk.Label(parent, text="", anchor="w", fg="#555")
+        self._n_hint = tk.Label(parent, text="", anchor="w", fg="#555", justify="left", wraplength=620)
         self._n_hint.pack(anchor="w", padx=8, pady=(3, 2))
 
         # 颜色（沿用 Combo/Hit 的 RGB/HSL/OKLCH/取色控件）
@@ -4799,18 +4789,18 @@ class TweaksTab(ttk.Frame):
         tk.Label(self._n_r_frame, text=t("Corner radius:")).pack(side="left")
         self._n_radius_sc = self._pct_scale(self._n_r_frame, self._n_radius,
                                             lambda: self._note_on_scale("radius"), 0, 100, 100)
-        self._n_lock_frame = tk.Frame(rows); self._n_lock_frame.pack(side="left", padx=(8, 0))
-        self._n_lock_cb = tk.Checkbutton(self._n_lock_frame, text=t("Lock aspect (visible W:H)"),
-                                         variable=self._n_lock, command=self._note_on_lock)
-        self._n_lock_cb.pack(side="left")
         row2 = tk.Frame(parent)
         row2.pack(fill="x", padx=8, pady=(0, 6))
         tk.Label(row2, text=t("Opacity:")).pack(side="left")
         self._n_opacity_sc = self._pct_scale(row2, self._n_opacity,
                                              lambda: self._note_on_scale("opacity"), 0, 100, 130)
-        tk.Label(row2, text=t("Hint: the nine cells are a draft. Use the “Save current design as…” menu above to save them as a Tap shape, "
+        self._n_lock_frame = tk.Frame(row2); self._n_lock_frame.pack(side="left", padx=(8, 0))
+        self._n_lock_cb = tk.Checkbutton(self._n_lock_frame, text=t("Lock aspect (visible W:H)"),
+                                         variable=self._n_lock, command=self._note_on_lock)
+        self._n_lock_cb.pack(side="left")
+        tk.Label(parent, text=t("Hint: the nine cells are a draft. Use the “Save current design as…” menu above to save them as a Tap shape, "
                               "LN shape, palette or whole scheme; saving also clears any old temporary Custom Note override."),
-                 fg="#555", font=("Segoe UI", 8), wraplength=520, justify="left").pack(side="left", padx=(12, 0))
+                 fg="#555", font=("Segoe UI", 8), wraplength=620, justify="left").pack(anchor="w", padx=8, pady=(0, 4))
 
     def _build_judge_ui(self, parent):
         lf = tk.LabelFrame(parent, text=t("Judgement line style"))
@@ -4984,85 +4974,15 @@ class TweaksTab(ttk.Frame):
     def _note_preview_refresh(self):
         try:
             self._note_commit(refresh_hint=False)
-            p = self._note_controls.get(self._note_cell) or {}
-            self._note_draw_preview(p, self._note_kind(), self._judge_var.get())
         except Exception:
             pass
-
-    def _note_draw_preview(self, p, kind, judge_mode):
-        """轻量 4 轨示意：当前格 note 比例 + 相邻距离 + 环形/方框描边大致位置（不落盘）。"""
-        lanes = 4
-        lw = 68
-        pad = 10
-        W = lanes * lw + pad * 2
-        H = 166
-        im = Image.new("RGBA", (W, H), (24, 26, 32, 255))
-        dr = ImageDraw.Draw(im)
-        base_y = 142          # 判定线 / note 底边
-        top_y = 18
-        for i in range(lanes):
-            x0 = pad + i * lw
-            col = (38, 40, 48, 255) if i % 2 == 0 else (31, 33, 40, 255)
-            dr.rectangle([x0, top_y, x0 + lw - 1, base_y], fill=col)
-        # 判定线（横线/empty 提示）
-        if judge_mode != "ring":
-            dr.line([pad, base_y, W - pad, base_y], fill=(235, 120, 190, 255), width=2)
+        # 九格草稿预览统一交给 NotesWorkspace 的共用 7K 大预览（4 轨小预览已删除）
         try:
-            rgb = _tw.hex_to_rgb(p.get("color", "#ffffff"))
-            op = max(0.0, min(100.0, float(p.get("opacity", 100.0)))) / 100.0
-            wpct = max(0.0, min(100.0, float(p.get("width", 100.0))))
-            vis_w = lw * wpct / 100.0
-            colr = (rgb[0], rgb[1], rgb[2], int(round(255 * op)))
-            if kind == "body":
-                for i in range(lanes):
-                    cx = pad + i * lw + lw / 2.0
-                    x0 = cx - vis_w / 2.0
-                    dr.rectangle([x0, top_y + 8, x0 + max(1.0, vis_w), base_y], fill=colr)
-            else:
-                hpct = max(0.0, min(100.0, float(p.get("height", 50.0))))
-                vis_h = lw * hpct / 100.0
-                rpct = max(0.0, min(100.0, float(p.get("radius", 0.0))))
-                rad = rpct / 100.0 * min(vis_w, vis_h) / 2.0
-                t_px = max(1.0, 1.6 * lw / 74.0)
-                # 预览直接复用正式渲染器 render_recipe：几何 → 单层 RGBA（外轮廓 alpha 向内
-                # 腐蚀出本体，剩余边带染描边色），不再在设计器里用 PIL 另画 fill + outline 两层。
-                try:
-                    dsg = getattr(self, "_designer", None)
-                    ow_pct = float(dsg.outline_pct.get()) if dsg is not None else 0.0
-                    ocol = _tw.hex_to_rgb(getattr(dsg, "outline_color", "#ffffff") if dsg is not None else "#ffffff")
-                except Exception:
-                    ow_pct = 0.0; ocol = (255, 255, 255)
-                src_note = _ns.render_recipe({"width": wpct, "height": hpct, "radius": rpct},
-                                             rgb, ocol, int(round(255 * op)), ow_pct)
-                if src_note.width > 1 and vis_w > 0 and vis_h > 0:
-                    tile = src_note.resize((max(1, int(round(vis_w))), max(1, int(round(vis_h)))), Image.LANCZOS)
-                    for i in range(lanes):
-                        cx = pad + i * lw + lw / 2.0
-                        x0 = cx - vis_w / 2.0
-                        y0 = base_y - vis_h
-                        im.alpha_composite(tile, (max(0, int(round(x0))), max(0, int(round(y0)))))
-                        if judge_mode == "ring":
-                            m = (lw - vis_w) / 2.0
-                            oc = (210, 225, 255, 210)
-                            if m >= t_px:
-                                dr.rounded_rectangle([x0 - t_px, y0 - t_px, x0 + vis_w + t_px, base_y + t_px],
-                                                     radius=rad + t_px, outline=oc, width=max(1, int(round(t_px))))
-                            elif m > 0:
-                                ww = max(1, int(round(m)))
-                                if m >= 0.5:
-                                    dr.rounded_rectangle([x0 - m, y0 - m, x0 + vis_w + m, base_y + m],
-                                                         radius=rad + m, outline=oc, width=ww)
-                                iw = max(1, int(round(t_px - m)))
-                                dr.rounded_rectangle([x0 + (t_px - m), y0 + (t_px - m), x0 + vis_w - (t_px - m), base_y - (t_px - m)],
-                                                     radius=max(0.0, rad - (t_px - m)), outline=oc, width=iw)
-                            else:
-                                dr.rounded_rectangle([x0 + t_px, y0 + t_px, x0 + vis_w - t_px, base_y - t_px],
-                                                     radius=max(0.0, rad - t_px), outline=oc, width=max(1, int(round(t_px))))
+            ws = getattr(self.app, "tab_notes", None)
+            if ws is not None and hasattr(ws, "schedule_designer_preview"):
+                ws.schedule_designer_preview()
         except Exception:
             pass
-        photo = ImageTk.PhotoImage(im)
-        self._imgs["note"] = photo
-        self._n_prev.configure(image=photo, text="", bg="#181a20")
 
     # -- 按子页签应用 / 全局恢复默认（统一走 App.run_apply_batch 快照；失败整批回滚） -- #
     def _collect_hit_edits(self):

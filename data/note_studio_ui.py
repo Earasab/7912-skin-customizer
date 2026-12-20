@@ -5,7 +5,7 @@ import os
 import shutil
 import tempfile
 import tkinter as tk
-from tkinter import ttk, colorchooser, filedialog, messagebox, simpledialog
+from tkinter import ttk, filedialog, messagebox, simpledialog
 
 from data.i18n import get_lang
 from data import note_studio as ns
@@ -23,117 +23,10 @@ def _contrast_fg(hex_rgb):
     return "#111111" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#ffffff"
 
 
-class PaletteEditor(tk.Toplevel):
-    """配色编辑器：3×3 本体色（颜色 + 不透明度）+ 共享描边色 + 命名。"""
-
-    def __init__(self, parent, palette=None, on_save=None):
-        super().__init__(parent)
-        self.title(_tr("配色编辑器", "Palette editor"))
-        self.resizable(False, False)
-        self.transient(parent)
-        self.on_save = on_save
-        self.colors = {}
-        self._color_btns = {}
-        self._alpha_vars = {}
-        pal = palette or {"name": "", "colors": {}, "outline": "#ffffff"}
-        self.name_var = tk.StringVar(value=pal.get("name", "") if palette else _tr("我的配色", "My palette"))
-        self.outline = ns.norm_hex_rgb(pal.get("outline"), "#ffffff")
-        for k in ns.COLOR_KEYS:
-            self.colors[k] = ns.norm_hex_rgba((pal.get("colors") or {}).get(k), "#ffffffff")
-
-        top = tk.Frame(self)
-        top.pack(fill="x", padx=12, pady=(10, 4))
-        tk.Label(top, text=_tr("名称：", "Name:")).pack(side="left")
-        tk.Entry(top, textvariable=self.name_var, width=28).pack(side="left", padx=(4, 0))
-
-        grid = tk.Frame(self)
-        grid.pack(padx=12, pady=6)
-        tk.Label(grid, text="", width=8).grid(row=0, column=0)
-        for ci, lab in enumerate(("Note 1", "Note 2", "Note S")):
-            tk.Label(grid, text=lab, font=("Segoe UI", 9, "bold")).grid(row=0, column=ci + 1, padx=3, pady=2)
-        row_labels = (_tr("Tap 本体", "Tap body"), _tr("面条头 H", "LN head H"), _tr("面条身体 L", "LN body L"))
-        for ri, targets in enumerate((("1", "2", "S"), ("1H", "2H", "SH"), ("1L", "2L", "SL"))):
-            tk.Label(grid, text=row_labels[ri], anchor="w").grid(row=ri + 1, column=0, sticky="w", padx=(0, 4), pady=3)
-            for ci, key in enumerate(targets):
-                cell = tk.Frame(grid)
-                cell.grid(row=ri + 1, column=ci + 1, padx=3, pady=3, sticky="w")
-                b = tk.Button(cell, width=7, text="     ", command=lambda k=key: self._pick_color(k))
-                b.pack(side="left")
-                self._color_btns[key] = b
-                alpha_var = tk.StringVar(value="%d" % round(ns.parse_rgba(self.colors[key])[3] * 100.0 / 255.0))
-                e = tk.Entry(cell, textvariable=alpha_var, width=4)
-                e.pack(side="left", padx=(3, 0))
-                tk.Label(cell, text="%").pack(side="left")
-                self._alpha_vars[key] = alpha_var
-                alpha_var.trace_add("write", lambda *_a, k=key: self._on_alpha(k))
-
-        orow = tk.Frame(self)
-        orow.pack(fill="x", padx=12, pady=(2, 4))
-        tk.Label(orow, text=_tr("共享描边色：", "Shared outline colour:")).pack(side="left")
-        self.outline_btn = tk.Button(orow, width=9, text=self.outline, command=self._pick_outline)
-        self.outline_btn.pack(side="left", padx=(4, 0))
-        tk.Label(orow, text=_tr("（默认纯白；描边宽度在 Note 设计器里设置）", "(default white; width is set in Note designer)"),
-                 fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(8, 0))
-
-        bar = tk.Frame(self)
-        bar.pack(fill="x", padx=12, pady=(4, 10))
-        tk.Button(bar, text=_tr("保存配色", "Save palette"), command=self._save,
-                  bg="#2e7d32", fg="white", padx=10).pack(side="right")
-        tk.Button(bar, text=_tr("取消", "Cancel"), command=self.destroy).pack(side="right", padx=(0, 6))
-        self._refresh_swatches()
-        self.grab_set()
-
-    def _refresh_swatches(self):
-        for k in ns.COLOR_KEYS:
-            r, g, b, a = ns.parse_rgba(self.colors[k])
-            hexrgb = "#%02x%02x%02x" % (r, g, b)
-            self._color_btns[k].configure(bg=hexrgb, activebackground=hexrgb, fg=_contrast_fg(hexrgb),
-                                          text=self.colors[k][:7])
-        self.outline_btn.configure(bg=self.outline, activebackground=self.outline,
-                                   fg=_contrast_fg(self.outline), text=self.outline)
-
-    def _on_alpha(self, key):
-        try:
-            v = max(0.0, min(100.0, float(self._alpha_vars[key].get())))
-        except Exception:
-            return
-        r, g, b, _a = ns.parse_rgba(self.colors[key])
-        aa = int(round(v * 255.0 / 100.0))
-        self.colors[key] = "#%02x%02x%02x%02x" % (r, g, b, aa)
-
-    def _pick_color(self, key):
-        r, g, b, a = ns.parse_rgba(self.colors[key])
-        res = colorchooser.askcolor(color="#%02x%02x%02x" % (r, g, b), parent=self,
-                                    title=_tr("选择颜色", "Choose colour"))
-        if res and res[0]:
-            rr, gg, bb = [int(round(x)) for x in res[0]]
-            self.colors[key] = "#%02x%02x%02x%02x" % (rr, gg, bb, a)
-            self._refresh_swatches()
-
-    def _pick_outline(self):
-        res = colorchooser.askcolor(color=self.outline, parent=self,
-                                    title=_tr("选择共享描边色", "Choose shared outline colour"))
-        if res and res[0]:
-            rr, gg, bb = [int(round(x)) for x in res[0]]
-            self.outline = "#%02x%02x%02x" % (rr, gg, bb)
-            self._refresh_swatches()
-
-    def _save(self):
-        name = self.name_var.get().strip()
-        if not name:
-            messagebox.showinfo(self.title(), _tr("请填写配色名称。", "Please enter a palette name."), parent=self)
-            return
-        for k in ns.COLOR_KEYS:
-            self._on_alpha(k)
-        if self.on_save:
-            self.on_save(name, dict(self.colors), self.outline)
-        self.destroy()
-
-
 class NotesTab(ttk.Frame):
     """Notes：快捷配色（=配色文件库）+ 扁平 Tap/LN 形状 + 我的方案 + 专用方案 + 共用 7K 大预览。"""
 
-    def __init__(self, parent, model, app):
+    def __init__(self, parent, model, app, preview_canvas=None, swatch_labels=None):
         super().__init__(parent)
         self.model = model
         self.app = app
@@ -143,6 +36,7 @@ class NotesTab(ttk.Frame):
         self._notes_dirty = False
         self._preview_dir = tempfile.mkdtemp(prefix="ns-notes-prev-")
         self._preview_cache = {}
+        self._designer_preview_cache = {}
         self._preview_ini = None
         self._preview_keys = 7
         self._active_shape = "tap"
@@ -162,10 +56,12 @@ class NotesTab(ttk.Frame):
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(6, 0))
         tk.Label(self, text=_tr(
             "配色管颜色（9 格 RGBA + 描边色）；形状管轮廓；方案 = 当前形状 + 当前配色的快照。"
-            " 保存成方案后，再改配色或形状都不会影响已有方案。",
+            " 保存成方案后，再改配色或形状都不会影响已有方案。下面列出的 Tap / LN 形状只是内置预设；"
+            " 想自己做形状或描边，可到右侧「自定义 Note 方案」。",
             "Palette = colours (9 RGBA slots + outline); shape = silhouette; a scheme = a snapshot of the current "
-            "shape + palette. Later palette or shape edits never change an existing scheme."),
-            fg="#555", justify="left", wraplength=1150).pack(anchor="w", padx=12, pady=(1, 0))
+            "shape + palette. Later palette or shape edits never change an existing scheme. The Tap / LN shapes below "
+            "are built-in presets; edit or create your own on the right in “Custom Note schemes”."),
+            fg="#555", justify="left", wraplength=660).pack(anchor="w", padx=12, pady=(1, 0))
 
         # -- 快捷配色（同时作用于 Tap + LN） -- #
         qf = tk.LabelFrame(self, text=_tr("快捷配色（同时作用于 Tap + LN；点卡片只换颜色，不改形状）",
@@ -176,7 +72,7 @@ class NotesTab(ttk.Frame):
         self._quick_btns = []
         tools = tk.Frame(qf)
         tools.pack(fill="x", padx=6, pady=(0, 4))
-        tk.Button(tools, text=_tr("编辑当前配色…（9 色 + 描边）", "Edit current palette… (9 colours + outline)"),
+        tk.Button(tools, text=_tr("编辑当前配色…", "Edit current palette…"),
                   command=self.edit_current_palette, bg="#1565c0", fg="white").pack(side="left")
         tk.Button(tools, text=_tr("新建配色…", "New palette…"), command=self.new_palette).pack(side="left", padx=(4, 0))
         more = tk.Menubutton(tools, text=_tr("更多配色… ▾", "More palette actions… ▾"), relief="raised")
@@ -187,13 +83,14 @@ class NotesTab(ttk.Frame):
         more.configure(menu=mm)
         more.pack(side="left", padx=(4, 0))
         self.hint_var = tk.StringVar(value="")
-        tk.Label(tools, textvariable=self.hint_var, fg="#a15c00").pack(side="left", padx=(10, 0))
+        tk.Label(tools, textvariable=self.hint_var, fg="#a15c00", justify="left",
+                 wraplength=230).pack(side="left", padx=(10, 0))
 
         body = tk.Frame(self)
         body.pack(fill="both", expand=True, padx=12, pady=(2, 2))
 
         # -- Tap 形状 / Tap 方案 -- #
-        lf_tap = tk.LabelFrame(body, text=_tr("Tap 形状（只含轮廓）", "Tap shapes (silhouette only)"))
+        lf_tap = tk.LabelFrame(body, text=_tr("Tap 形状（预设，可在右侧自定义）", "Tap shapes (presets; edit on the right)"))
         lf_tap.pack(side="left", fill="y", padx=(0, 6))
         self.tap_lb = tk.Listbox(lf_tap, width=25, height=7, exportselection=False)
         self.tap_lb.pack(fill="x", padx=4, pady=(4, 0))
@@ -209,7 +106,7 @@ class NotesTab(ttk.Frame):
         self.tap_schemes_lb.bind("<<ListboxSelect>>", lambda e: self._on_scheme_select("tap"))
 
         # -- LN 形状 / LN 方案 -- #
-        lf_ln = tk.LabelFrame(body, text=_tr("LN 形状（只含轮廓）", "LN shapes (silhouette only)"))
+        lf_ln = tk.LabelFrame(body, text=_tr("LN 形状（预设，可在右侧自定义）", "LN shapes (presets; edit on the right)"))
         lf_ln.pack(side="left", fill="y", padx=(0, 6))
         self.ln_lb = tk.Listbox(lf_ln, width=25, height=7, exportselection=False)
         self.ln_lb.pack(fill="x", padx=4, pady=(4, 0))
@@ -238,35 +135,41 @@ class NotesTab(ttk.Frame):
         tk.Label(actions, textvariable=self.scheme_info, wraplength=100, justify="left", fg="#555",
                  font=("Segoe UI", 8)).pack(anchor="n", padx=2)
 
-        # -- 大预览（7K，共用） -- #
-        rf = tk.LabelFrame(body, text=_tr("大预览（7K，共用；只预览，不写盘）", "Big preview (7K, shared; preview only)"))
-        rf.pack(side="left", fill="both", expand=True)
-        self.preview_canvas = tk.Canvas(rf, bg="#16181f", highlightthickness=0, width=520, height=430)
-        self.preview_canvas.pack(fill="both", expand=True, padx=4, pady=(4, 0))
+        # -- 大预览（7K）：在 NotesWorkspace 里由两个子标签共用；单独实例化时回退本地 -- #
+        if preview_canvas is None:
+            rf = tk.LabelFrame(body, text=_tr("大预览（7K，共用；只预览，不写盘）", "Big preview (7K, shared; preview only)"))
+            rf.pack(side="left", fill="both", expand=True)
+            preview_canvas = tk.Canvas(rf, bg="#16181f", highlightthickness=0, width=520, height=430)
+            preview_canvas.pack(fill="both", expand=True, padx=4, pady=(4, 0))
+            swatch_frame = tk.Frame(rf)
+            swatch_frame.pack(fill="x", padx=4, pady=(3, 4))
+            swatch_labels = {}
+            for k in ns.COLOR_KEYS:
+                lab = tk.Label(swatch_frame, text=k, width=5, font=("Segoe UI", 8, "bold"), relief="ridge", bd=1)
+                lab.pack(side="left", padx=1)
+                swatch_labels[k] = lab
+        self.preview_canvas = preview_canvas
+        self._swatch_labels = swatch_labels if swatch_labels is not None else {}
         self.preview_canvas.bind("<Configure>", lambda e: self._schedule_preview())
-        self.swatch_frame = tk.Frame(rf)
-        self.swatch_frame.pack(fill="x", padx=4, pady=(3, 4))
-        for k in ns.COLOR_KEYS:
-            lab = tk.Label(self.swatch_frame, text=k, width=5, font=("Segoe UI", 8, "bold"), relief="ridge", bd=1)
-            lab.pack(side="left", padx=1)
-            self._swatch_labels[k] = lab
 
         # -- 专用方案（不可改配色） -- #
         sf = tk.LabelFrame(self, text=_tr("专用方案（不可改配色，自带完整形状+颜色）",
                                           "Special schemes (fixed artwork; palette does not apply)"))
         sf.pack(fill="x", padx=12, pady=(2, 6))
+        sfrow = tk.Frame(sf)
+        sfrow.pack(fill="x")
         self.fixed_var = tk.StringVar(value="")
-        self.fixed_cb = ttk.Combobox(sf, textvariable=self.fixed_var, state="readonly", width=28)
+        self.fixed_cb = ttk.Combobox(sfrow, textvariable=self.fixed_var, state="readonly", width=28)
         self.fixed_cb.pack(side="left", padx=6, pady=4)
         self.fixed_cb.bind("<<ComboboxSelected>>", lambda e: self._on_fixed_select())
-        tk.Button(sf, text=_tr("预览专用方案", "Preview special"), command=self.preview_fixed).pack(side="left", padx=(4, 0))
-        tk.Button(sf, text=_tr("应用专用方案", "Apply special"), command=self.apply_fixed,
+        tk.Button(sfrow, text=_tr("预览专用方案", "Preview special"), command=self.preview_fixed).pack(side="left", padx=(4, 0))
+        tk.Button(sfrow, text=_tr("应用专用方案", "Apply special"), command=self.apply_fixed,
                   bg="#ef6c00", fg="white").pack(side="left", padx=(4, 0))
-        tk.Button(sf, text=_tr("导入外部专用方案…", "Import external special…"),
+        tk.Button(sfrow, text=_tr("导入外部专用方案…", "Import external special…"),
                   command=self.import_external_special).pack(side="left", padx=(4, 0))
-        tk.Label(sf, text=_tr("🔒 O2jam 等固定美术：不参与快捷配色 / 描边 / 形状替换",
-                              "🔒 O2jam etc.: fixed bitmap art; not recoloured by palettes"),
-                 fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(10, 0))
+        tk.Label(sf, text=_tr("🔒 O2jam 等固定美术不参与配色 / 描边 / 形状替换",
+                              "🔒 O2jam etc.: fixed artwork, not recoloured by palettes"),
+                 fg="#666", font=("Segoe UI", 8)).pack(anchor="w", padx=6, pady=(0, 3))
 
         self._busy = False
         self.refresh_all()
@@ -436,12 +339,14 @@ class NotesTab(ttk.Frame):
         # 若当前选的是已保存方案，先回到其形状，再用新配色预览
         if self.tap_choice[0] == "scheme":
             nm = self._scheme_shape_name(self.tap_choice[1], "tap")
-            if nm and ns.shape_by_name(self._state(), nm, "tap"):
-                self.tap_choice = ("shape", nm)
+            sh = ns.shape_by_name(self._state(), nm, "tap") if nm else None
+            if sh:
+                self.tap_choice = ("shape", sh["name"])
         if self.ln_choice[0] == "scheme":
             nm = self._scheme_shape_name(self.ln_choice[1], "ln")
-            if nm and ns.shape_by_name(self._state(), nm, "ln"):
-                self.ln_choice = ("shape", nm)
+            sh = ns.shape_by_name(self._state(), nm, "ln") if nm else None
+            if sh:
+                self.ln_choice = ("shape", sh["name"])
         self._busy = True
         try:
             self._rebuild_palette_cards()
@@ -539,16 +444,11 @@ class NotesTab(ttk.Frame):
         return {"tap": tap, "ln": ln, "palette": pal}
 
     def refresh_preview(self):
-        if self._busy or not self.winfo_exists():
+        if self._busy or not self.winfo_exists() or self._designer_is_active():
             return
         try:
             root = self.app.output_root
-            ini_path = os.path.join(root, "skin.ini")
-            if os.path.isfile(ini_path):
-                import skin_customizer as sc
-                self._preview_ini = sc.SkinIni.load(ini_path)
-            else:
-                self._preview_ini = None
+            self._load_preview_ini()
             cand = self._candidate()
             pal = cand.get("palette")
             if cand.get("fixed"):
@@ -574,31 +474,76 @@ class NotesTab(ttk.Frame):
                                               tap_scheme=cand.get("tap"), ln_scheme=cand.get("ln"),
                                               tap_palette=pal, ln_palette=pal)
                 self._preview_cache[key] = ov
-            # build preview object
-            if self._preview_ini is None:
-                return
-            import skin_customizer as sc
-            if not hasattr(self, "_preview") or self._preview is None:
-                self._preview = sc.SkinPreview(self.preview_canvas, self._preview_ini,
-                                               root, keys=7, show_default=False)
-            self._preview.ini = self._preview_ini
-            self._preview.note_overrides = ov
-            if hasattr(self._preview, "clear_img_cache"):
-                self._preview.clear_img_cache()
-            self._preview_keys = 7 if self._preview_ini.mania_for(7) is not None else 4
-            self._preview.draw(keys=self._preview_keys)
-            self._update_swatches(cand)
+            self._draw_overrides(ov, cand)
             self._update_hint(cand)
         except Exception as e:
-            try:
-                self.preview_canvas.delete("all")
-                self.preview_canvas.create_text(260, 200, text=_tr("预览不可用：", "Preview unavailable: ") + str(e),
-                                                fill="#ffb4b4", width=480)
-            except Exception:
-                pass
+            self._preview_error(e)
+
+    def _designer_is_active(self):
+        try:
+            ws = getattr(self.app, "tab_notes", None)
+            return (ws is not None and getattr(ws, "notes", None) is self
+                    and hasattr(ws, "is_designer_active") and ws.is_designer_active())
+        except Exception:
+            return False
+
+    def _load_preview_ini(self):
+        ini_path = os.path.join(self.app.output_root, "skin.ini")
+        if os.path.isfile(ini_path):
+            import skin_customizer as sc
+            self._preview_ini = sc.SkinIni.load(ini_path)
+        else:
+            self._preview_ini = None
+
+    def _draw_overrides(self, ov, cand):
+        """两个子标签共用的唯一大预览：给同一块 canvas 注入候选 overrides 并重画。"""
+        if self._preview_ini is None:
+            return
+        import skin_customizer as sc
+        if not hasattr(self, "_preview") or self._preview is None:
+            self._preview = sc.SkinPreview(self.preview_canvas, self._preview_ini,
+                                           self.app.output_root, keys=7, show_default=False)
+        self._preview.ini = self._preview_ini
+        self._preview.note_overrides = ov
+        if hasattr(self._preview, "clear_img_cache"):
+            self._preview.clear_img_cache()
+        self._preview_keys = 7 if self._preview_ini.mania_for(7) is not None else 4
+        self._preview.draw(keys=self._preview_keys)
+        self._update_swatches(cand)
+
+    def _preview_error(self, e):
+        try:
+            self.preview_canvas.delete("all")
+            self.preview_canvas.create_text(260, 200, text=_tr("预览不可用：", "Preview unavailable: ") + str(e),
+                                            fill="#ffb4b4", width=480)
+        except Exception:
+            pass
+
+    def refresh_designer_preview(self, designer):
+        """自定义 Note 方案的草稿预览：直接用当前九格 + 描边生成候选 overrides，画到同一块共用大预览。"""
+        if self._busy or not self.winfo_exists():
+            return
+        try:
+            self._load_preview_ini()
+            spec = designer.preview_spec()
+            key = json.dumps(spec, sort_keys=True, ensure_ascii=False, default=str)
+            ov = self._designer_preview_cache.get(key)
+            if ov is None:
+                sub = os.path.join(self._preview_dir, "d%d" % len(self._designer_preview_cache))
+                ov = ns.preview_overrides(self.app.output_root, sub,
+                                          tap_shape=spec["tap"], ln_shape=spec["ln"],
+                                          tap_palette=spec["palette"], ln_palette=spec["palette"])
+                self._designer_preview_cache[key] = ov
+            cand = {"tap": {"shape": spec["tap"], "palette": spec["palette"]},
+                    "ln": {"shape": spec["ln"], "palette": spec["palette"]},
+                    "palette": spec["palette"]}
+            self._draw_overrides(ov, cand)
+            self.hint_var.set(_tr("自定义 Note 方案预览：只改预览，不写盘", "Custom Note scheme preview: preview only, nothing written"))
+        except Exception as e:
+            self._preview_error(e)
 
     def _schedule_preview(self):
-        if self._busy:
+        if self._busy or self._designer_is_active():
             return
         try:
             self.after_cancel(self._preview_after_id)
@@ -632,8 +577,8 @@ class NotesTab(ttk.Frame):
             cols = pal.get("colors") or {}
             rgb = {k: ns.norm_hex_rgba(cols.get(k), "#ffffffff")[:7] for k in ("1", "2", "S")}
             if rgb["1"] == rgb["2"] == rgb["S"]:
-                self.hint_var.set(_tr("提示：Tap 1/2/S 同色，建议改用带留边的 Mono 形状（如 Tap- bold (Mono)）",
-                                      "Hint: Tap 1/2/S share one colour — use a gapped Mono shape (e.g. Tap- bold (Mono))"))
+                self.hint_var.set(_tr("提示：Tap 1/2/S 同色，建议改用留缝形状（如 Tap- bold (Separated)）",
+                                      "Hint: Tap 1/2/S share one colour — use a separated/gapped shape (e.g. Tap- bold (Separated))"))
                 return
         self.hint_var.set(_tr("候选预览：只改预览，不写盘", "Candidate preview: preview only, nothing written"))
 
@@ -898,39 +843,33 @@ class NotesTab(ttk.Frame):
         self.app.set_status(_tr("配色已删除（已有方案快照仍可应用）。", "Palette deleted (existing scheme snapshots still apply)."))
 
     def new_palette(self):
-        def done(name, colors, outline):
-            try:
-                p = ns.save_custom_palette(self.app.output_root, name, colors, outline=outline)
-            except Exception as e:
-                messagebox.showerror(_tr("保存配色失败", "Could not save palette"), str(e))
-                return
-            self._notes_dirty = True
-            self.palette_id = p["id"]
-            self.fixed_id = None
-            self.refresh_all()
-            self.app.set_status(_tr("已新建配色：%s", "New palette: %s") % p["name"])
-        PaletteEditor(self, None, on_save=done)
+        ws = getattr(self.app, "tab_notes", None)
+        designer = getattr(ws, "designer", None)
+        if designer is None or not hasattr(designer, "load_palette"):
+            return
+        blank = {"name": "", "outline": ns.OUTLINE_DEFAULT,
+                 "colors": {k: "#ffffffff" for k in ns.COLOR_KEYS}}
+        designer.load_palette(blank)
+        ws.show_designer()
+        self.app.set_status(_tr(
+            "已在「自定义 Note 方案」的九格载入新的默认配色（全白 100%）；改完颜色/不透明度/描边后，用「保存当前设计为… → 配色」保存。",
+            "A fresh default palette (white, 100%) is loaded into the nine-grid in Custom Note schemes; after editing colours, opacity "
+            "or outline, save it with “Save current design as… → palette”."))
 
     def edit_current_palette(self):
         pal = ns.palette_by_id(self._state(), self.palette_id)
         if not pal:
             return
-        src = dict(pal)
-        if pal.get("builtin"):
-            src["name"] = pal["name"] + " Custom"
-        pid = None if pal.get("builtin") else pal["id"]
-        def done(name, colors, outline):
-            try:
-                p = ns.save_custom_palette(self.app.output_root, name, colors, outline=outline, pid=pid)
-            except Exception as e:
-                messagebox.showerror(_tr("保存配色失败", "Could not save palette"), str(e))
-                return
-            self._notes_dirty = True
-            self.palette_id = p["id"]
-            self.fixed_id = None
-            self.refresh_all()
-            self.app.set_status(_tr("配色已保存：%s", "Palette saved: %s") % p["name"])
-        PaletteEditor(self, src, on_save=done)
+        ws = getattr(self.app, "tab_notes", None)
+        designer = getattr(ws, "designer", None)
+        if designer is None or not hasattr(designer, "load_palette"):
+            return
+        designer.load_palette(pal)
+        ws.show_designer()
+        self.app.set_status(_tr(
+            "已把配色「%s」载入「自定义 Note 方案」的九格；改颜色/不透明度/描边后，用「保存当前设计为… → 配色」保存为新配色。",
+            "Loaded palette “%s” into the nine-grid in Custom Note schemes; edit colours, opacity or outline, then save it "
+            "with “Save current design as… → palette” as a new palette.") % pal["name"])
 
     def import_palette(self):
         p = filedialog.askopenfilename(title=_tr("导入配色 JSON", "Import palette JSON"),
@@ -1073,31 +1012,64 @@ class NotesTab(ttk.Frame):
 
 
 class NotesWorkspace(ttk.Frame):
-    """「音符」一级页：子标签「音符」+「Note 设计」，共用同一页签，颜色/形状/方案在一处完成。"""
+    """「音符」一级页：两个子标签（预设 Note 方案 / 自定义 Note 方案）共用右侧同一块 7K 大预览。"""
 
     def __init__(self, parent, model, app, with_designer=True):
         super().__init__(parent)
         self.model = model
         self.app = app
+        self._preview_after = None
+        # 共用大预览：右侧常驻，两个子标签都看到同一块；左侧子标签只放各自的控件
+        pf = tk.LabelFrame(self, text=_tr("大预览（7K，共用；只预览，不写盘）", "Big preview (7K, shared; preview only)"))
+        pf.pack(side="right", fill="both", expand=True, padx=(6, 0), pady=(4, 0))
+        self.preview_canvas = tk.Canvas(pf, bg="#16181f", highlightthickness=0, width=470, height=500)
+        self.preview_canvas.pack(fill="both", expand=True, padx=4, pady=(4, 0))
+        self.swatch_frame = tk.Frame(pf)
+        self.swatch_frame.pack(fill="x", padx=4, pady=(3, 4))
+        self._swatch_labels = {}
+        for k in ns.COLOR_KEYS:
+            lab = tk.Label(self.swatch_frame, text=k, width=5, font=("Segoe UI", 8, "bold"), relief="ridge", bd=1)
+            lab.pack(side="left", padx=1)
+            self._swatch_labels[k] = lab
         self.nb = ttk.Notebook(self)
-        self.nb.pack(fill="both", expand=True)
-        self.notes = NotesTab(self.nb, model, app)
-        self.nb.add(self.notes, text="音符" if get_lang() == "zh" else "Notes")
+        self.nb.pack(side="left", fill="both", expand=True)
+        self.notes = NotesTab(self.nb, model, app, preview_canvas=self.preview_canvas, swatch_labels=self._swatch_labels)
+        self.nb.add(self.notes, text="预设 Note 方案" if get_lang() == "zh" else "Preset Note schemes")
         self.designer = None
         self.tweaks = None
         if with_designer:
             from data.note_designer_ui import NoteDesignerTab
             self.designer = NoteDesignerTab(self.nb, model, app)
-            self.nb.add(self.designer, text="Note 设计" if get_lang() == "zh" else "Note designer")
+            self.nb.add(self.designer, text="自定义 Note 方案" if get_lang() == "zh" else "Custom Note schemes")
         self.nb.bind("<<NotebookTabChanged>>", lambda e: self._schedule_sub_refresh())
 
     def _schedule_sub_refresh(self):
         try:
-            if self.designer is not None and str(self.nb.select()) == str(self.designer):
-                if self.tweaks is not None:
-                    self.tweaks.after(60, self.tweaks._note_preview_refresh)
+            try:
+                self.after_cancel(self._preview_after)
+            except Exception:
+                pass
+            self._preview_after = self.after(100, self.refresh_preview)
+        except Exception:
+            pass
+
+    def is_designer_active(self):
+        try:
+            return self.designer is not None and str(self.nb.select()) == str(self.designer)
+        except Exception:
+            return False
+
+    def schedule_designer_preview(self):
+        if self.is_designer_active():
+            self._schedule_sub_refresh()
+
+    def refresh_preview(self):
+        try:
+            if self.is_designer_active():
+                if self.designer is not None:
+                    self.notes.refresh_designer_preview(self.designer)
             else:
-                self.notes.after(60, self.notes.refresh_preview)
+                self.notes.refresh_preview()
         except Exception:
             pass
 

@@ -94,11 +94,11 @@ BUILTIN_PALETTES = {
 BUILTIN_SHAPES = {
     "Tap- bold": {"kind": "tap", "builtin": True, "tap_mask": "tap_bold.png",
                   "head_mask": "tap_bold_H.png", "gap": False, "outline_pct": 0.0},
-    "Tap- bold (Mono)": {"kind": "tap", "builtin": True, "tap_mask": "tap_bold_mono.png",
+    "Tap- bold (Separated)": {"kind": "tap", "builtin": True, "tap_mask": "tap_bold_mono.png",
                          "head_mask": "tap_bold_mono_H.png", "gap": True, "outline_pct": 0.0},
     "Tap- light": {"kind": "tap", "builtin": True, "tap_mask": "tap_light.png",
                    "head_mask": "tap_light_H.png", "gap": False, "outline_pct": 0.0},
-    "Tap- light (Mono)": {"kind": "tap", "builtin": True, "tap_mask": "tap_light_mono.png",
+    "Tap- light (Separated)": {"kind": "tap", "builtin": True, "tap_mask": "tap_light_mono.png",
                           "head_mask": "tap_light_mono_H.png", "gap": True, "outline_pct": 0.0},
     "Tap- round": {"kind": "tap", "builtin": True, "tap_mask": "tap_round.png",
                    "head_mask": "tap_round_H.png", "gap": True, "outline_pct": 0.0},
@@ -106,7 +106,7 @@ BUILTIN_SHAPES = {
                     "head_mask": "circle_H.png", "gap": True, "outline_pct": 0.0},
     "LN- square": {"kind": "ln", "builtin": True, "ln_mask": "ln_square.png",
                    "width": 95.24, "head_mask": None, "gap": False},
-    "LN- gradient": {"kind": "ln", "builtin": True, "ln_mask": "ln_square.png",
+    "LN- gradient": {"kind": "ln", "builtin": True, "ln_mask": "ln_gradient_L.png",
                      "width": 95.24, "head_mask": "ln_gradient_H.png", "gap": False},
     "LN- nail": {"kind": "ln", "builtin": True, "ln_mask": "ln_nail.png",
                  "width": 81.25, "head_mask": None, "gap": False},
@@ -123,6 +123,8 @@ BUILTIN_SHAPES = {
 }
 BUILTIN_TAP_SHAPES = [n for n, s in BUILTIN_SHAPES.items() if s["kind"] == "tap"]
 BUILTIN_LN_SHAPES = [n for n, s in BUILTIN_SHAPES.items() if s["kind"] == "ln"]
+LEGACY_SHAPE_ALIASES = {"Tap- bold (Mono)": "Tap- bold (Separated)",
+                        "Tap- light (Mono)": "Tap- light (Separated)"}
 LN_BASE_CHOICES = ["LN- square", "LN- nail", "LN- percy", "LN- circle",
                    "LN- classic", "LN- line", "LN- dash"]
 
@@ -343,7 +345,7 @@ def _palette_colors_from_controls(controls):
 
 def _unique_shape_name(state, name, exclude_name=None):
     name = (name or "").strip() or "Custom Shape"
-    taken = set(BUILTIN_SHAPES)
+    taken = set(BUILTIN_SHAPES) | set(LEGACY_SHAPE_ALIASES)
     for s in state.get("custom_shapes", {}).values():
         if s.get("name") != exclude_name:
             taken.add(s.get("name"))
@@ -382,6 +384,7 @@ def all_ln_shapes(state):
 def shape_by_name(state, name, kind=None):
     if not name:
         return None
+    name = LEGACY_SHAPE_ALIASES.get(name, name)
     if name in BUILTIN_SHAPES:
         s = copy.deepcopy(BUILTIN_SHAPES[name]); s["name"] = name; s["builtin"] = True
         if kind and s["kind"] != kind:

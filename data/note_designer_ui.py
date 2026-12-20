@@ -28,17 +28,17 @@ class NoteDesignerTab(ttk.Frame):
         self.ln_base = tk.StringVar(value="LN- square")
         self.include_head = tk.BooleanVar(value=False)
 
-        tk.Label(self, text=_tr("Note 设计（「音符」页的子标签）", "Note designer (a sub-tab of Notes)"),
+        tk.Label(self, text=_tr("自定义 Note 方案", "Custom Note schemes"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 2))
         tk.Label(self, text=_tr(
-            "这里用来捏新形状/描边，或把当前九格设计保存为形状、配色或方案。"
-            " 日常换色请回到「音符」子标签，点「编辑当前配色…（9 色 + 描边）」直接改，不必来这里。"
+            "这里用来改配色、捏新形状/描边，或把当前九格设计保存为配色、形状或方案。"
+            " 「预设 Note 方案」里的「编辑当前配色…」和「新建配色…」都会把颜色/不透明度/描边载入这套九格控件，这里是唯一的配色编辑器。"
             " Tap / H 的描边从最外缘向内腐蚀（最短边百分比，仅 Tap 与 H；L 不描边），颜色跟随配色的共享描边色。",
-            "Shape and outline workshop — or save this nine-cell design as a shape, palette or scheme. "
-            "For everyday recolouring, stay in the Notes sub-tab and click “Edit current palette… (9 colours + outline)”; "
-            "you do not need to come here. The outline erodes inward from the outermost edge (percentage of the shortest "
+            "Edit colours here, shape outlines, or save this nine-cell design as a palette, shape or scheme. "
+            "“Edit current palette…” and “New palette…” on Preset Note schemes both load colours, opacity and outline into these "
+            "nine-cell controls — this is the only palette editor. The outline erodes inward from the outermost edge (percentage of the shortest "
             "side, Tap/H only; L has none) and uses the palette's shared outline colour."),
-            justify="left", wraplength=1120, fg="#555").pack(anchor="w", padx=12)
+            justify="left", wraplength=650, fg="#555").pack(anchor="w", padx=12)
 
         bar = tk.Frame(self)
         bar.pack(fill="x", padx=12, pady=(4, 2))
@@ -50,10 +50,12 @@ class NoteDesignerTab(ttk.Frame):
         self.outline_btn.pack(side="left", padx=(0, 10))
         tk.Label(bar, text=_tr("共享描边色（配色里保存）", "shared outline colour (stored in palette)"),
                  fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(0, 12))
-        tk.Label(bar, text=_tr("LN 底形：", "LN base shape:")).pack(side="left")
-        ttk.Combobox(bar, textvariable=self.ln_base, values=ns.LN_BASE_CHOICES, width=16,
+        bar2 = tk.Frame(self)
+        bar2.pack(fill="x", padx=12, pady=(0, 2))
+        tk.Label(bar2, text=_tr("LN 底形：", "LN base shape:")).pack(side="left")
+        ttk.Combobox(bar2, textvariable=self.ln_base, values=ns.LN_BASE_CHOICES, width=16,
                      state="readonly").pack(side="left", padx=(2, 8))
-        tk.Checkbutton(bar, text=_tr("导入 LN 形状时包含 H", "Include H in imported LN shape"),
+        tk.Checkbutton(bar2, text=_tr("导入 LN 形状时包含 H", "Include H in imported LN shape"),
                        variable=self.include_head).pack(side="left")
 
         imp = tk.Frame(self)
@@ -82,10 +84,10 @@ class NoteDesignerTab(ttk.Frame):
         save.pack(side="left")
         tk.Label(imp, text=_tr(
             "形状与配色可分别保存、以后自由搭配；方案 = 当前形状 + 当前配色的快照。"
-            " 只保存形状/配色时，记得回「音符」子标签点「生成并应用」。",
+            " 只保存形状/配色时，记得回左侧「预设 Note 方案」点「生成并应用」。",
             "Shape and palette can be saved separately and mixed later; a scheme = snapshot of the current shape + "
             "palette. After saving only a shape or palette, go back to the Notes sub-tab and click Generate & apply."),
-                 fg="#666", font=("Segoe UI", 8), justify="left", wraplength=900).pack(side="left", padx=(10, 0))
+                 fg="#666", font=("Segoe UI", 8), justify="left", wraplength=440).pack(side="left", padx=(10, 0))
 
         self.note_host = tk.Frame(self)
         self.note_host.pack(fill="both", expand=True, padx=2, pady=(0, 4))
@@ -93,6 +95,8 @@ class NoteDesignerTab(ttk.Frame):
     def attach(self, tw):
         self.tw = tw
         self.outline_pct.trace_add("write", lambda *_: self._refresh_preview())
+        self.ln_base.trace_add("write", lambda *_: self._refresh_preview())
+        self.include_head.trace_add("write", lambda *_: self._refresh_preview())
 
     def _refresh_preview(self):
         if self.tw is not None:
@@ -125,6 +129,44 @@ class NoteDesignerTab(ttk.Frame):
             raise RuntimeError("designer not attached")
         self.tw._note_commit(refresh_hint=False)
         return {k: dict(v) for k, v in self.tw._note_controls.items()}
+
+    def preview_spec(self):
+        """把当前九格草稿（尚未保存）转成 NotesWorkspace 共用 7K 预览用的形状+配色描述。"""
+        controls = self._controls()
+        try:
+            ow_pct = self._outline_pct_value()
+        except Exception:
+            ow_pct = 0.0
+        palette = {"colors": ns._palette_colors_from_controls(controls),
+                   "outline": ns.norm_hex_rgb(self.outline_color, ns.OUTLINE_DEFAULT)}
+        tap = ns._tap_desc_from_controls("Custom preview Tap", controls, ow_pct, False)
+        ln = ns._ln_desc_from_controls("Custom preview LN", controls, self.ln_base.get() or "LN- square",
+                                       bool(self.include_head.get()), ow_pct)
+        return {"tap": tap, "ln": ln, "palette": palette}
+
+    def load_palette(self, palette):
+        """把配色文件的 9 槽颜色/不透明度 + 共享描边色载入现有九格控件（唯一的配色编辑器）。"""
+        if self.tw is None:
+            return
+        try:
+            self.tw._note_commit(refresh_hint=False)
+            colors = palette.get("colors") or {}
+            for typ in ("1", "2", "S"):
+                for suffix in ("", "H", "L"):
+                    slot = typ + suffix
+                    p = self.tw._note_controls.get(slot)
+                    if not isinstance(p, dict):
+                        continue
+                    r, g, b, a = ns.parse_rgba(colors.get(slot, "#ffffffff"))
+                    p["color"] = "#%02x%02x%02x" % (r, g, b)
+                    p["opacity"] = round(a * 100.0 / 255.0, 2)
+            self.outline_color = ns.norm_hex_rgb(palette.get("outline"), ns.OUTLINE_DEFAULT)
+            self.outline_btn.configure(text=self.outline_color, bg=self.outline_color)
+            self.tw._note_sync_widgets()
+            self.tw._note_mark_cells()
+            self._refresh_preview()
+        except Exception:
+            pass
 
     def _ask_name(self, title, default):
         return simpledialog.askstring(title, _tr("给这个项目起个英文名字：", "Enter an English name:"),
@@ -199,6 +241,12 @@ class NoteDesignerTab(ttk.Frame):
         res = self._run_import("note_studio.import_palette", _tr("导入配色：%s", "Import palette: %s") % name,
                                lambda root: ns.palette_from_design(root, name, controls, outline=outline))
         if res:
+            try:
+                nt = getattr(getattr(self.app, "tab_notes", None), "notes", None)
+                if nt is not None:
+                    nt._select_palette(res["id"])
+            except Exception:
+                pass
             self.app.set_status(_tr("已导入配色：%s", "Imported palette: %s") % res["name"])
 
     def _build_common(self, root, base_name, controls, op):

@@ -321,8 +321,6 @@ _ZH = {
         "四项：Combo、Hit、自定义 Note、判定线样式。大「应用全部」一次写入四项；大「恢复默认」撤销全部自定义覆盖。",
     "Custom Note: nine cells by note type. Tap/H are generated from scratch (color, width, height, corner radius, opacity); LN bodies keep the currently applied style, recolor it cleanly and only scale width (color, width, opacity).":
         "自定义 Note：按 note 类型分九格。tap/H 从零生成（颜色、宽、高、圆角、透明度）；LN 身体保留当前应用的样式底色，只重新上色并横向缩放（颜色、宽、透明度）。",
-    "Preview (4 lanes, current cell; outline preview follows the selected judgement line style)":
-        "预览（4 轨、当前格；描边预览跟随所选的判定线样式）",
     "Tap": "单点 tap",
     "LN head": "长条头 H",
     "LN body": "长条身体 L",
