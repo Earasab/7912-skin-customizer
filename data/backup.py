@@ -34,6 +34,8 @@ import time
 
 LATEST = "latest"
 PENDING = ".pending"
+HISTORY = "history"
+HISTORY_LIMIT = 30
 MANIFEST = "manifest.json"
 FILES_DIR = "files"
 STATE_COPY = "state.json"
@@ -55,6 +57,19 @@ def _sha256(path):
         for chunk in iter(lambda: f.read(1 << 16), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _copy_with_hash(src, dst):
+    """Copy bytes once, hashing the same stream as they are written."""
+    h = hashlib.sha256()
+    size = 0
+    with open(src, "rb") as fi, open(dst, "wb") as fo:
+        for chunk in iter(lambda: fi.read(1 << 16), b""):
+            fo.write(chunk)
+            h.update(chunk)
+            size += len(chunk)
+    shutil.copystat(src, dst)
+    return {"size": size, "sha256": h.hexdigest()}
 
 
 def iter_scope(root):
@@ -164,6 +179,8 @@ class SnapshotStore:
         self.backup_base = backup_base
         self.latest_dir = os.path.join(backup_base, LATEST)
         self.pending_dir = os.path.join(backup_base, PENDING)
+        self.history_dir = os.path.join(backup_base, HISTORY)
+        self.history_limit = HISTORY_LIMIT
         self.state_path = state_path
 
     # ---- 路径 -------------------------------------------------------------- #
@@ -175,7 +192,7 @@ class SnapshotStore:
     # ---- 生命周期 ---------------------------------------------------------- #
     def clear(self):
         """清掉 latest 与未提交的 pending（切换皮肤根目录时调用）。"""
-        for d in (self.latest_dir, self.pending_dir):
+        for d in (self.latest_dir, self.pending_dir, self.history_dir):
             if os.path.isdir(d):
                 shutil.rmtree(d, ignore_errors=True)
 
@@ -189,22 +206,76 @@ class SnapshotStore:
         m = _read_json(os.path.join(self.latest_dir, MANIFEST))
         return m if isinstance(m, dict) and isinstance(m.get("files"), dict) else None
 
-    def missing_copies(self, manifest=None):
-        """manifest 列出、但 backup/latest/files 里缺失的副本（备份损坏/被手删时）。"""
+    def missing_copies(self, manifest=None, source_dir=None):
+        """manifest 列出、但快照 files 里缺失的副本（备份损坏/被手删时）。"""
         m = manifest or self.load()
         if not m:
             return []
-        fdir = self.files_dir
+        fdir = os.path.join(source_dir or self.latest_dir, FILES_DIR)
         missing = [rel for rel in (m.get("files") or {})
                    if not os.path.isfile(os.path.join(fdir, *rel.split("/")))]
         if (m.get("state") or {}).get("exists") and not os.path.isfile(os.path.join(self.latest_dir, STATE_COPY)):
             missing.append("state.json")
         return sorted(missing)
 
-    def corrupt_copies(self, manifest=None):
-        """Existing latest copies whose bytes do not match the manifest checksums."""
+    def corrupt_copies(self, manifest=None, source_dir=None):
+        """Existing copies whose bytes do not match the manifest checksums."""
         m = manifest or self.load()
-        return _corrupt_copies(self.latest_dir, m) if m else []
+        return _corrupt_copies(source_dir or self.latest_dir, m) if m else []
+
+    def _archive_latest(self, manifest):
+        """Keep an immutable history entry for latest, sharing file data by hardlink."""
+        os.makedirs(self.history_dir, exist_ok=True)
+        nums = [int(n) for n in os.listdir(self.history_dir) if n.isdigit()]
+        entry_id = "%06d" % ((max(nums) + 1) if nums else 1)
+        tmp = os.path.join(self.history_dir, ".tmp-" + entry_id)
+        final = os.path.join(self.history_dir, entry_id)
+        if os.path.isdir(tmp):
+            shutil.rmtree(tmp, ignore_errors=True)
+        for dp, _dn, fns in os.walk(self.latest_dir):
+            rel_dir = os.path.relpath(dp, self.latest_dir)
+            dst_dir = tmp if rel_dir == "." else os.path.join(tmp, rel_dir)
+            os.makedirs(dst_dir, exist_ok=True)
+            for fn in fns:
+                src = os.path.join(dp, fn)
+                dst = os.path.join(dst_dir, fn)
+                try:
+                    os.link(src, dst)
+                except OSError:
+                    shutil.copy2(src, dst)
+        os.replace(tmp, final)
+        entries = sorted(n for n in os.listdir(self.history_dir) if n.isdigit())
+        while len(entries) > self.history_limit:
+            shutil.rmtree(os.path.join(self.history_dir, entries.pop(0)), ignore_errors=True)
+        return entry_id
+
+    def history_entries(self):
+        """Newest-first list of {id, manifest}; corrupted entries are skipped."""
+        if not os.path.isdir(self.history_dir):
+            return []
+        out = []
+        for name in sorted((n for n in os.listdir(self.history_dir) if n.isdigit()), reverse=True):
+            d = os.path.join(self.history_dir, name)
+            m = _read_json(os.path.join(d, MANIFEST))
+            if isinstance(m, dict) and isinstance(m.get("files"), dict):
+                out.append({"id": name, "manifest": m})
+        return out
+
+    def history_entry(self, entry_id):
+        entry_id = str(entry_id or "")
+        if not entry_id.isdigit():
+            return None
+        d = os.path.join(self.history_dir, entry_id)
+        m = _read_json(os.path.join(d, MANIFEST))
+        if not isinstance(m, dict) or not isinstance(m.get("files"), dict):
+            return None
+        return {"id": entry_id, "dir": d, "manifest": m}
+
+    def restore_history(self, root, entry_id, state_path=None):
+        entry = self.history_entry(entry_id)
+        if entry is None:
+            raise ValueError("history snapshot not found: %s" % entry_id)
+        return self._restore_from(root, entry["dir"], entry["manifest"], state_path)
 
     def capture(self, root, tag, label, state_path=None, extra=None):
         """把当前状态整份存进 pending（不触碰旧 latest）。返回刚写入的 manifest。"""
@@ -218,14 +289,11 @@ class SnapshotStore:
             src = os.path.join(root, *rel.split("/"))
             dst = os.path.join(files_root, *rel.split("/"))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copy2(src, dst)
-            st = os.stat(src)
-            files[rel] = {"size": st.st_size, "sha256": _sha256(src)}
+            files[rel] = _copy_with_hash(src, dst)
         state_meta = {"exists": False, "size": 0, "sha256": None}
         if state_path and os.path.isfile(state_path):
-            shutil.copy2(state_path, os.path.join(self.pending_dir, STATE_COPY))
-            state_meta = {"exists": True, "size": os.path.getsize(state_path),
-                          "sha256": _sha256(state_path)}
+            meta = _copy_with_hash(state_path, os.path.join(self.pending_dir, STATE_COPY))
+            state_meta = {"exists": True, **meta}
         manifest = {
             "version": 1,
             "tag": tag,
@@ -271,6 +339,7 @@ class SnapshotStore:
         if os.path.isdir(self.latest_dir):
             shutil.rmtree(self.latest_dir)
         os.replace(self.pending_dir, self.latest_dir)
+        self._archive_latest(manifest)
         return manifest
 
     # ---- 差异 / 恢复 ------------------------------------------------------- #

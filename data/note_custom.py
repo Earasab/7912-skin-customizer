@@ -13,6 +13,7 @@
   撤销覆盖、恢复原 Notes 基准；默认且未覆盖的格子完全不动。
 * 生成物只写 Custom/NoteCustom/；原图/Notes 素材/预设图不改。恢复默认 = 撤销全部覆盖。
 """
+from collections import OrderedDict
 import hashlib
 import io
 import json
@@ -206,15 +207,25 @@ def _alpha_bbox(alpha):
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
+_WIDTH_PCT_CACHE = OrderedDict()
+_WIDTH_PCT_CACHE_LIMIT = 128
+
+
 def _visible_width_pct(path):
     try:
+        st = os.stat(path)
+        key = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
+        if key in _WIDTH_PCT_CACHE:
+            _WIDTH_PCT_CACHE.move_to_end(key)
+            return _WIDTH_PCT_CACHE[key]
         with Image.open(path) as im:
             w, h = im.size
-            a = np.asarray(im.convert("RGBA"))[:, :, 3]
-        bb = _alpha_bbox(a)
-        if not bb:
-            return None
-        return max(1, int(round(100.0 * (bb[2] - bb[0]) / float(w))))
+            bb = im.convert("RGBA").getchannel("A").getbbox()
+        value = None if not bb else max(1, int(round(100.0 * (bb[2] - bb[0]) / float(w))))
+        _WIDTH_PCT_CACHE[key] = value
+        while len(_WIDTH_PCT_CACHE) > _WIDTH_PCT_CACHE_LIMIT:
+            _WIDTH_PCT_CACHE.popitem(last=False)
+        return value
     except Exception:
         return None
 
@@ -252,7 +263,6 @@ def defaults_for(root, baseline=None):
         baseline = load_state(root).get("baseline")
     if baseline is None:
         try:
-            _core().current_notes_selection(root)
             sel = _core().current_notes_selection(root)
             if sel:
                 baseline = {"palette": sel[0], "tap": sel[1], "ln": sel[2]}
@@ -362,22 +372,23 @@ def render_ln_body(root, target, params, source_value):
     imgs = []
     for fp in frames:
         with Image.open(fp) as im:
-            arr = np.asarray(im.convert("RGBA"))
-        a = arr[:, :, 3]
-        imgs.append(a)
+            alpha = im.convert("RGBA").getchannel("A")
+            imgs.append(np.array(alpha, dtype=np.uint8))
     gmax = max(int(a.max()) for a in imgs)
     if gmax <= 0:
         raise ValueError("LN body source is fully transparent: %s" % frames[0])
-    # 用所有帧的并集 alpha bbox 的 x 范围，保持帧间对齐
-    x0 = min(_alpha_bbox(a)[0] for a in imgs if _alpha_bbox(a))
-    x1 = max(_alpha_bbox(a)[2] for a in imgs if _alpha_bbox(a))
-    h = imgs[0].shape[0]
-    if any(a.shape[0] != h for a in imgs):
-        h = max(a.shape[0] for a in imgs)
+    # 每帧只做一次 bbox 扫描；用全部帧的并集 x 范围保持帧间对齐
+    boxes = [b for b in (_alpha_bbox(a) for a in imgs) if b is not None]
+    x0 = min(b[0] for b in boxes)
+    x1 = max(b[2] for b in boxes)
+    h = max(a.shape[0] for a in imgs)
     nw = CANVAS_W
     content_w = max(1, int(round(nw * width_pct / 100.0)))
-    out_arrays = []
-    for a in imgs:
+    src_key = "|".join(os.path.basename(f) for f in frames)
+    sig = _sig({"recipe": RECIPE_VERSION, "kind": "ln", "p": p, "src": src_key})
+    base = "ln-%s-%s" % (target.lower(), sig)
+    files = {}
+    for i, a in enumerate(imgs):
         ah = a.shape[0]
         crop = a[:, x0:x1]
         # 只横向缩放 alpha；RGB 用目标颜色（纯换色，不叠原色）
@@ -395,18 +406,10 @@ def render_ln_body(root, target, params, source_value):
         px = max(0, (nw - content_w) // 2)
         cw_use = min(content_w, nw - px)
         canvas[:ah, px:px + cw_use, 3] = ca[:, :cw_use]
-        out_arrays.append(canvas)
-    src_key = "|".join(os.path.basename(f) for f in frames)
-    sig = _sig({"recipe": RECIPE_VERSION, "kind": "ln", "p": p, "src": src_key})
-    base = "ln-%s-%s" % (target.lower(), sig)
-    files = {}
-    if is_anim:
-        for i, arr in enumerate(out_arrays):
-            files["%s/%s-%d.png" % (CUSTOM_DIR, base, i)] = _png_bytes(Image.fromarray(arr, "RGBA"))
-        ini_rel = "Custom/NoteCustom/" + base
-    else:
-        files["%s/%s.png" % (CUSTOM_DIR, base)] = _png_bytes(Image.fromarray(out_arrays[0], "RGBA"))
-        ini_rel = "Custom/NoteCustom/" + base
+        # Encode one frame at a time so an animated LN never holds every RGBA canvas at once.
+        suffix = "-%d" % i if is_anim else ""
+        files["%s/%s%s.png" % (CUSTOM_DIR, base, suffix)] = _png_bytes(Image.fromarray(canvas, "RGBA"))
+    ini_rel = "Custom/NoteCustom/" + base
     return files, "Custom/NoteCustom/" + base, ini_rel, sig
 
 

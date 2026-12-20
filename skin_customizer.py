@@ -3271,6 +3271,30 @@ class OperationLogTab(ttk.Frame):
         super().__init__(parent)
         self.app = app
         self._restore_key = None
+        self._history_entries = []
+
+        hist = tk.Frame(self)
+        hist.pack(fill="x", padx=4, pady=(6, 2))
+        tk.Label(hist, text=t("Snapshot history (newest first)"), anchor="w",
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        hrow = tk.Frame(hist)
+        hrow.pack(fill="x", pady=(2, 0))
+        self.history_list = tk.Listbox(hrow, height=5, exportselection=False,
+                                       font=("Consolas", 9), activestyle="dotbox")
+        hsb = ttk.Scrollbar(hrow, orient="vertical", command=self.history_list.yview)
+        self.history_list.configure(yscrollcommand=hsb.set)
+        hsb.pack(side="right", fill="y")
+        self.history_list.pack(side="left", fill="x", expand=True)
+        self.history_list.bind("<<ListboxSelect>>", lambda _e: self._update_history_button())
+        self.history_list.bind("<Double-Button-1>", lambda _e: self.on_restore_history())
+        hbtns = tk.Frame(hrow)
+        hbtns.pack(side="right", fill="y", padx=(6, 0))
+        self.history_restore_btn = tk.Button(
+            hbtns, text=t("Restore selected snapshot"), command=self.on_restore_history,
+            bg="#1565c0", fg="white", state="disabled")
+        self.history_restore_btn.pack(fill="x", pady=(0, 3))
+        self.history_hint = tk.Label(hist, text="", anchor="w", fg="#666", font=("Segoe UI", 8))
+        self.history_hint.pack(anchor="w", pady=(2, 0))
 
         console = tk.Frame(self, bg="#15171c")
         console.pack(fill="both", expand=True, padx=2, pady=(2, 0))
@@ -3324,10 +3348,49 @@ class OperationLogTab(ttk.Frame):
         self.text.configure(state="disabled")
         self.text.yview_moveto(0.0)
 
+    def _refresh_history_list(self):
+        entries = self.app.snapshots.history_entries()
+        self._history_entries = entries
+        self.history_list.delete(0, "end")
+        for ent in entries:
+            m = ent["manifest"]
+            labels = m.get("labels") or {}
+            label = labels.get(get_lang()) or m.get("label") or m.get("tag") or "?"
+            self.history_list.insert("end", "#%s  %s  %s" % (ent["id"], m.get("time", ""), label))
+        if entries:
+            self.history_list.selection_set(0)
+            self.history_list.see(0)
+            self.history_hint.configure(text=t("Pick any step to restore it. Restoring is itself saved as a new step; Undo/Redo can also be done from this list."))
+        else:
+            self.history_hint.configure(text=t("History appears after the first change."))
+        self._update_history_button()
+
+    def _update_history_button(self):
+        sel = self.history_list.curselection()
+        enabled = bool(sel and 0 <= sel[0] < len(self._history_entries))
+        if enabled:
+            ent = self._history_entries[sel[0]]
+            m = ent["manifest"]
+            d = os.path.join(self.app.snapshots.history_dir, ent["id"])
+            enabled = (same_root(m.get("root", ""), self.app.output_root)
+                       and not self.app.snapshots.missing_copies(m, d)
+                       and not self.app.snapshots.corrupt_copies(m, d)
+                       and bool(m.get("root")))
+        self.history_restore_btn.configure(state="normal" if enabled else "disabled")
+
+    def on_restore_history(self):
+        sel = self.history_list.curselection()
+        if not sel or sel[0] >= len(self._history_entries):
+            return None
+        res = self.app.restore_history(self._history_entries[sel[0]]["id"])
+        self.refresh()
+        return res
+
     def refresh(self):
         """从 backup/latest 重新读取并重绘（快照变了就跟着变）。"""
         manifest = self.app.snapshots.load()
         self._restore_key = self._key(manifest)
+        self._refresh_history_list()
         if not manifest:
             self._set_lines(format_empty_log(t, lang=get_lang()))
             self.hint.configure(text=t("Snapshots are recorded automatically before every operation that can change the skin."))
@@ -3795,6 +3858,41 @@ class App(tk.Tk):
         self.sync_all_tabs()
         # 状态栏只留一句瞬时确认；写回/删除/state 的明细与“再点一次可撤销”都在「操作日志」页里。
         self.set_status(t("Restored last backup."))
+        return res
+
+    def restore_history(self, entry_id):
+        """Restore any snapshot in backup/history; the pre-restore state is archived too."""
+        entry = self.snapshots.history_entry(entry_id)
+        if entry is None:
+            messagebox.showinfo(t("Restore snapshot"), t("History snapshot not found."))
+            return None
+        manifest, src = entry["manifest"], entry["dir"]
+        if not same_root(manifest.get("root", ""), self.output_root):
+            messagebox.showwarning(t("Restore snapshot"), t("This backup belongs to another skin folder; it cannot be restored here."))
+            return None
+        missing = self.snapshots.missing_copies(manifest, src)
+        corrupt = self.snapshots.corrupt_copies(manifest, src)
+        if missing or corrupt:
+            messagebox.showerror(t("Restore snapshot"), t("Snapshot integrity check failed: %s\nRestore is disabled.") % ", ".join((missing + corrupt)[:6]))
+            return None
+        old_label = manifest.get("label") or manifest.get("tag") or "?"
+        old_labels = dict(manifest.get("labels") or {})
+        old_labels.setdefault("en", old_label); old_labels.setdefault("zh", old_label)
+        en_tpl, zh_tpl = t_pair("Restore history snapshot #%s (undo: %s)")
+        label = (en_tpl % (entry["id"], old_labels["en"]), zh_tpl % (entry["id"], old_labels["zh"]))
+        origin = old_labels["zh"] if get_lang() == "zh" else old_labels["en"]
+        self._capture_snapshot("backup.restore", label, extra={"origin_label": origin, "origin_labels": old_labels, "restore_dir": "undo"})
+        try:
+            res = self.snapshots.restore_history(self.output_root, entry["id"])
+        except Exception as e:
+            self.snapshots.abort()
+            messagebox.showerror(t("Restore snapshot"), str(e))
+            return None
+        if res and res.get("state_restored"):
+            self.state.reload()
+        self.snapshots.commit(self.output_root)
+        self.sync_all_tabs()
+        self.set_status(t("Restored selected snapshot."))
         return res
 
     def open_restore_log(self):

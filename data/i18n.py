@@ -269,8 +269,21 @@ _ZH = {
     "state.json: no change": "state.json：未变化",
     "Restore is disabled: the backup belongs to another skin root.": "无法恢复：这份备份属于另一个皮肤根目录。",
     "Restore is disabled: some snapshot copies are missing.": "无法恢复：快照副本缺失。",
+    "Snapshot history (newest first)": "快照历史（最新在前）",
+    "Restore selected snapshot": "恢复选中快照",
+    "Restore snapshot": "恢复快照",
+    "History snapshot not found.": "找不到该历史快照。",
+    "Pick any step to restore it. Restoring is itself saved as a new step; Undo/Redo can also be done from this list.":
+        "选中任意一步即可回到当时状态；恢复操作本身也会记成新的一步，所以也可在这里重做。",
+    "History appears after the first change.": "第一次改动后会在这里出现历史。",
+    "Restore history snapshot #%s (undo: %s)": "恢复历史快照 #%s（撤销：%s）",
+    "Restored selected snapshot.": "已恢复选中的历史快照。",
     "Snapshot integrity check failed (checksum mismatch): %s\nRestore is disabled.":
         "快照校验失败（文件内容与备份记录不一致）：%s\n已停止恢复，未改动皮肤。",
+    "Snapshot integrity check failed: %s\nRestore is disabled.":
+        "快照校验失败：%s\n已停止恢复，未改动皮肤。",
+    "This backup belongs to another skin folder; it cannot be restored here.":
+        "这份备份来自另一个皮肤目录，不能在这里恢复。",
     "Current state already matches this snapshot — nothing to restore.":
         "当前状态已经与这份快照一致，无需恢复。",
     "Restore writes back %d file(s), deletes %d newly created file(s)%s → skin returns to the state before this operation.":
