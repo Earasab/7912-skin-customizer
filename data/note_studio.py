@@ -16,12 +16,13 @@ import copy
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import time
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from data import note_custom as _nc
 from data import tweaks as _tw
@@ -254,11 +255,33 @@ def save_state(root, state):
 # --------------------------------------------------------------------------- #
 # 配色 / 形状 / 方案 库
 # --------------------------------------------------------------------------- #
+def norm_outline_pct(value, default=0.0):
+    try:
+        v = float(value)
+    except Exception:
+        v = float(default)
+    if not math.isfinite(v):
+        v = float(default)
+    return round(max(0.0, min(45.0, v)), 2)
+
+
 def _palette_desc(pal, builtin=False):
     out = {"id": pal["id"], "name": pal["name"], "builtin": bool(pal.get("builtin", builtin)),
            "outline": norm_hex_rgb(pal.get("outline"), OUTLINE_DEFAULT),
            "colors": {k: norm_hex_rgba((pal.get("colors") or {}).get(k), "#ffffffff")
                       for k in COLOR_KEYS}}
+    if pal.get("outline_pct") is not None:
+        out["outline_pct"] = norm_outline_pct(pal.get("outline_pct"))
+    return out
+
+
+def palette_paint_snapshot(pal):
+    """配色用于方案快照的部分：9 槽颜色 + 描边色 +（若配色保存了）描边宽度。"""
+    pal = pal or {}
+    out = {"colors": {k: norm_hex_rgba((pal.get("colors") or {}).get(k), "#ffffffff") for k in COLOR_KEYS},
+           "outline": norm_hex_rgb(pal.get("outline"), OUTLINE_DEFAULT)}
+    if pal.get("outline_pct") is not None:
+        out["outline_pct"] = norm_outline_pct(pal.get("outline_pct"))
     return out
 
 
@@ -299,7 +322,7 @@ def _unique_palette_name(state, name, exclude_id=None):
     return "%s (%d)" % (name, i)
 
 
-def save_custom_palette(root, name, colors, outline=OUTLINE_DEFAULT, pid=None):
+def save_custom_palette(root, name, colors, outline=OUTLINE_DEFAULT, pid=None, outline_pct=None):
     state = load_state(root)
     pid = pid or ("pal_" + _short_hash({"name": name, "colors": colors, "t": time.time()}))
     entry = {
@@ -307,6 +330,8 @@ def save_custom_palette(root, name, colors, outline=OUTLINE_DEFAULT, pid=None):
         "builtin": False, "outline": norm_hex_rgb(outline, OUTLINE_DEFAULT),
         "colors": {k: norm_hex_rgba((colors or {}).get(k), "#ffffffff") for k in COLOR_KEYS},
     }
+    if outline_pct is not None:
+        entry["outline_pct"] = norm_outline_pct(outline_pct)
     state["custom_palettes"][pid] = entry
     save_state(root, state)
     return _palette_desc(entry)
@@ -323,10 +348,26 @@ def delete_custom_palette(root, pid):
     return False
 
 
-def palette_from_design(root, name, controls, outline=OUTLINE_DEFAULT):
-    """Note 设计器九格 → 新配色（颜色 + 每格当前不透明度作为颜色 alpha）。"""
+def rename_custom_palette(root, pid, name):
+    """给自定义/导入的配色改名（内置配色不可改）；返回新的配色描述。"""
+    state = load_state(root)
+    if pid in BUILTIN_PALETTES:
+        raise ValueError("Built-in palettes cannot be renamed.")
+    p = (state.get("custom_palettes") or {}).get(pid)
+    if not p:
+        raise ValueError("Palette not found.")
+    nm = (name or "").strip()
+    if not nm:
+        raise ValueError("Palette name cannot be empty.")
+    p["name"] = _unique_palette_name(state, nm, exclude_id=pid)
+    save_state(root, state)
+    return _palette_desc(p)
+
+
+def palette_from_design(root, name, controls, outline=OUTLINE_DEFAULT, outline_pct=None):
+    """Note 设计器九格 → 新配色（颜色 + 每格当前不透明度作为颜色 alpha；可带描边宽度）。"""
     colors = _palette_colors_from_controls(controls)
-    return save_custom_palette(root, name, colors, outline=outline)
+    return save_custom_palette(root, name, colors, outline=outline, outline_pct=outline_pct)
 
 
 def _palette_colors_from_controls(controls):
@@ -591,9 +632,7 @@ def _make_scheme(root, side, shape, palette, name=None):
     ent = {
         "id": sid, "name": nm, "kind": side,
         "shape": copy.deepcopy(shape),
-        "palette": {"colors": {k: norm_hex_rgba((palette.get("colors") or {}).get(k), "#ffffffff")
-                               for k in COLOR_KEYS},
-                    "outline": norm_hex_rgb(palette.get("outline"), OUTLINE_DEFAULT)},
+        "palette": palette_paint_snapshot(palette),
         "created": int(time.time()),
     }
     state["schemes"].append(ent)
@@ -647,44 +686,66 @@ def scheme_by_id(state, sid):
     return None
 
 
-def all_whole_schemes(state):
-    return [copy.deepcopy(s) for s in state.get("schemes", []) if s.get("kind") == "whole"]
+def _applied_halves(state):
+    """当前已应用的 Tap/LN 半快照（旧/内部存储）；应用的是固定专用方案或空时返回 None。"""
+    applied = state.get("applied") or {}
+    t = scheme_by_id(state, applied.get("tap")) if applied.get("tap") else None
+    l = scheme_by_id(state, applied.get("ln")) if applied.get("ln") else None
+    if t and t.get("kind") != "tap":
+        t = None
+    if l and l.get("kind") != "ln":
+        l = None
+    return t, l
 
 
-def whole_scheme_by_id(state, sid):
+def _shape_choice(state, shape, kind):
+    if isinstance(shape, dict):
+        return copy.deepcopy(shape)
+    s = shape_by_name(state, shape, kind)
+    if not s:
+        raise ValueError("%s shape not found: %r" % (kind, shape))
+    return s
+
+
+def _find_or_make_half_scheme(root, side, shape, palette):
+    """隐藏的内部快照：相同 形状+配色 复用已有半快照，避免重复应用无限增长。"""
+    state = load_state(root)
+    snap = palette_paint_snapshot(palette)
     for s in state.get("schemes", []):
-        if s.get("kind") == "whole" and s.get("id") == sid:
+        if s.get("kind") == side and s.get("shape") == shape and s.get("palette") == snap:
             return copy.deepcopy(s)
-    return None
+    return _make_scheme(root, side, shape, palette)
 
 
-def save_whole_scheme(root, tap_shape, ln_shape, palette_id, name=None):
-    """当前 配色 + Tap 轮廓 + LN 轮廓 → 一条“整套方案”记录（快照）。"""
+def apply_palette_choice(root, palette_id, fallback_tap_shape=None, fallback_ln_shape=None):
+    """应用配色：保留当前已应用的 Tap/LN 轮廓；还没有应用过形状时用 fallback 当前选中的形状。"""
     state = load_state(root)
     pal = palette_by_id(state, palette_id)
     if not pal:
         raise ValueError("palette not found: %r" % (palette_id,))
-    ts = tap_shape if isinstance(tap_shape, dict) else shape_by_name(state, tap_shape, "tap")
-    ls = ln_shape if isinstance(ln_shape, dict) else shape_by_name(state, ln_shape, "ln")
-    if not ts:
-        raise ValueError("tap shape not found: %r" % (tap_shape,))
-    if not ls:
-        raise ValueError("ln shape not found: %r" % (ln_shape,))
-    wanted = (name or "").strip() or "%s · %s + %s" % (pal.get("name", "Palette"), ts.get("name", "Tap"), ls.get("name", "LN"))
-    taken = {s.get("name") for s in state["schemes"]}
-    nm = wanted
-    i = 2
-    while nm in taken:
-        nm = "%s (%d)" % (wanted, i); i += 1
-    halves = generate_schemes(root, tap_shape=ts, ln_shape=ls, palette_id=palette_id, tap=True, ln=True,
-                              names={"tap": nm + " - Tap", "ln": nm + " - LN"})
+    t, l = _applied_halves(state)
+    ts = t.get("shape") if t and t.get("shape") else _shape_choice(state, fallback_tap_shape, "tap")
+    ls = l.get("shape") if l and l.get("shape") else _shape_choice(state, fallback_ln_shape, "ln")
+    th = _find_or_make_half_scheme(root, "tap", ts, pal)
+    lh = _find_or_make_half_scheme(root, "ln", ls, pal)
+    return apply_schemes(root, th["id"], lh["id"])
+
+
+def apply_shape_choice(root, tap_shape, ln_shape, fallback_palette_id=None):
+    """应用形状：颜色沿用当前已应用的配色快照；还没有应用过配色时用 fallback 当前选中的配色。"""
     state = load_state(root)
-    wid = "wh_" + _short_hash({"tap": halves["tap"]["id"], "ln": halves["ln"]["id"], "name": nm, "t": time.time()})
-    ent = {"id": wid, "name": nm, "kind": "whole",
-           "tap_scheme": halves["tap"]["id"], "ln_scheme": halves["ln"]["id"], "created": int(time.time())}
-    state["schemes"].append(ent)
-    save_state(root, state)
-    return copy.deepcopy(ent)
+    t, l = _applied_halves(state)
+    pal = (t or {}).get("palette") or (l or {}).get("palette")
+    if not pal:
+        fallback = palette_by_id(state, fallback_palette_id) if fallback_palette_id else None
+        if not fallback:
+            raise ValueError("palette not found: %r" % (fallback_palette_id,))
+        pal = palette_paint_snapshot(fallback)
+    ts = _shape_choice(state, tap_shape, "tap")
+    ls = _shape_choice(state, ln_shape, "ln")
+    th = _find_or_make_half_scheme(root, "tap", ts, pal)
+    lh = _find_or_make_half_scheme(root, "ln", ls, pal)
+    return apply_schemes(root, th["id"], lh["id"])
 
 
 # --------------------------------------------------------------------------- #
@@ -765,6 +826,32 @@ def _outline_rgb(palette):
     return (int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16))
 
 
+def effective_outline_pct(shape, palette):
+    """描边宽度：配色若保存了它就用配色的；否则用形状自己的（旧配色/内置配色没有该字段）。"""
+    if isinstance(palette, dict) and palette.get("outline_pct") is not None:
+        return norm_outline_pct(palette.get("outline_pct"))
+    return norm_outline_pct((shape or {}).get("outline_pct", 0.0))
+
+
+def _render_builtin_mask(mask, rgb, outline_rgb, alpha, pct):
+    """内置形状的灰度 alpha 蒙版：pct>0 时向内腐蚀后合成单层 RGBA 描边。"""
+    if pct <= 0:
+        return _recolor_mask(mask, rgb, alpha)
+    ys, xs = np.where(mask > 0)
+    if len(xs) == 0:
+        return _recolor_mask(mask, rgb, alpha)
+    r = int(round(pct / 100.0 * min(float(xs.max() - xs.min() + 1), float(ys.max() - ys.min() + 1))))
+    if r <= 0:
+        return _recolor_mask(mask, rgb, alpha)
+    # 先在外面包一圈 0，MinFilter 才会从蒙版的最外缘向内腐蚀（否则边界外不计入）
+    padded = np.pad(np.clip(mask, 0, 255).astype(np.uint8), r, mode="constant", constant_values=0)
+    eroded = np.asarray(Image.fromarray(padded, "L").filter(ImageFilter.MinFilter(2 * r + 1)),
+                        dtype=np.float32)[r:-r, r:-r] / 255.0
+    outer = np.clip(mask.astype(np.float32) / 255.0, 0.0, 1.0)
+    body = np.minimum(eroded, outer)
+    return _compose_alpha_masks(outer, body, rgb, outline_rgb, alpha)
+
+
 def render_tap_image(shape, palette, typ, which="tap"):
     """渲染一个 Tap/H 目标（Tap 1/2/S 或 H 1H/2H/SH → typ 为 1/2/S）。"""
     if shape.get("builtin"):
@@ -772,13 +859,14 @@ def render_tap_image(shape, palette, typ, which="tap"):
         if not mask_name:
             return None
         key = typ if which == "tap" else typ + "H"
-        return _recolor_mask(load_mask(mask_name), _fill_rgb(palette, key), _fill_alpha(palette, key))
+        return _render_builtin_mask(load_mask(mask_name), _fill_rgb(palette, key), _outline_rgb(palette),
+                                    _fill_alpha(palette, key), effective_outline_pct(shape, palette))
     key = typ if which == "tap" else typ + "H"
     recipe = ((shape.get("taps") if which == "tap" else shape.get("heads")) or {}).get(typ)
     if recipe is None:
         return None
     return render_recipe(recipe, _fill_rgb(palette, key), _outline_rgb(palette),
-                         _fill_alpha(palette, key), shape.get("outline_pct", 0.0))
+                         _fill_alpha(palette, key), effective_outline_pct(shape, palette))
 
 
 def _ln_base_mask(shape):
@@ -838,12 +926,13 @@ def render_ln_head(shape, palette, typ):
             return None
         mask = load_mask(mask_name)
         # H 蒙版均已是 237 宽画布；直接上色
-        return _recolor_mask(mask, _fill_rgb(palette, key), _fill_alpha(palette, key))
+        return _render_builtin_mask(mask, _fill_rgb(palette, key), _outline_rgb(palette),
+                                    _fill_alpha(palette, key), effective_outline_pct(shape, palette))
     recipe = (shape.get("heads") or {}).get(typ)
     if recipe is None:
         return None
     return render_recipe(recipe, _fill_rgb(palette, key), _outline_rgb(palette),
-                         _fill_alpha(palette, key), shape.get("outline_pct", 0.0))
+                         _fill_alpha(palette, key), effective_outline_pct(shape, palette))
 
 
 # --------------------------------------------------------------------------- #

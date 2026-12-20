@@ -24,7 +24,7 @@ def _contrast_fg(hex_rgb):
 
 
 class NotesTab(ttk.Frame):
-    """Notes：快捷配色（=配色文件库）+ 扁平 Tap/LN 形状 + 我的方案 + 专用方案 + 共用 7K 大预览。"""
+    """Notes：① 配色（应用配色 / 重命名）+ ② 形状（应用形状）+ 专用方案 + 共用 7K 大预览。"""
 
     def __init__(self, parent, model, app, preview_canvas=None, swatch_labels=None):
         super().__init__(parent)
@@ -43,11 +43,7 @@ class NotesTab(ttk.Frame):
         self.palette_id = "pastel"
         self.tap_choice = ("shape", "Tap- bold")
         self.ln_choice = ("shape", "LN- nail")
-        self.whole_choice = None
-        self._whole_schemes = []
         self.fixed_id = None
-        self._tap_schemes = []
-        self._ln_schemes = []
         self._tap_shapes = []
         self._ln_shapes = []
         self._palettes = []
@@ -57,10 +53,12 @@ class NotesTab(ttk.Frame):
         tk.Label(self, text=_tr("音符 Notes（Tap + Long）", "Notes (Tap + Long)"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(6, 0))
         tk.Label(self, text=_tr(
-            "配色 + 形状 = 方案。① 配色是一套 9 槽颜色 + 描边（Tap / H / L 共用这一套）；② 形状是一套 Tap 轮廓 + LN 轮廓。"
+            "配色 + 形状 = 最终效果。① 配色是一套 9 槽颜色 + 描边（Tap / H / L 共用这一套）；② 形状是一套 Tap 轮廓 + LN 轮廓。"
+            " 选好配色点「应用配色」，选好形状点「应用形状」；两者会叠加，先应用哪个都不会抹掉另一个。"
             " 下面列出的只是内置预设，可在本页选、也可到右侧「自定义 Note 方案」自己编辑配色、形状或描边。",
-            "Palette + shape = scheme. ① A palette is one set of 9 colour slots + outline (shared by Tap, H and L); "
-            "② a shape is one Tap silhouette + one LN silhouette. The entries below are built-in presets you can pick here, "
+            "Palette + shape = the final look. ① A palette is one set of 9 colour slots + outline (shared by Tap, H and L); "
+            "② a shape is one Tap silhouette + one LN silhouette. Pick colours and click “Apply palette”, pick shapes and click "
+            "“Apply shape”; the two stack and neither replaces the other. The entries below are built-in presets you can pick here, "
             "or edit/create your own palette, shape or outline on the right in “Custom Note schemes”."),
             fg="#555", justify="left", wraplength=560).pack(anchor="w", padx=12, pady=(1, 0))
 
@@ -68,11 +66,22 @@ class NotesTab(ttk.Frame):
         qf = tk.LabelFrame(self, text=_tr("① 配色 — 9 槽颜色 + 描边（Tap 和 LN 共用一套）",
                                           "① Palette — 9 colour slots + outline (one set shared by Tap and LN)"))
         qf.pack(fill="x", padx=12, pady=(4, 3))
-        self._quick_row = tk.Frame(qf)
-        self._quick_row.pack(fill="x", padx=6, pady=(3, 1))
+        quick_wrap = tk.Frame(qf)
+        quick_wrap.pack(fill="x", padx=6, pady=(3, 1))
+        self._quick_canvas = tk.Canvas(quick_wrap, height=35, highlightthickness=0, borderwidth=0)
+        self._quick_xbar = ttk.Scrollbar(quick_wrap, orient="horizontal", command=self._quick_canvas.xview)
+        self._quick_canvas.configure(xscrollcommand=self._quick_xbar.set)
+        self._quick_canvas.pack(fill="x")
+        self._quick_xbar.pack(fill="x")
+        self._quick_row = tk.Frame(self._quick_canvas)
+        self._quick_win = self._quick_canvas.create_window((0, 0), window=self._quick_row, anchor="nw")
+        self._quick_row.bind("<Configure>", lambda e: self._quick_canvas.configure(scrollregion=self._quick_canvas.bbox("all")))
+        self._quick_canvas.bind("<Configure>", lambda e: self._quick_canvas.itemconfigure(self._quick_win, height=e.height))
         self._quick_btns = []
         tools = tk.Frame(qf)
         tools.pack(fill="x", padx=6, pady=(0, 3))
+        tk.Button(tools, text=_tr("应用配色", "Apply palette"), command=self.apply_palette,
+                  bg="#2e7d32", fg="white", font=("Segoe UI", 9, "bold"), padx=12).pack(side="left", padx=(0, 4))
         tk.Button(tools, text=_tr("编辑当前配色…", "Edit current palette…"),
                   command=self.edit_current_palette, bg="#1565c0", fg="white").pack(side="left")
         tk.Button(tools, text=_tr("新建配色…", "New palette…"), command=self.new_palette).pack(side="left", padx=(4, 0))
@@ -80,12 +89,13 @@ class NotesTab(ttk.Frame):
         mm = tk.Menu(more, tearoff=0)
         mm.add_command(label=_tr("导入配色 JSON…", "Import palette JSON…"), command=self.import_palette)
         mm.add_command(label=_tr("导出当前配色 JSON…", "Export current palette JSON…"), command=self.export_current_palette)
+        mm.add_command(label=_tr("重命名当前配色…", "Rename current palette…"), command=self.rename_current_palette)
         mm.add_command(label=_tr("删除当前配色…", "Delete current palette…"), command=self.delete_current_palette)
         more.configure(menu=mm)
         more.pack(side="left", padx=(4, 0))
         self.hint_var = tk.StringVar(value="")
         tk.Label(tools, textvariable=self.hint_var, fg="#a15c00", justify="left",
-                 wraplength=215).pack(side="left", padx=(8, 0))
+                 wraplength=185).pack(side="left", padx=(6, 0))
 
         # ② 形状（同属一个“形状”框：Tap 轮廓 + LN 轮廓两半） #
         shf = tk.LabelFrame(self, text=_tr("② 形状 — 一套 = Tap 轮廓 + LN 轮廓（内置预设，可在右侧自定义）",
@@ -110,43 +120,17 @@ class NotesTab(ttk.Frame):
             "Built-ins cover one half each; a shape you save (e.g. My Shape) carries Tap + H + LN together and appears in both columns."),
             fg="#666", font=("Segoe UI", 8), justify="left", wraplength=545).pack(anchor="w", padx=6, pady=(2, 0))
         shrow = tk.Frame(shf); shrow.pack(fill="x", padx=4, pady=(2, 3))
+        tk.Button(shrow, text=_tr("应用形状", "Apply shape"), command=self.apply_shape,
+                  bg="#2e7d32", fg="white", font=("Segoe UI", 9, "bold"), padx=12).pack(side="left", padx=(0, 4))
         tk.Button(shrow, text=_tr("删除选中形状…", "Delete selected shape…"), command=self.delete_selected_shape).pack(side="left")
-        tk.Label(shrow, text=_tr("（选中的形状只是当前 ② 的一部分；颜色在 ①，两者合成 ③ 的方案）",
-                                 "(the selected silhouettes are just part ②; colours live in ① and combine into ③)"),
+        tk.Label(shrow, text=_tr("（① 配色与 ② 形状各自应用、相互叠加成最终效果）",
+                                 "(① palette and ② shape apply separately and stack into the final look)"),
                  fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(8, 0))
-
-        # ③ 方案 = ① 配色 + ② 形状；这里才出现“我的方案” #
-        schf = tk.LabelFrame(self, text=_tr("③ 方案 = ① 配色 + ② 形状（整套方案：两样搭配的快照）",
-                                            "③ Scheme = ① palette + ② shape (whole scheme: a snapshot of that pairing)"))
-        schf.pack(fill="both", expand=True, padx=12, pady=(0, 3))
-        self.formula_var = tk.StringVar(value="")
-        tk.Label(schf, textvariable=self.formula_var, font=("Segoe UI", 10, "bold"), fg="#173a63",
-                 justify="left", anchor="w", wraplength=545).pack(fill="x", padx=6, pady=(4, 2))
-        srow = tk.Frame(schf); srow.pack(fill="x", padx=4, pady=(0, 3))
-        tk.Button(srow, text=_tr("生成并应用\n（Tap + LN）", "Generate &\napply (Tap + LN)"),
-                  command=self.generate_and_apply, bg="#2e7d32", fg="white",
-                  font=("Segoe UI", 9, "bold"), width=15, height=2).pack(side="left", padx=(0, 4))
-        tk.Button(srow, text=_tr("保存当前为整套方案…", "Save current as whole scheme…"),
-                  command=self.save_current_scheme).pack(side="left", padx=(0, 4))
-        tk.Button(srow, text=_tr("应用选中方案", "Apply selected scheme"), command=self.apply_selected_scheme,
-                  bg="#1565c0", fg="white").pack(side="left", padx=(0, 4))
-        tk.Button(srow, text=_tr("删除选中方案…", "Delete selected scheme…"),
-                  command=self.delete_selected_scheme).pack(side="left", padx=(0, 4))
-        tk.Button(srow, text=_tr("刷新", "Refresh"), command=self.refresh_all).pack(side="left")
-        tk.Label(schf, text=_tr("我的方案（整套：配色 + Tap 轮廓 + LN 轮廓的快照；选中后再点「应用选中方案」）",
-                                "My schemes (whole: palette + Tap silhouette + LN silhouette; select one, then click Apply selected scheme)"),
-                 font=("Segoe UI", 8), fg="#555").pack(anchor="w", padx=6, pady=(1, 0))
-        self.schemes_lb = tk.Listbox(schf, width=60, height=4, exportselection=False)
-        self.schemes_lb.pack(fill="x", padx=6, pady=(1, 2))
-        self.schemes_lb.bind("<<ListboxSelect>>", lambda e: self._on_whole_scheme_select())
-        self.scheme_info = tk.StringVar(value="")
-        tk.Label(schf, textvariable=self.scheme_info, fg="#555", font=("Segoe UI", 8),
-                 wraplength=545, justify="left").pack(anchor="w", padx=6, pady=(0, 3))
 
         # -- 大预览（7K）：在 NotesWorkspace 里由两个子标签共用；单独实例化时回退本地 -- #
         if preview_canvas is None:
-            rf = tk.LabelFrame(body, text=_tr("大预览（7K，共用；只预览，不写盘）", "Big preview (7K, shared; preview only)"))
-            rf.pack(side="left", fill="both", expand=True)
+            rf = tk.LabelFrame(self, text=_tr("大预览（7K，共用；只预览，不写盘）", "Big preview (7K, shared; preview only)"))
+            rf.pack(side="right", fill="both", expand=True)
             preview_canvas = tk.Canvas(rf, bg="#16181f", highlightthickness=0, width=520, height=430)
             preview_canvas.pack(fill="both", expand=True, padx=4, pady=(4, 0))
             swatch_frame = tk.Frame(rf)
@@ -202,105 +186,78 @@ class NotesTab(ttk.Frame):
             self._palettes = ns.all_palettes(st)
             self._tap_shapes = ns.all_tap_shapes(st)
             self._ln_shapes = ns.all_ln_shapes(st)
-            # 半快照是整套方案的内部存储；UI 只列整方案（_whole_schemes）。旧存档的半方案仍可被应用状态/旧预设引用。
-            self._tap_schemes = [s for s in st.get("schemes", []) if s.get("kind") == "tap"]
-            self._ln_schemes = [s for s in st.get("schemes", []) if s.get("kind") == "ln"]
-            self._whole_schemes = ns.all_whole_schemes(st)
             self._fixed = ns.all_fixed_schemes(st)
             applied = st.get("applied") or {}
             fixed_ids = {f["id"] for f in self._fixed}
             applied_fixed = next((fid for fid in (applied.get("tap"), applied.get("ln")) if fid in fixed_ids), None)
-            whole_by_id = {w["id"]: w for w in self._whole_schemes}
+            th, lh = ns._applied_halves(st)
+            derived_pal = None; derived_tap = None; derived_ln = None
+            for side, half in (("tap", th), ("ln", lh)):
+                if not half:
+                    continue
+                nm = (half.get("shape") or {}).get("name")
+                if side == "tap":
+                    derived_tap = nm
+                else:
+                    derived_ln = nm
+                if derived_pal is None:
+                    derived_pal = half.get("palette")
+            derived_pal_id = self._palette_id_for_snapshot(derived_pal) if derived_pal else None
+            prev = self._prev_applied or {}
+            applied_changed = (prev != applied)
             if first:
                 self.fixed_id = applied_fixed
                 if applied_fixed:
                     f = next((x for x in self._fixed if x["id"] == applied_fixed), None)
                     self.fixed_var.set(f["name"] if f else "")
-                else:
-                    match = next((w for w in self._whole_schemes
-                                  if w.get("tap_scheme") == applied.get("tap") and w.get("ln_scheme") == applied.get("ln")), None)
-                    if match:
-                        self._use_whole(match["id"])
-                    else:
-                        # 旧版半方案的应用状态：仍按快照预览（不把它们列进“我的方案”）
-                        if applied.get("tap") and any(s["id"] == applied.get("tap") for s in self._tap_schemes):
-                            self.tap_choice = ("scheme", applied.get("tap"))
-                        if applied.get("ln") and any(s["id"] == applied.get("ln") for s in self._ln_schemes):
-                            self.ln_choice = ("scheme", applied.get("ln"))
+                elif th or lh:
+                    if derived_pal_id:
+                        self.palette_id = derived_pal_id
+                    if derived_tap and ns.shape_by_name(st, derived_tap, "tap"):
+                        self.tap_choice = ("shape", derived_tap)
+                    if derived_ln and ns.shape_by_name(st, derived_ln, "ln"):
+                        self.ln_choice = ("shape", derived_ln)
             else:
                 if self.fixed_id and self.fixed_id not in fixed_ids:
                     self.fixed_id = None
                     self.fixed_var.set("")
-                if self.whole_choice:
-                    w = whole_by_id.get(self.whole_choice)
-                    if w:
-                        self.tap_choice = ("scheme", w["tap_scheme"]); self.ln_choice = ("scheme", w["ln_scheme"])
-                    else:
-                        self.whole_choice = None
-                if self.tap_choice[0] == "scheme" and not any(s["id"] == self.tap_choice[1] for s in self._tap_schemes):
-                    self.tap_choice = ("shape", self._first_shape_name("tap")); self.whole_choice = None
-                if self.ln_choice[0] == "scheme" and not any(s["id"] == self.ln_choice[1] for s in self._ln_schemes):
-                    self.ln_choice = ("shape", self._first_shape_name("ln")); self.whole_choice = None
-                # applied 被外部清掉（如应用旧格式预设）时，候选不再挂在原方案上
-                prev = self._prev_applied or {}
-                for side, attr in (("tap", "tap_choice"), ("ln", "ln_choice")):
-                    if prev.get(side) and not applied.get(side):
-                        choice = getattr(self, attr)
-                        if choice[0] == "scheme":
-                            nm = self._scheme_shape_name(choice[1], side)
-                            if nm and ns.shape_by_name(st, nm, side):
-                                setattr(self, attr, ("shape", nm))
-                            else:
-                                setattr(self, attr, ("shape", self._first_shape_name(side)))
-                if (prev.get("tap") or prev.get("ln")) and not applied.get("tap") and not applied.get("ln"):
-                    self.whole_choice = None
-                if (prev.get("tap") or prev.get("ln")) and not applied_fixed:
-                    self.fixed_id = None
-                    self.fixed_var.set("")
-                if (prev.get("tap") or prev.get("ln")) and not (applied.get("tap") or applied.get("ln")):
-                    # 旧格式预设/外部 ini 恢复：候选不是用户新选的 Notes，不该被预设捕获
+                if applied_changed:
+                    if applied_fixed:
+                        self.fixed_id = applied_fixed
+                        f = next((x for x in self._fixed if x["id"] == applied_fixed), None)
+                        self.fixed_var.set(f["name"] if f else "")
+                    elif th or lh:
+                        self.fixed_id = None
+                        self.fixed_var.set("")
+                        if derived_pal_id:
+                            self.palette_id = derived_pal_id
+                        if derived_tap and ns.shape_by_name(st, derived_tap, "tap"):
+                            self.tap_choice = ("shape", derived_tap)
+                        if derived_ln and ns.shape_by_name(st, derived_ln, "ln"):
+                            self.ln_choice = ("shape", derived_ln)
+                    # 外部恢复/撤销：候选不再等于刚应用的组合，不当作新草稿
                     self._notes_dirty = False
             if self.palette_id not in [p["id"] for p in self._palettes]:
                 self.palette_id = self._palettes[0]["id"] if self._palettes else "pastel"
+            if self.tap_choice[0] != "shape" or not any(s["name"] == self.tap_choice[1] for s in self._tap_shapes):
+                self.tap_choice = ("shape", self._first_shape_name("tap"))
+            if self.ln_choice[0] != "shape" or not any(s["name"] == self.ln_choice[1] for s in self._ln_shapes):
+                self.ln_choice = ("shape", self._first_shape_name("ln"))
             self._rebuild_palette_cards()
             self._fill_shapes()
-            self._fill_schemes()
             self._fill_fixed()
             self.tap_lb.selection_clear(0, tk.END)
             self.ln_lb.selection_clear(0, tk.END)
             for lb, shapes, choice in ((self.tap_lb, self._tap_shapes, self.tap_choice),
                                        (self.ln_lb, self._ln_shapes, self.ln_choice)):
                 for i, s in enumerate(shapes):
-                    if s["name"] == choice[1] or (choice[0] == "scheme" and s["name"] == self._scheme_shape_name(choice[1], s["kind"])):
-                        lb.selection_set(i)
-                        break
-            self.schemes_lb.selection_clear(0, tk.END)
-            if self.whole_choice:
-                for i, w in enumerate(self._whole_schemes):
-                    if w["id"] == self.whole_choice:
-                        self.schemes_lb.selection_set(i); self.schemes_lb.see(i); break
+                    if s["name"] == choice[1]:
+                        lb.selection_set(i); break
             self._initialized = True
             self._prev_applied = dict(applied)
         finally:
             self._busy = False
-        self.scheme_info.set(_tr("共 %d 个整套方案；选中后点「应用选中方案」。",
-                                 "%d whole scheme(s); select one and click Apply selected scheme.") % len(self._whole_schemes))
         self.refresh_preview()
-
-    def _use_whole(self, wid):
-        w = ns.whole_scheme_by_id(self._state(), wid)
-        if not w:
-            self.whole_choice = None
-            return None
-        self.whole_choice = wid
-        self.tap_choice = ("scheme", w["tap_scheme"])
-        self.ln_choice = ("scheme", w["ln_scheme"])
-        self.fixed_id = None
-        half = ns.scheme_by_id(self._state(), w["tap_scheme"])
-        pid = self._palette_id_for_snapshot((half or {}).get("palette"))
-        if pid:
-            self.palette_id = pid
-        return w
 
     def _palette_id_for_snapshot(self, pal):
         if not isinstance(pal, dict):
@@ -309,24 +266,10 @@ class NotesTab(ttk.Frame):
             if (all(ns.norm_hex_rgba((p.get("colors") or {}).get(k), "#ffffffff") ==
                     ns.norm_hex_rgba((pal.get("colors") or {}).get(k), "#ffffffff") for k in ns.COLOR_KEYS)
                     and ns.norm_hex_rgb(p.get("outline"), ns.OUTLINE_DEFAULT) ==
-                    ns.norm_hex_rgb(pal.get("outline"), ns.OUTLINE_DEFAULT)):
+                    ns.norm_hex_rgb(pal.get("outline"), ns.OUTLINE_DEFAULT)
+                    and ns.norm_outline_pct(p.get("outline_pct")) == ns.norm_outline_pct(pal.get("outline_pct"))):
                 return p["id"]
         return None
-
-    def _leave_whole_for_edit(self):
-        """选中整套方案后改形状：把整套方案展开回当前配色 + 两半原始轮廓，避免悄悄混入旧半快照。"""
-        if not self.whole_choice:
-            return
-        st = self._state(); w = ns.whole_scheme_by_id(st, self.whole_choice)
-        self.whole_choice = None
-        if not w:
-            return
-        wt = ns.scheme_by_id(st, w["tap_scheme"]); wl = ns.scheme_by_id(st, w["ln_scheme"])
-        self.tap_choice = ("shape", ((wt or {}).get("shape") or {}).get("name") or self._first_shape_name("tap"))
-        self.ln_choice = ("shape", ((wl or {}).get("shape") or {}).get("name") or self._first_shape_name("ln"))
-        pid = self._palette_id_for_snapshot((wt or {}).get("palette") or (wl or {}).get("palette"))
-        if pid:
-            self.palette_id = pid
 
     def _rebuild_palette_cards(self):
         for w in self._quick_btns:
@@ -368,11 +311,6 @@ class NotesTab(ttk.Frame):
         for s in self._ln_shapes:
             self.ln_lb.insert(tk.END, s["name"])
 
-    def _fill_schemes(self):
-        self.schemes_lb.delete(0, tk.END)
-        for s in self._whole_schemes:
-            self.schemes_lb.insert(tk.END, s["name"])
-
     def _fill_fixed(self):
         vals = [f["name"] for f in self._fixed]
         self.fixed_cb.configure(values=vals)
@@ -382,35 +320,15 @@ class NotesTab(ttk.Frame):
         elif vals:
             self.fixed_var.set("")
 
-    def _scheme_shape_name(self, sid, kind):
-        arr = self._tap_schemes if kind == "tap" else self._ln_schemes
-        for s in arr:
-            if s["id"] == sid:
-                return (s.get("shape") or {}).get("name")
-        return None
-
     def _select_palette(self, pid):
         if self._busy:
             return
         self._notes_dirty = True
         self.palette_id = pid
-        self.whole_choice = None
         self.fixed_id = None
-        # 若当前选的是已保存方案，先回到其形状，再用新配色预览
-        if self.tap_choice[0] == "scheme":
-            nm = self._scheme_shape_name(self.tap_choice[1], "tap")
-            sh = ns.shape_by_name(self._state(), nm, "tap") if nm else None
-            if sh:
-                self.tap_choice = ("shape", sh["name"])
-        if self.ln_choice[0] == "scheme":
-            nm = self._scheme_shape_name(self.ln_choice[1], "ln")
-            sh = ns.shape_by_name(self._state(), nm, "ln") if nm else None
-            if sh:
-                self.ln_choice = ("shape", sh["name"])
         self._busy = True
         try:
             self._rebuild_palette_cards()
-            self.schemes_lb.selection_clear(0, tk.END)
             self.tap_lb.selection_clear(0, tk.END); self.ln_lb.selection_clear(0, tk.END)
             for i, s in enumerate(self._tap_shapes):
                 if s["name"] == self.tap_choice[1]:
@@ -426,7 +344,6 @@ class NotesTab(ttk.Frame):
     def _on_shape_select(self, which):
         if self._busy:
             return
-        self._leave_whole_for_edit()
         self._rebuild_palette_cards()
         self._notes_dirty = True
         self._active_shape = which
@@ -436,33 +353,12 @@ class NotesTab(ttk.Frame):
         if not sel or sel[0] >= len(arr):
             return
         name = arr[sel[0]]["name"]
-        self.whole_choice = None
         if which == "tap":
             self.tap_choice = ("shape", name)
         else:
             self.ln_choice = ("shape", name)
-        self.schemes_lb.selection_clear(0, tk.END)
         self.fixed_id = None
         self.fixed_var.set("")
-        self.refresh_preview()
-
-    def _on_whole_scheme_select(self):
-        if self._busy:
-            return
-        sel = self.schemes_lb.curselection()
-        if not sel or sel[0] >= len(self._whole_schemes):
-            return
-        self._notes_dirty = True
-        w = self._use_whole(self._whole_schemes[sel[0]]["id"])
-        if not w:
-            return
-        self.tap_lb.selection_clear(0, tk.END); self.ln_lb.selection_clear(0, tk.END)
-        self.fixed_var.set("")
-        self._rebuild_palette_cards()
-        sel_lb = self.schemes_lb
-        sel_i = sel[0]
-        sel_lb.selection_clear(0, tk.END)
-        sel_lb.selection_set(sel_i)
         self.refresh_preview()
 
     def _on_fixed_select(self):
@@ -495,16 +391,10 @@ class NotesTab(ttk.Frame):
             if f:
                 return {"fixed": f, "palette": pal}
         tap = None; ln = None
-        if self.tap_choice[0] == "scheme":
-            tap = ns.scheme_by_id(st, self.tap_choice[1])
-        else:
-            sh = ns.shape_by_name(st, self.tap_choice[1], "tap")
-            tap = {"shape": sh, "palette": pal} if sh else None
-        if self.ln_choice[0] == "scheme":
-            ln = ns.scheme_by_id(st, self.ln_choice[1])
-        else:
-            sh = ns.shape_by_name(st, self.ln_choice[1], "ln")
-            ln = {"shape": sh, "palette": pal} if sh else None
+        sh = ns.shape_by_name(st, self.tap_choice[1], "tap") if self.tap_choice[0] == "shape" else None
+        tap = {"shape": sh, "palette": pal} if sh else None
+        sh = ns.shape_by_name(st, self.ln_choice[1], "ln") if self.ln_choice[0] == "shape" else None
+        ln = {"shape": sh, "palette": pal} if sh else None
         return {"tap": tap, "ln": ln, "palette": pal}
 
     def refresh_preview(self):
@@ -521,12 +411,10 @@ class NotesTab(ttk.Frame):
                 parts = {}
                 for side in ("tap", "ln"):
                     c = cand.get(side) or {}
-                    if (self.tap_choice if side == "tap" else self.ln_choice)[0] == "scheme":
-                        parts[side] = ["scheme", c.get("id")]
-                    else:
-                        parts[side] = ["raw", c.get("shape"),
-                                       (c.get("palette") or {}).get("colors"),
-                                       (c.get("palette") or {}).get("outline")]
+                    parts[side] = ["raw", c.get("shape"),
+                                   (c.get("palette") or {}).get("colors"),
+                                   (c.get("palette") or {}).get("outline"),
+                                   (c.get("palette") or {}).get("outline_pct")]
                 key = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str)
             ov = self._preview_cache.get(key)
             if ov is None:
@@ -540,7 +428,6 @@ class NotesTab(ttk.Frame):
                 self._preview_cache[key] = ov
             self._draw_overrides(ov, cand)
             self._update_hint(cand)
-            self._update_formula(cand)
         except Exception as e:
             self._preview_error(e)
 
@@ -653,162 +540,30 @@ class NotesTab(ttk.Frame):
                 return
         self.hint_var.set(_tr("候选预览：只改预览，不写盘", "Candidate preview: preview only, nothing written"))
 
-    def _palette_display_name(self, pal):
-        if not isinstance(pal, dict):
-            return "—"
-        colors = pal.get("colors") or {}
-        outline = pal.get("outline", ns.OUTLINE_DEFAULT)
-        for p in self._palettes:
-            pc = p.get("colors") or {}
-            if (all(ns.norm_hex_rgba(pc.get(k), "#ffffffff") == ns.norm_hex_rgba(colors.get(k), "#ffffffff")
-                    for k in ns.COLOR_KEYS)
-                    and ns.norm_hex_rgb(p.get("outline"), ns.OUTLINE_DEFAULT) == ns.norm_hex_rgb(outline, ns.OUTLINE_DEFAULT)):
-                return p["name"]
-        return _tr("已保存配色", "saved palette")
-
-    def _update_formula(self, cand):
-        """把“配色 + 形状 = 方案”直接写在左页：当前候选的三个组成。"""
-        try:
-            if cand.get("fixed"):
-                self.formula_var.set(_tr("当前预览：专用方案（固定彩色位图，不参与 ①配色 + ②形状）",
-                                         "Current preview: special scheme (fixed artwork; does not use ① palette + ② shape)"))
-                return
-            t = cand.get("tap") or {}; l = cand.get("ln") or {}
-            tsh = (t.get("shape") or {}).get("name") or "—"
-            lsh = (l.get("shape") or {}).get("name") or "—"
-            tn = self._palette_display_name(t.get("palette") or cand.get("palette"))
-            ln = self._palette_display_name(l.get("palette") or cand.get("palette"))
-            ptxt = tn if tn == ln else "%s / %s" % (tn, ln)
-            prefix = _tr("已选整套方案：", "Selected whole scheme: ") if self.whole_choice else ""
-            self.formula_var.set(_tr("%s配色「%s」 + 形状「Tap: %s / LN: %s」 = 方案",
-                                     "%spalette “%s” + shape “Tap: %s / LN: %s” = scheme") % (prefix, ptxt, tsh, lsh))
-        except Exception:
-            pass
-
     # ------------------------------------------------------------------ #
-    # 方案生成 / 应用
+    # 应用配色 / 应用形状（分别写盘，相互叠加）
     # ------------------------------------------------------------------ #
-    def _palette_snapshot(self, pal):
-        return {"colors": {k: ns.norm_hex_rgba((pal.get("colors") or {}).get(k), "#ffffffff") for k in ns.COLOR_KEYS},
-                "outline": ns.norm_hex_rgb(pal.get("outline"), ns.OUTLINE_DEFAULT)}
-
-    def _whole_from_candidate(self, name=None):
-        """当前配方（配色 + Tap 轮廓 + LN 轮廓）→ 整套方案；相同搭配已保存过时直接复用。"""
-        st = self._state()
-        if self.whole_choice:
-            w = ns.whole_scheme_by_id(st, self.whole_choice)
-            if w:
-                return w
-            self.whole_choice = None
-        if self.tap_choice[0] != "shape" or self.ln_choice[0] != "shape":
-            return None
-        pal = ns.palette_by_id(st, self.palette_id)
-        if not pal:
-            raise ValueError("palette not found")
-        snap = self._palette_snapshot(pal)
-        for w in self._whole_schemes:
-            wt = ns.scheme_by_id(st, w.get("tap_scheme")); wl = ns.scheme_by_id(st, w.get("ln_scheme"))
-            if not wt or not wl:
-                continue
-            if ((wt.get("shape") or {}).get("name") == self.tap_choice[1]
-                    and (wl.get("shape") or {}).get("name") == self.ln_choice[1]
-                    and wt.get("palette") == snap and wl.get("palette") == snap):
-                self.whole_choice = w["id"]
-                self.tap_choice = ("scheme", w["tap_scheme"]); self.ln_choice = ("scheme", w["ln_scheme"])
-                return w
-        w = ns.save_whole_scheme(self.app.output_root, self.tap_choice[1], self.ln_choice[1],
-                                 self.palette_id, name=name)
-        self.whole_choice = w["id"]
-        self.tap_choice = ("scheme", w["tap_scheme"]); self.ln_choice = ("scheme", w["ln_scheme"])
-        self._notes_dirty = True
-        return w
-
-    def _ensure_scheme(self, which):
-        # 旧版半方案的兼容路径：仅当旧应用状态/旧候选直接引用半快照时用到
-        root = self.app.output_root
-        self._notes_dirty = True
-        state = self._state()
-        choice = self.tap_choice if which == "tap" else self.ln_choice
-        if choice[0] == "scheme":
-            s = ns.scheme_by_id(state, choice[1])
-            if s:
-                return s["id"]
-        shape_name = choice[1]
-        out = ns.generate_schemes(root, tap_shape=shape_name if which == "tap" else None,
-                                  ln_shape=shape_name if which == "ln" else None,
-                                  palette_id=self.palette_id, tap=(which == "tap"), ln=(which == "ln"))
-        s = out[which]
-        if which == "tap":
-            self.tap_choice = ("scheme", s["id"])
-        else:
-            self.ln_choice = ("scheme", s["id"])
-        return s["id"]
-
-    def save_current_scheme(self):
-        if self.whole_choice:
-            w = ns.whole_scheme_by_id(self._state(), self.whole_choice)
-            if w:
-                self.app.set_status(_tr("当前已经是保存的整套方案：%s", "This whole scheme is already saved: %s") % w["name"])
-                return
-        if self.tap_choice[0] != "shape" or self.ln_choice[0] != "shape":
-            messagebox.showinfo(_tr("保存方案", "Save scheme"),
-                                _tr("当前没有新的「配色 + 形状」搭配可保存。", "There is no new palette + shape pairing to save."))
-            return
+    def apply_palette(self):
         st = self._state(); pal = ns.palette_by_id(st, self.palette_id)
         if not pal:
             return
-        default = "%s · %s + %s" % (pal["name"], self.tap_choice[1], self.ln_choice[1])
-        name = simpledialog.askstring(_tr("保存为整套方案", "Save as whole scheme"),
-                                      _tr("给这套「配色 + 形状」起个名字：", "Name this palette + shape scheme:"),
-                                      initialvalue=default, parent=self)
-        if not name:
-            return
-        try:
-            w = self._whole_from_candidate(name=name)
-        except Exception as e:
-            messagebox.showerror(_tr("保存方案失败", "Could not save scheme"), str(e)); return
-        self.refresh_all()
-        self.app.set_status(_tr("已保存整套方案：%s（配色 + Tap 轮廓 + LN 轮廓）",
-                                "Saved whole scheme: %s (palette + Tap silhouette + LN silhouette)") % w["name"])
+        self.fixed_id = None; self.fixed_var.set("")
+        return self._finish_studio_apply(
+            _tr("应用配色：%s", "Apply palette: %s") % pal["name"],
+            lambda root: ns.apply_palette_choice(
+                root, self.palette_id,
+                fallback_tap_shape=self.tap_choice[1] if self.tap_choice[0] == "shape" else None,
+                fallback_ln_shape=self.ln_choice[1] if self.ln_choice[0] == "shape" else None),
+            tag="notes.palette.apply")
 
-    def apply_selected_scheme(self):
-        sel = self.schemes_lb.curselection()
-        if not sel or sel[0] >= len(self._whole_schemes):
-            messagebox.showinfo(_tr("应用方案", "Apply scheme"),
-                                _tr("请先在「我的方案」列表里选中一个整套方案。", "Select a whole scheme in “My schemes” first."))
-            return
-        w = self._use_whole(self._whole_schemes[sel[0]]["id"])
-        if not w:
-            return
-        self.tap_lb.selection_clear(0, tk.END); self.ln_lb.selection_clear(0, tk.END)
-        self.fixed_var.set("")
-        self._apply_studio(w["tap_scheme"], w["ln_scheme"], _tr("应用整套方案：%s", "Apply whole scheme: %s") % w["name"])
-
-    def generate_and_apply(self):
-        try:
-            st = self._state()
-            if self.whole_choice:
-                w = ns.whole_scheme_by_id(st, self.whole_choice)
-                if not w:
-                    self.whole_choice = None; raise ValueError("saved scheme not found")
-            elif self.tap_choice[0] == "shape" and self.ln_choice[0] == "shape":
-                w = self._whole_from_candidate()
-                if not w:
-                    raise ValueError("not a complete palette + shape pairing")
-            else:
-                w = None
-            if w:
-                tid, lid = w["tap_scheme"], w["ln_scheme"]
-                label = _tr("生成并应用整套方案：%s", "Generate & apply whole scheme: %s") % w["name"]
-            else:
-                # 旧版半快照候选兼容
-                tid = self._ensure_scheme("tap"); lid = self._ensure_scheme("ln")
-                label = _tr("生成并应用 Notes 方案", "Generate & apply notes scheme")
-            self.fixed_id = None
-        except Exception as e:
-            messagebox.showerror(_tr("应用失败", "Apply failed"), str(e)); return
-        self.refresh_all()
-        self._apply_studio(tap_id=tid, ln_id=lid, label=label)
+    def apply_shape(self):
+        tap_name = self.tap_choice[1] if self.tap_choice[0] == "shape" else self._first_shape_name("tap")
+        ln_name = self.ln_choice[1] if self.ln_choice[0] == "shape" else self._first_shape_name("ln")
+        self.fixed_id = None; self.fixed_var.set("")
+        return self._finish_studio_apply(
+            _tr("应用形状：Tap %s / LN %s", "Apply shape: Tap %s / LN %s") % (tap_name, ln_name),
+            lambda root: ns.apply_shape_choice(root, tap_name, ln_name, fallback_palette_id=self.palette_id),
+            tag="notes.shape.apply")
 
     def apply_fixed(self):
         f = next((x for x in self._fixed if x["id"] == self.fixed_id), None) or next(
@@ -846,14 +601,14 @@ class NotesTab(ttk.Frame):
             "已导入外部专用方案：%s（已复制到 Custom/NoteStudio/fixed/%s/，不依赖原文件夹；不可改配色）",
             "Imported external special: %s (copied to Custom/NoteStudio/fixed/%s/; original folder no longer needed; artwork is fixed)") % (entry["name"], entry["id"]))
 
-    def _apply_studio(self, tap_id, ln_id, label):
+    def _finish_studio_apply(self, label, operation, tag="notes.studio.apply"):
+        """应用配色 / 应用形状 / 专用方案共用的整状态提交与收尾。"""
         root = self.app.output_root
-        self._notes_dirty = True
         auto_line = False
         auto_line_error = ""
         try:
-            with self.app.change("notes.studio.apply", label):
-                info = ns.apply_schemes(root, tap_scheme_id=tap_id, ln_scheme_id=ln_id)
+            with self.app.change(tag, label):
+                info = operation(root)
                 if isinstance(info, dict) and info.get("ok") is False:
                     raise RuntimeError(info.get("error") or "apply failed")
                 st = ns.load_state(root)
@@ -893,40 +648,17 @@ class NotesTab(ttk.Frame):
             except Exception:
                 pass
         self.refresh_all()
+        self._notes_dirty = False
         if auto_line and auto_line_error:
             self.app.set_status(_tr("圆环贴图重新生成失败——判定线已自动切回横线：%s",
                                     "Ring textures could not be regenerated — switched back to line: %s") % auto_line_error)
         else:
-            self.app.set_status(_tr("Notes 方案已应用。", "Notes scheme applied."))
+            self.app.set_status(label)
         return info
 
-    def delete_selected_scheme(self):
-        sel = self.schemes_lb.curselection()
-        if not sel or sel[0] >= len(self._whole_schemes):
-            messagebox.showinfo(_tr("删除方案", "Delete scheme"), _tr("请先在「我的方案」里选中一个整套方案。", "Select a whole scheme first."))
-            return
-        w = self._whole_schemes[sel[0]]
-        applied = self._state().get("applied") or {}
-        in_use = {w.get("tap_scheme"), w.get("ln_scheme")} & {applied.get("tap"), applied.get("ln")}
-        if in_use:
-            messagebox.showinfo(_tr("删除方案", "Delete scheme"),
-                                _tr("这个方案正在应用，不能删除。请先应用另一个整套方案，再回来删除它。",
-                                    "This scheme is currently applied and cannot be deleted. Apply another whole scheme first."))
-            return
-        if not messagebox.askyesno(_tr("删除方案", "Delete scheme"),
-                                   _tr("删除整套方案「%s」？\n它保存的配色与形状快照也会移除；配色库和形状库里的条目不受影响。",
-                                       "Delete whole scheme “%s”?\nIts palette + shape snapshots are removed; the palette and shape libraries are untouched.") % w["name"]):
-            return
-        try:
-            ns.delete_scheme(self.app.output_root, w["id"])
-        except Exception as e:
-            messagebox.showerror(_tr("删除方案失败", "Could not delete scheme"), str(e)); return
-        if self.whole_choice == w["id"]:
-            self.whole_choice = None
-            self.tap_choice = ("shape", self._first_shape_name("tap"))
-            self.ln_choice = ("shape", self._first_shape_name("ln"))
-        self.refresh_all()
-        self.app.set_status(_tr("整套方案已删除（配色库/形状库仍保留）。", "Whole scheme deleted (palette & shape libraries remain)."))
+    def _apply_studio(self, tap_id, ln_id, label):
+        return self._finish_studio_apply(
+            label, lambda root: ns.apply_schemes(root, tap_scheme_id=tap_id, ln_scheme_id=ln_id))
 
     def _first_shape_name(self, which):
         arr = self._tap_shapes if which == "tap" else self._ln_shapes
@@ -952,8 +684,8 @@ class NotesTab(ttk.Frame):
             return
         names = [s["name"] for _w, s in picked]
         if not messagebox.askyesno(_tr("删除形状", "Delete shape"),
-                                   _tr("删除选中的自定义形状？\n%s\n已保存的方案是快照，不会受影响。",
-                                       "Delete the selected custom shape(s)?\n%s\nSaved schemes are snapshots and stay intact.") % "\n".join(names)):
+                                   _tr("删除选中的自定义形状？\n%s\n已经应用的配色/形状不受影响。",
+                                       "Delete the selected custom shape(s)?\n%s\nAlready applied palettes and shapes are unaffected.") % "\n".join(names)):
             return
         root = self.app.output_root
         self._notes_dirty = True
@@ -970,7 +702,7 @@ class NotesTab(ttk.Frame):
             if which == "ln" and self.ln_choice == ("shape", nm):
                 self.ln_choice = ("shape", self._first_shape_name("ln"))
         self.refresh_all()
-        self.app.set_status(_tr("形状已删除（已有方案快照仍可应用）。", "Shape deleted (existing scheme snapshots still apply)."))
+        self.app.set_status(_tr("形状已删除。", "Shape deleted."))
 
     # ------------------------------------------------------------------ #
     # 配色管理
@@ -985,8 +717,7 @@ class NotesTab(ttk.Frame):
                                     "Built-in palettes cannot be deleted; use Edit current palette… to save a custom copy."))
             return
         if not messagebox.askyesno(_tr("删除配色", "Delete palette"),
-                                   _tr("删除当前配色「%s」？\n已保存的方案是快照，不会受影响。",
-                                       "Delete the current palette “%s”?\nSaved schemes are snapshots and stay intact.") % pal["name"]):
+                                   _tr("删除当前配色「%s」？", "Delete the current palette “%s”?") % pal["name"]):
             return
         root = self.app.output_root
         self._notes_dirty = True
@@ -1001,7 +732,31 @@ class NotesTab(ttk.Frame):
         if self.palette_id not in [p["id"] for p in self._palettes]:
             self.palette_id = self._palettes[0]["id"] if self._palettes else "pastel"
         self.refresh_all()
-        self.app.set_status(_tr("配色已删除（已有方案快照仍可应用）。", "Palette deleted (existing scheme snapshots still apply)."))
+        self.app.set_status(_tr("配色已删除。", "Palette deleted."))
+
+    def rename_current_palette(self):
+        st = self._state()
+        pal = ns.palette_by_id(st, self.palette_id)
+        if not pal:
+            return
+        if pal.get("builtin"):
+            messagebox.showinfo(_tr("重命名配色", "Rename palette"),
+                                _tr("内置配色不能重命名。可以先「编辑当前配色…」另存为自定义配色，再给它改名。",
+                                    "Built-in palettes cannot be renamed. Save a custom copy first, then rename it."))
+            return
+        name = simpledialog.askstring(_tr("重命名配色", "Rename palette"),
+                                      _tr("给当前配色起个新名字：", "New name for this palette:"),
+                                      initialvalue=pal["name"], parent=self)
+        if not name or name.strip() == pal["name"]:
+            return
+        try:
+            with self.app.change("notes.palette.rename", _tr("重命名配色：%s", "Rename palette: %s") % pal["name"]):
+                newp = ns.rename_custom_palette(self.app.output_root, pal["id"], name)
+        except Exception as e:
+            messagebox.showerror(_tr("重命名失败", "Rename failed"), str(e)); return
+        self.palette_id = newp["id"]
+        self.refresh_all()
+        self.app.set_status(_tr("配色已重命名为：%s", "Palette renamed to: %s") % newp["name"])
 
     def new_palette(self):
         ws = getattr(self.app, "tab_notes", None)
@@ -1009,6 +764,7 @@ class NotesTab(ttk.Frame):
         if designer is None or not hasattr(designer, "load_palette"):
             return
         blank = {"name": "", "outline": ns.OUTLINE_DEFAULT,
+                 "outline_pct": 0.0,
                  "colors": {k: "#ffffffff" for k in ns.COLOR_KEYS}}
         designer.load_palette(blank)
         ws.show_designer()
@@ -1047,7 +803,8 @@ class NotesTab(ttk.Frame):
                 raise ValueError("missing colors")
             name = data.get("name") or os.path.splitext(os.path.basename(p))[0]
             entry = ns.save_custom_palette(self.app.output_root, name, colors,
-                                           outline=data.get("outline", "#ffffff"))
+                                           outline=data.get("outline", "#ffffff"),
+                                           outline_pct=data.get("outline_pct"))
         except Exception as e:
             messagebox.showerror(_tr("导入配色失败", "Import palette failed"), str(e))
             return
@@ -1068,6 +825,8 @@ class NotesTab(ttk.Frame):
             return
         try:
             out = {"name": pal["name"], "colors": pal["colors"], "outline": pal.get("outline", "#ffffff")}
+            if pal.get("outline_pct") is not None:
+                out["outline_pct"] = pal["outline_pct"]
             with open(p, "w", encoding="utf-8") as f:
                 json.dump(out, f, indent=2, ensure_ascii=False)
         except Exception as e:
@@ -1079,42 +838,37 @@ class NotesTab(ttk.Frame):
     # 预设快照接口 / 旧接口兼容
     # ------------------------------------------------------------------ #
     def preset_notes(self):
-        """供新建预设时捕获当前 Notes 选择：整套方案记录 studio ids；未保存的搭配记录 studio_draft。"""
+        """新建预设时捕获当前 Notes：没有未应用草稿时记录已应用的半快照 ids；有草稿时记录 studio_draft。"""
         st = self._state()
         if self.fixed_id:
             f = next((x for x in self._fixed if x["id"] == self.fixed_id), None)
             if f:
                 return {"palette": "Special", "tap": f["name"], "ln": f["name"],
                         "studio": {"tap": f["id"], "ln": f["id"]}}
-        tap_id = ln_id = None
-        if self.whole_choice:
-            w = ns.whole_scheme_by_id(st, self.whole_choice)
-            if w:
-                tap_id, ln_id = w["tap_scheme"], w["ln_scheme"]
-        else:
-            tap_id = self.tap_choice[1] if self.tap_choice[0] == "scheme" else None
-            ln_id = self.ln_choice[1] if self.ln_choice[0] == "scheme" else None
-        t = ns.scheme_by_id(st, tap_id) if tap_id else None
-        l = ns.scheme_by_id(st, ln_id) if ln_id else None
-        if not (t or l):
-            if not self._notes_dirty:
+        if not self._notes_dirty:
+            applied = st.get("applied") or {}
+            tap_id, ln_id = applied.get("tap"), applied.get("ln")
+            t = ns.scheme_by_id(st, tap_id) if tap_id else None
+            l = ns.scheme_by_id(st, ln_id) if ln_id else None
+            if not (t or l):
                 return None
-            pal = ns.palette_by_id(st, self.palette_id)
-            if not pal:
-                return None
-            tap_name = self.tap_choice[1] if self.tap_choice[0] == "shape" else self._first_shape_name("tap")
-            ln_name = self.ln_choice[1] if self.ln_choice[0] == "shape" else self._first_shape_name("ln")
-            return {"palette": pal["name"], "tap": tap_name, "ln": ln_name,
-                    "studio_draft": {"tap_shape": tap_name, "ln_shape": ln_name, "palette": self.palette_id}}
-        pal = ((t or {}).get("palette") or (l or {}).get("palette") or {})
-        pal_name = "NoteStudio"
-        for p in ns.all_palettes(st):
-            if p["colors"] == pal.get("colors") and p.get("outline") == pal.get("outline"):
-                pal_name = p["name"]; break
-        return {"palette": pal_name,
-                "tap": (t.get("shape") or {}).get("name") if t else None,
-                "ln": (l.get("shape") or {}).get("name") if l else None,
-                "studio": {"tap": tap_id, "ln": ln_id}}
+            pal = ((t or {}).get("palette") or (l or {}).get("palette") or {})
+            pal_name = "NoteStudio"
+            for p in ns.all_palettes(st):
+                if (p["colors"] == pal.get("colors") and p.get("outline") == pal.get("outline")
+                        and ns.norm_outline_pct(p.get("outline_pct")) == ns.norm_outline_pct(pal.get("outline_pct"))):
+                    pal_name = p["name"]; break
+            return {"palette": pal_name,
+                    "tap": (t.get("shape") or {}).get("name") if t else None,
+                    "ln": (l.get("shape") or {}).get("name") if l else None,
+                    "studio": {"tap": tap_id, "ln": ln_id}}
+        pal = ns.palette_by_id(st, self.palette_id)
+        if not pal:
+            return None
+        tap_name = self.tap_choice[1] if self.tap_choice[0] == "shape" else self._first_shape_name("tap")
+        ln_name = self.ln_choice[1] if self.ln_choice[0] == "shape" else self._first_shape_name("ln")
+        return {"palette": pal["name"], "tap": tap_name, "ln": ln_name,
+                "studio_draft": {"tap_shape": tap_name, "ln_shape": ln_name, "palette": self.palette_id}}
 
     def _apply_notes(self, palette, tap, ln, exclude_heads=False, head_mode="preserve",
                      set_tap_label=None, set_ln_label=None):

@@ -2906,16 +2906,15 @@ class App(tk.Tk):
             self.tab_notes = NotesTab(self.notebook, self.model, self)
             self.tab_design = None
             self.tab_tweaks = TweaksTab(self.notebook, self.model, self)
-        self.tab_sp = ScorePercentTab(self.notebook, self.model, self)
-        self.tab_sm = SelectionModTab(self.notebook, self.model, self)
+        # 「百分比」「选择模组」不再是一级标签，直接嵌入「贴图调整」滚动页顶部
+        self.tab_sp = self.tab_tweaks.add_top_panel(ScorePercentTab)
+        self.tab_sm = self.tab_tweaks.add_top_panel(SelectionModTab)
         # Preset tab is built LAST (it reads the other tabs when snapshotting)
         # but is ADDED FIRST so it shows up as tab #1.
         self.tab_preset = PresetTab(self.notebook, self.model, self)
 
         self.notebook.add(self.tab_preset, text=t("Preset"))
         self.notebook.add(self.tab_notes, text=t("Notes"))
-        self.notebook.add(self.tab_sp, text=t("Score Percent"))
-        self.notebook.add(self.tab_sm, text=t("Selection Mod"))
         if _HAS_SKIN_EDITOR:
             self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
             self.notebook.add(self.tab_skin, text=t(".ini editor"))
@@ -4322,8 +4321,8 @@ class ScorePercentTab(ttk.Frame):
         if model.score_percent:
             applied = detect_applied_score_percent(self.app.output_root, model)
             self.var.set(applied if applied else model.score_percent[0]["name"])
-        tk.Button(left, text=t("Apply Score Percent"), command=self.apply,
-                  bg="#ef6c00", fg="white").pack(pady=10, anchor="w")
+        tk.Button(left, text=t("Apply"), command=self.apply,
+                  bg="#2e7d32", fg="white", padx=16, font=("Segoe UI", 10, "bold")).pack(pady=10, anchor="w")
 
         right = tk.Frame(body, width=340)
         right.pack(side="right", fill="both", expand=True)
@@ -4391,8 +4390,8 @@ class SelectionModTab(ttk.Frame):
         if model.selection_mods:
             applied = detect_applied_selection_mod(self.app.output_root, model)
             self.var.set(applied if applied else model.selection_mods[0]["name"])
-        tk.Button(left, text=t("Apply Selection Mod"), command=self.apply,
-                  bg="#00838f", fg="white").pack(pady=10, anchor="w")
+        tk.Button(left, text=t("Apply"), command=self.apply,
+                  bg="#2e7d32", fg="white", padx=16, font=("Segoe UI", 10, "bold")).pack(pady=10, anchor="w")
 
         right = tk.Frame(body, width=340)
         right.pack(side="right", fill="both", expand=True)
@@ -4652,19 +4651,33 @@ class TweaksTab(ttk.Frame):
 
         tk.Label(self, text=t("Texture tweaks"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(8, 2))
-        tk.Label(self, text=t("Three items: Combo, Hit and Judgement line style. "
-                              "The Apply / Restore defaults buttons at the bottom right act only on the current sub-tab. "
-                              "Unapplied edits stay in memory while you switch tabs and are discarded when the app closes."),
+        tk.Label(self, text=t("Five sections in one page: Score Percent, Selection Mod, Judgement line style, "
+                              "Combo and Hit. Scroll vertically when needed; each section has its own Apply buttons. "
+                              "Unapplied edits stay in memory and are discarded when the app closes."),
                  justify="left", wraplength=940, fg="#555").pack(anchor="w", padx=12)
 
-        self._sub = ttk.Notebook(self)
-        self._sub.pack(fill="both", expand=True, padx=12, pady=(4, 4))
-        t_combo = tk.Frame(self._sub)
-        t_hit = tk.Frame(self._sub)
-        t_judge = tk.Frame(self._sub)
-        self._sub.add(t_combo, text=t("Combo"))
-        self._sub.add(t_hit, text=t("Hit"))
-        self._sub.add(t_judge, text=t("Judgement line style"))
+        # 五个板块直接纵向堆叠在同一个可滚动页里（不再有子标签）
+        self._scroll_wrap = tk.Frame(self)
+        self._scroll_wrap.pack(fill="both", expand=True, padx=8, pady=(4, 0))
+        self._scroll = tk.Canvas(self._scroll_wrap, highlightthickness=0, borderwidth=0)
+        self._vbar = ttk.Scrollbar(self._scroll_wrap, orient="vertical", command=self._scroll.yview)
+        self._scroll.configure(yscrollcommand=self._vbar.set)
+        self._vbar.pack(side="right", fill="y")
+        self._scroll.pack(side="left", fill="both", expand=True)
+        self._content = tk.Frame(self._scroll)
+        self._content_win = self._scroll.create_window((0, 0), window=self._content, anchor="nw")
+        self._content.bind("<Configure>", lambda e: self._scroll.configure(scrollregion=self._scroll.bbox("all")))
+        self._scroll.bind("<Configure>", lambda e: self._scroll.itemconfigure(self._content_win, width=e.width))
+
+        # 顶部两块（百分比 / 选择模组）由 App 在构造后装进这里；其下顺序为判定线、Combo、Hit
+        self._top_host = tk.Frame(self._content)
+        self._top_host.pack(fill="x")
+        t_judge = tk.Frame(self._content)
+        t_combo = tk.Frame(self._content)
+        t_hit = tk.Frame(self._content)
+        t_judge.pack(fill="x")
+        t_combo.pack(fill="x")
+        t_hit.pack(fill="x")
 
         # ---------------- Combo ----------------
         lf_c = tk.LabelFrame(t_combo, text=t("Combo numbers (one group)"))
@@ -4728,18 +4741,13 @@ class TweaksTab(ttk.Frame):
             self._build_note_ui(self._note_hidden)
         else:
             self._build_note_ui(note_parent)
-        self._build_judge_ui(t_judge)
-
-        bar = tk.Frame(self)
-        bar.pack(fill="x", padx=12, pady=(2, 8))
-        self._tw_status = tk.Label(bar, text="", fg="#666")
-        self._tw_status.pack(side="left")
-        self._reset_btn = tk.Button(bar, text=t("Restore defaults"), command=self.restore_current,
-                                    bg="#b23b3b", fg="white", padx=10)
-        self._reset_btn.pack(side="right")
-        self._apply_btn = tk.Button(bar, text=t("Apply"), command=self.apply_current,
-                                    bg="#2e7d32", fg="white", padx=16, font=("Segoe UI", 10, "bold"))
-        self._apply_btn.pack(side="right", padx=(0, 8))
+        judge_lf = self._build_judge_ui(t_judge)
+        # 操作按钮放进各自板块的框内；判定线只有两个选项，不再需要“恢复默认”
+        self._add_block_actions(judge_lf, self.apply_judge, None)
+        self._add_block_actions(lf_c, self.apply_combo, self.restore_combo)
+        self._add_block_actions(lf_h, self.apply_hit, self.restore_hit)
+        self._bind_scroll_wheel(self._content)
+        self._scroll.bind("<MouseWheel>", self._on_scroll_wheel)
 
         self._busy = False
         self._load_controls()
@@ -4748,6 +4756,41 @@ class TweaksTab(ttk.Frame):
         self._refresh("hit")
         self._load_note_controls()
         self._load_judge()
+
+    def add_top_panel(self, panel_cls):
+        """把原一级页（百分比 / 选择模组）作为顶部板块装进同一滚动页；其内部控件与回调完全沿用。"""
+        holder = tk.Frame(self._top_host, bd=1, relief="groove")
+        holder.pack(fill="x", padx=8, pady=(8, 0))
+        panel = panel_cls(holder, self.model, self.app)
+        panel.pack(fill="both", expand=True)
+        self._bind_scroll_wheel(holder)
+        return panel
+
+    def _bind_scroll_wheel(self, widget):
+        try:
+            widget.bind("<MouseWheel>", self._on_scroll_wheel, add="+")
+        except Exception:
+            pass
+        for child in widget.winfo_children():
+            if child.winfo_class() in ("TCombobox", "TSpinbox"):
+                continue
+            self._bind_scroll_wheel(child)
+
+    def _add_block_actions(self, parent, apply_cmd, restore_cmd=None):
+        row = tk.Frame(parent)
+        row.pack(fill="x", padx=6, pady=(0, 8))
+        if restore_cmd is not None:
+            tk.Button(row, text=t("Restore defaults"), command=restore_cmd,
+                      bg="#b23b3b", fg="white", padx=10).pack(side="right")
+        tk.Button(row, text=t("Apply"), command=apply_cmd, bg="#2e7d32", fg="white",
+                  padx=16, font=("Segoe UI", 10, "bold")).pack(side="right", padx=(0, 8))
+
+    def _on_scroll_wheel(self, event):
+        try:
+            d = event.delta
+            self._scroll.yview_scroll(-1 if d > 0 else 1, "units")
+        except Exception:
+            pass
 
     # -- 自定义 Note 九宫格 / 判定线样式（Tweaks 页） ----------------------- #
     def _build_note_ui(self, parent):
@@ -4798,8 +4841,8 @@ class TweaksTab(ttk.Frame):
         self._n_lock_cb = tk.Checkbutton(self._n_lock_frame, text=t("Lock aspect (visible W:H)"),
                                          variable=self._n_lock, command=self._note_on_lock)
         self._n_lock_cb.pack(side="left")
-        tk.Label(parent, text=t("Hint: the nine cells are a draft. Use the “Save current design as…” menu above to save them as a Tap shape, "
-                              "LN shape, palette or whole scheme; saving also clears any old temporary Custom Note override."),
+        tk.Label(parent, text=t("Hint: the nine cells are a draft. Use the “Save current design as…” menu above to save them as a palette "
+                              "or shape; saving also clears any old temporary Custom Note override."),
                  fg="#555", font=("Segoe UI", 8), wraplength=560, justify="left").pack(anchor="w", padx=8, pady=(0, 4))
 
     def _build_judge_ui(self, parent):
@@ -4818,6 +4861,7 @@ class TweaksTab(ttk.Frame):
         self._judge_ring_rb.pack(side="left", padx=(14, 0))
         self._judge_hint = tk.Label(lf, text="", anchor="w")
         self._judge_hint.pack(anchor="w", padx=6, pady=(0, 6))
+        return lf
 
     def _load_judge(self):
         cur = current_judge_style(self.app.output_root)
@@ -4895,7 +4939,8 @@ class TweaksTab(ttk.Frame):
                 if not self._n_r_frame.winfo_manager():
                     self._n_r_frame.pack(side="left", padx=(8, 0), after=self._n_h_frame)
                 if not self._n_lock_frame.winfo_manager():
-                    self._n_lock_frame.pack(side="left", padx=(8, 0), after=self._n_r_frame)
+                    # 锁定宽高比控件位于第二行（透明度旁边），不在 _n_r_frame 的同级父容器里
+                    self._n_lock_frame.pack(side="left", padx=(8, 0))
         finally:
             self._busy = prev
         self._note_mark_cells()
@@ -4921,7 +4966,7 @@ class TweaksTab(ttk.Frame):
         if _nc.params_equal(cur_n, default):
             state_txt = t("Not customized — follows the current Notes scheme.")
         else:
-            state_txt = t("Draft changed — kept in these nine cells; click the green “Save current design as…” button to save it as a palette, shape or whole scheme.")
+            state_txt = t("Draft changed — kept in these nine cells; click the green “Save current design as…” button to save it as a palette or shape.")
         self._n_hint.configure(text=t("Cell: %s — %s") % (_nc.TARGET_LABELS[tgt], state_txt))
 
     def _note_select_cell(self, tgt):
@@ -4930,6 +4975,8 @@ class TweaksTab(ttk.Frame):
         self._note_commit(refresh_hint=False)
         self._note_cell = tgt
         self._note_sync_widgets()
+        # 选中的深蓝高亮必须跟着当前格走（之前只在打开页面时标记了首格）
+        self._note_mark_cells()
 
     def _note_on_lock(self):
         if self._busy:
@@ -4980,20 +5027,6 @@ class TweaksTab(ttk.Frame):
             self._hit_drafts[self._h_key.get()] = self._params("hit")
         except Exception:
             pass
-
-    def _current_tab(self):
-        try:
-            return int(self._sub.index(self._sub.select()))
-        except Exception:
-            return 0
-
-    def apply_current(self):
-        """右下角「应用」：只应用当前子页签的草稿（Combo / Hit / 判定线样式）。"""
-        return (self.apply_combo, self.apply_hit, self.apply_judge)[self._current_tab()]()
-
-    def restore_current(self):
-        """右下角「恢复默认」：只把当前子页签恢复默认，不影响其他子页签及其草稿。"""
-        return (self.restore_combo, self.restore_hit, self.restore_judge)[self._current_tab()]()
 
     @staticmethod
     def _default_combo_params():

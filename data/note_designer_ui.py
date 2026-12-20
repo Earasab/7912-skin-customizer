@@ -30,10 +30,10 @@ class NoteDesignerTab(ttk.Frame):
         tk.Label(self, text=_tr("自定义 Note 方案", "Custom Note schemes"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 2))
         tk.Label(self, text=_tr(
-            "这里用来改配色、捏新形状/描边，或把当前九格设计保存为配色、形状或方案。"
+            "这里用来改配色、捏新形状/描边，或把当前九格设计保存为配色或形状。"
             " 「预设 Note 方案」里的「编辑当前配色…」和「新建配色…」都会把颜色/不透明度/描边载入这套九格控件，这里是唯一的配色编辑器。"
             " Tap / H 的描边从最外缘向内腐蚀（最短边百分比，仅 Tap 与 H；L 不描边），颜色跟随配色的共享描边色。",
-            "Edit colours here, shape outlines, or save this nine-cell design as a palette, shape or scheme. "
+            "Edit colours here, shape outlines, or save this nine-cell design as a palette or shape. "
             "“Edit current palette…” and “New palette…” on Preset Note schemes both load colours, opacity and outline into these "
             "nine-cell controls — this is the only palette editor. The outline erodes inward from the outermost edge (percentage of the shortest "
             "side, Tap/H only; L has none) and uses the palette's shared outline colour."),
@@ -67,18 +67,14 @@ class NoteDesignerTab(ttk.Frame):
         sm.add_command(label=_tr("保存为形状…（九格整体：Tap + H + LN 几何，可复用在任意配色上）",
                                  "Save as shape… (all nine cells: Tap + H + LN geometry, reusable with any palette)"),
                        command=self.import_shape)
-        sm.add_separator()
-        sm.add_command(label=_tr("保存为整套方案…（直用：固定当前形状 + 配色）",
-                                 "Save as whole scheme… (ready to use: fixes current shape + palette)"),
-                       command=self.import_common_scheme)
         save.configure(menu=sm)
         save.pack(side="left")
         tk.Label(imp, text=_tr(
-            "形状保存九格全部几何（Tap + H + LN），配色保存颜色/透明度/描边；两者可自由搭配。"
-            " 整套方案 = 当前形状 + 配色的快照。只保存形状/配色时，回左侧「预设 Note 方案」选配色并点「生成并应用」。",
-            "A shape saves all nine-cell geometry (Tap + H + LN); a palette saves colours, opacity and outline; mix them freely. "
-            "A whole scheme = snapshot of the current shape + palette. After saving only a shape or palette, return to Preset Note "
-            "schemes, pick a palette and click Generate & apply."),
+            "形状保存九格全部几何（Tap + H + LN），配色保存颜色/透明度/描边色/描边宽度；两者可自由搭配。"
+            " 保存后回左侧「预设 Note 方案」选择配色/形状，分别点「应用配色」和「应用形状」，两者会叠加成最终效果。",
+            "A shape saves all nine-cell geometry (Tap + H + LN); a palette saves colours, opacity, outline colour and outline width; "
+            "mix them freely. After saving, return to Preset Note schemes, pick a palette/shape and click “Apply palette” and "
+            "“Apply shape” — the two stack into the final look."),
                  fg="#666", font=("Segoe UI", 8), justify="left", wraplength=425).pack(side="left", padx=(10, 0))
 
         self.note_host = tk.Frame(self)
@@ -136,7 +132,7 @@ class NoteDesignerTab(ttk.Frame):
         return {"tap": tap, "ln": ln, "palette": palette}
 
     def load_palette(self, palette):
-        """把配色文件的 9 槽颜色/不透明度 + 共享描边色载入现有九格控件（唯一的配色编辑器）。"""
+        """把配色文件的 9 槽颜色/不透明度 + 共享描边色/描边宽度载入现有九格控件（唯一的配色编辑器）。"""
         if self.tw is None:
             return
         try:
@@ -155,6 +151,9 @@ class NoteDesignerTab(ttk.Frame):
             self.outline_btn.configure(text=self.outline_color, bg=self.outline_color)
             self.tw._note_sync_widgets()
             self.tw._note_mark_cells()
+            # 放在 _note_sync_widgets 之后：设置 outline_pct 会即时触发预览，而预览会 commit 当前格控件
+            if palette.get("outline_pct") is not None:
+                self.outline_pct.set("%g" % float(ns.norm_outline_pct(palette.get("outline_pct"))))
             self._refresh_preview()
         except Exception:
             pass
@@ -216,7 +215,7 @@ class NoteDesignerTab(ttk.Frame):
 
     def import_palette(self):
         try:
-            controls = self._controls()
+            controls = self._controls(); op = self._outline_pct_value()
         except Exception as e:
             messagebox.showwarning(_tr("Note 设计", "Note designer"), str(e)); return
         name = self._ask_name(_tr("导入为配色", "Import as palette"), "My Palette")
@@ -224,7 +223,8 @@ class NoteDesignerTab(ttk.Frame):
             return
         outline = self.outline_color
         res = self._run_import("note_studio.import_palette", _tr("导入配色：%s", "Import palette: %s") % name,
-                               lambda root: ns.palette_from_design(root, name, controls, outline=outline))
+                               lambda root: ns.palette_from_design(root, name, controls, outline=outline,
+                                                                    outline_pct=op))
         if res:
             try:
                 nt = getattr(getattr(self.app, "tab_notes", None), "notes", None)
@@ -233,26 +233,3 @@ class NoteDesignerTab(ttk.Frame):
             except Exception:
                 pass
             self.app.set_status(_tr("已导入配色：%s", "Imported palette: %s") % res["name"])
-
-    def _build_common(self, root, base_name, controls, op):
-        from data import note_studio as ns_
-        shape = ns_.shape_from_design(root, base_name + " Shape", controls,
-                                      base_ln=self.ln_base.get() or "LN- square", include_head=True, outline_pct=op)
-        pal = ns_.palette_from_design(root, base_name + " Palette", controls, outline=self.outline_color)
-        whole = ns_.save_whole_scheme(root, shape["name"], shape["name"], pal["id"], name=base_name)
-        return whole
-
-    def import_common_scheme(self):
-        try:
-            controls = self._controls(); op = self._outline_pct_value()
-        except Exception as e:
-            messagebox.showwarning(_tr("Note 设计", "Note designer"), str(e)); return
-        base_name = self._ask_name(_tr("保存为整套方案", "Save as whole scheme"), "My Scheme")
-        if not base_name:
-            return
-        base_name = base_name.strip()
-        res = self._run_import("note_studio.import_scheme", _tr("保存整套方案：%s", "Save whole scheme: %s") % base_name,
-                               lambda root: self._build_common(root, base_name, controls, op))
-        if res:
-            self.app.set_status(_tr("已保存整套方案：%s（整套：配色 + Tap 轮廓 + LN 轮廓；同一形状与配色也已加入库）",
-                                    "Saved whole scheme: %s (palette + Tap silhouette + LN silhouette; the same shape and palette are added to the libraries)") % base_name)
