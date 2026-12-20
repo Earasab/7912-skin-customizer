@@ -26,7 +26,6 @@ class NoteDesignerTab(ttk.Frame):
         self.outline_pct = tk.StringVar(value="0")
         self.outline_color = "#ffffff"
         self.ln_base = tk.StringVar(value="LN- square")
-        self.include_head = tk.BooleanVar(value=False)
 
         tk.Label(self, text=_tr("自定义 Note 方案", "Custom Note schemes"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 2))
@@ -38,7 +37,7 @@ class NoteDesignerTab(ttk.Frame):
             "“Edit current palette…” and “New palette…” on Preset Note schemes both load colours, opacity and outline into these "
             "nine-cell controls — this is the only palette editor. The outline erodes inward from the outermost edge (percentage of the shortest "
             "side, Tap/H only; L has none) and uses the palette's shared outline colour."),
-            justify="left", wraplength=650, fg="#555").pack(anchor="w", padx=12)
+            justify="left", wraplength=560, fg="#555").pack(anchor="w", padx=12)
 
         bar = tk.Frame(self)
         bar.pack(fill="x", padx=12, pady=(4, 2))
@@ -55,8 +54,6 @@ class NoteDesignerTab(ttk.Frame):
         tk.Label(bar2, text=_tr("LN 底形：", "LN base shape:")).pack(side="left")
         ttk.Combobox(bar2, textvariable=self.ln_base, values=ns.LN_BASE_CHOICES, width=16,
                      state="readonly").pack(side="left", padx=(2, 8))
-        tk.Checkbutton(bar2, text=_tr("导入 LN 形状时包含 H", "Include H in imported LN shape"),
-                       variable=self.include_head).pack(side="left")
 
         imp = tk.Frame(self)
         imp.pack(fill="x", padx=12, pady=(2, 4))
@@ -67,27 +64,22 @@ class NoteDesignerTab(ttk.Frame):
         sm.add_command(label=_tr("保存为配色…（9 色 + 描边，可复用在任意形状上）",
                                  "Save as palette… (9 colours + outline, reusable with any shape)"),
                        command=self.import_palette)
-        sm.add_command(label=_tr("保存为 Tap 形状…（只保存轮廓/几何）",
-                                 "Save as Tap shape… (silhouette/geometry only)"),
-                       command=self.import_tap_shape)
-        sm.add_command(label=_tr("保存为 LN 形状…（只保存轮廓/几何）",
-                                 "Save as LN shape… (silhouette/geometry only)"),
-                       command=self.import_ln_shape)
+        sm.add_command(label=_tr("保存为形状…（九格整体：Tap + H + LN 几何，可复用在任意配色上）",
+                                 "Save as shape… (all nine cells: Tap + H + LN geometry, reusable with any palette)"),
+                       command=self.import_shape)
         sm.add_separator()
-        sm.add_command(label=_tr("保存为方案…（直用：固定当前形状 + 配色）",
-                                 "Save as scheme… (ready to use: fixes current shape + palette)"),
+        sm.add_command(label=_tr("保存为整套方案…（直用：固定当前形状 + 配色）",
+                                 "Save as whole scheme… (ready to use: fixes current shape + palette)"),
                        command=self.import_common_scheme)
-        sm.add_command(label=_tr("保存为专用方案…（固定彩色位图，不能被配色改）",
-                                 "Save as special scheme… (fixed bitmap artwork, palette cannot recolour it)"),
-                       command=self.import_fixed_scheme)
         save.configure(menu=sm)
         save.pack(side="left")
         tk.Label(imp, text=_tr(
-            "形状与配色可分别保存、以后自由搭配；方案 = 当前形状 + 当前配色的快照。"
-            " 只保存形状/配色时，记得回左侧「预设 Note 方案」点「生成并应用」。",
-            "Shape and palette can be saved separately and mixed later; a scheme = snapshot of the current shape + "
-            "palette. After saving only a shape or palette, go back to the Notes sub-tab and click Generate & apply."),
-                 fg="#666", font=("Segoe UI", 8), justify="left", wraplength=440).pack(side="left", padx=(10, 0))
+            "形状保存九格全部几何（Tap + H + LN），配色保存颜色/透明度/描边；两者可自由搭配。"
+            " 整套方案 = 当前形状 + 配色的快照。只保存形状/配色时，回左侧「预设 Note 方案」选配色并点「生成并应用」。",
+            "A shape saves all nine-cell geometry (Tap + H + LN); a palette saves colours, opacity and outline; mix them freely. "
+            "A whole scheme = snapshot of the current shape + palette. After saving only a shape or palette, return to Preset Note "
+            "schemes, pick a palette and click Generate & apply."),
+                 fg="#666", font=("Segoe UI", 8), justify="left", wraplength=425).pack(side="left", padx=(10, 0))
 
         self.note_host = tk.Frame(self)
         self.note_host.pack(fill="both", expand=True, padx=2, pady=(0, 4))
@@ -96,7 +88,6 @@ class NoteDesignerTab(ttk.Frame):
         self.tw = tw
         self.outline_pct.trace_add("write", lambda *_: self._refresh_preview())
         self.ln_base.trace_add("write", lambda *_: self._refresh_preview())
-        self.include_head.trace_add("write", lambda *_: self._refresh_preview())
 
     def _refresh_preview(self):
         if self.tw is not None:
@@ -141,7 +132,7 @@ class NoteDesignerTab(ttk.Frame):
                    "outline": ns.norm_hex_rgb(self.outline_color, ns.OUTLINE_DEFAULT)}
         tap = ns._tap_desc_from_controls("Custom preview Tap", controls, ow_pct, False)
         ln = ns._ln_desc_from_controls("Custom preview LN", controls, self.ln_base.get() or "LN- square",
-                                       bool(self.include_head.get()), ow_pct)
+                                       True, ow_pct)
         return {"tap": tap, "ln": ln, "palette": palette}
 
     def load_palette(self, palette):
@@ -201,33 +192,27 @@ class NoteDesignerTab(ttk.Frame):
                 pass
         return result
 
-    def import_tap_shape(self):
+    def import_shape(self):
         try:
             controls = self._controls(); op = self._outline_pct_value()
         except Exception as e:
             messagebox.showwarning(_tr("Note 设计", "Note designer"), str(e)); return
-        name = self._ask_name(_tr("导入为 Tap 形状", "Import as Tap shape"), "My Tap")
+        name = self._ask_name(_tr("保存为形状", "Save as shape"), "My Shape")
         if not name:
             return
-        res = self._run_import("note_studio.import_shape", _tr("导入 Tap 形状：%s", "Import Tap shape: %s") % name,
-                               lambda root: ns.shape_from_tap_design(root, name, controls, op))
+        base = self.ln_base.get() or "LN- square"
+        res = self._run_import("note_studio.import_shape", _tr("保存形状：%s", "Save shape: %s") % name,
+                               lambda root: ns.shape_from_design(root, name, controls, base_ln=base,
+                                                                 include_head=True, outline_pct=op))
         if res:
-            self.app.set_status(_tr("已导入 Tap 形状：%s", "Imported Tap shape: %s") % res["name"])
-
-    def import_ln_shape(self):
-        try:
-            controls = self._controls(); op = self._outline_pct_value()
-        except Exception as e:
-            messagebox.showwarning(_tr("Note 设计", "Note designer"), str(e)); return
-        name = self._ask_name(_tr("导入为 LN 形状", "Import as LN shape"), "My LN")
-        if not name:
-            return
-        base = self.ln_base.get(); inc = bool(self.include_head.get())
-        res = self._run_import("note_studio.import_shape", _tr("导入 LN 形状：%s", "Import LN shape: %s") % name,
-                               lambda root: ns.shape_from_ln_design(root, name, controls, base_ln=base,
-                                                                      include_head=inc, outline_pct=op))
-        if res:
-            self.app.set_status(_tr("已导入 LN 形状：%s（底形 %s）", "Imported LN shape: %s (base %s)") % (res["name"], base))
+            try:
+                nt = getattr(getattr(self.app, "tab_notes", None), "notes", None)
+                if nt is not None:
+                    nt.tap_choice = ("shape", res["name"]); nt.ln_choice = ("shape", res["name"]); nt.refresh_all()
+            except Exception:
+                pass
+            self.app.set_status(_tr("已保存形状：%s（Tap + H + LN 同一记录，配色可任选）",
+                                    "Saved shape: %s (Tap + H + LN in one record; any palette works)") % res["name"])
 
     def import_palette(self):
         try:
@@ -251,46 +236,23 @@ class NoteDesignerTab(ttk.Frame):
 
     def _build_common(self, root, base_name, controls, op):
         from data import note_studio as ns_
-        tap_name = base_name + " Tap"
-        ln_name = base_name + " LN"
-        pal_name = base_name + " Palette"
-        tap = ns_.shape_from_tap_design(root, tap_name, controls, op)
-        ln = ns_.shape_from_ln_design(root, ln_name, controls, base_ln=self.ln_base.get(),
-                                     include_head=bool(self.include_head.get()), outline_pct=op)
-        pal = ns_.palette_from_design(root, pal_name, controls, outline=self.outline_color)
-        sch = ns_.generate_schemes(root, tap_shape=tap["name"], ln_shape=ln["name"],
-                                   palette_id=pal["id"], tap=True, ln=True,
-                                   names={"tap": base_name + " - Tap", "ln": base_name + " - LN"})
-        return sch
+        shape = ns_.shape_from_design(root, base_name + " Shape", controls,
+                                      base_ln=self.ln_base.get() or "LN- square", include_head=True, outline_pct=op)
+        pal = ns_.palette_from_design(root, base_name + " Palette", controls, outline=self.outline_color)
+        whole = ns_.save_whole_scheme(root, shape["name"], shape["name"], pal["id"], name=base_name)
+        return whole
 
     def import_common_scheme(self):
         try:
             controls = self._controls(); op = self._outline_pct_value()
         except Exception as e:
             messagebox.showwarning(_tr("Note 设计", "Note designer"), str(e)); return
-        base_name = self._ask_name(_tr("导入为通用方案", "Import as general scheme"), "My Scheme")
+        base_name = self._ask_name(_tr("保存为整套方案", "Save as whole scheme"), "My Scheme")
         if not base_name:
             return
         base_name = base_name.strip()
-        res = self._run_import("note_studio.import_scheme", _tr("导入通用方案：%s", "Import general scheme: %s") % base_name,
+        res = self._run_import("note_studio.import_scheme", _tr("保存整套方案：%s", "Save whole scheme: %s") % base_name,
                                lambda root: self._build_common(root, base_name, controls, op))
         if res:
-            self.app.set_status(_tr("已导入通用方案：%s（Tap / LN 快照；形状与配色也已加入库）",
-                                    "Imported general scheme: %s (Tap/LN snapshots; shapes & palette added to libraries)") % base_name)
-
-    def import_fixed_scheme(self):
-        try:
-            controls = self._controls(); op = self._outline_pct_value()
-        except Exception as e:
-            messagebox.showwarning(_tr("Note 设计", "Note designer"), str(e)); return
-        name = self._ask_name(_tr("导入为专用方案", "Import as special scheme"), "My Special")
-        if not name:
-            return
-        base = self.ln_base.get(); inc = bool(self.include_head.get()); outline = self.outline_color
-        res = self._run_import("note_studio.import_special", _tr("导入专用方案：%s", "Import special scheme: %s") % name,
-                               lambda root: ns.save_fixed_from_design(root, name, controls, base_ln=base,
-                                                                      include_head=inc, outline_pct=op,
-                                                                      outline_color=outline))
-        if res:
-            self.app.set_status(_tr("已导入专用方案：%s（固定彩色位图，不可被配色覆盖）",
-                                    "Imported special scheme: %s (fixed bitmap; palette cannot recolour it)") % res["name"])
+            self.app.set_status(_tr("已保存整套方案：%s（整套：配色 + Tap 轮廓 + LN 轮廓；同一形状与配色也已加入库）",
+                                    "Saved whole scheme: %s (palette + Tap silhouette + LN silhouette; the same shape and palette are added to the libraries)") % base_name)

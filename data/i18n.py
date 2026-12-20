@@ -333,6 +333,8 @@ _ZH = {
         "提示：参数保持默认值的格子不算自定义，沿用 Notes 当前方案；已自定义的格子改回默认值再点「应用全部」会撤销该格覆盖、恢复其 Notes 基准。",
     "Cell: %s — %s": "当前格：%s — %s",
     "Not customized — follows the current Notes scheme.": "未自定义（沿用 Notes 当前方案）",
+    "Draft changed — kept in these nine cells; click the green “Save current design as…” button to save it as a palette, shape or whole scheme.":
+        "草稿已修改 — 改动保留在这九个格子里；要保存成配色、形状或整套方案，请点击上方绿色「保存当前设计为…」按钮。",
     "Unsaved changes: will be written for this cell on Apply all.": "参数已修改，点「应用全部」后写入该格",
     "Customized (stored); equals default now — Apply all will drop this cell's override and restore Notes baseline.":
         "已自定义（已存储）；当前参数已回到默认值 — 点「应用全部」将撤销该格覆盖并恢复 Notes 基准。",
@@ -386,11 +388,11 @@ _ZH = {
     # ---- dev9: Custom Note moved to the Note designer tab ----
     "Open Note designer": "打开 Note 设计",
     "The Custom Note editor has moved to the Note designer tab. There you can import your design as a Tap shape, LN shape, palette or whole scheme.":
-        "自定义 Note 编辑器已搬到「Note 设计」页。在那里可以把设计导入为 Tap 形状、LN 形状、配色或整体方案。",
+        "自定义 Note 编辑器已搬到「Note 设计」页。在那里可以把设计导入为 Tap 形状、LN 形状、配色或整套方案。",
     "Hint: the nine cells are a draft for import. Use the import buttons above to save them as a Tap shape, LN shape, palette or whole scheme; importing also clears any old temporary Custom Note override.":
-        "提示：九格是导入用的草稿；用上方「导入为…」保存为 Tap 形状、LN 形状、配色或整体方案；导入会同时清掉旧的临时自定义 Note 覆盖。",
+        "提示：九格是导入用的草稿；用上方「导入为…」保存为 Tap 形状、LN 形状、配色或整套方案；导入会同时清掉旧的临时自定义 Note 覆盖。",
     "Hint: the nine cells are a draft. Use the “Save current design as…” menu above to save them as a Tap shape, LN shape, palette or whole scheme; saving also clears any old temporary Custom Note override.":
-        "提示：九格是设计草稿；用上方「保存当前设计为…」菜单保存为 Tap 形状、LN 形状、配色或整体方案；保存时会同时清掉旧的临时自定义 Note 覆盖。",
+        "提示：九格是设计草稿；用上方「保存当前设计为…」菜单保存为 Tap 形状、LN 形状、配色或整套方案；保存时会同时清掉旧的临时自定义 Note 覆盖。",
     "Could not generate ring textures: invalid or missing ColumnWidth in the %dK section": "无法生成环/框贴图：%dK 段的 ColumnWidth 无效或缺失",
     "Could not generate ring textures: ColumnWidth %s in the %dK section is out of range (must be 1-480)": "无法生成环/框贴图：%dK 段的 ColumnWidth = %s 超出范围（需在 1–480）",
     "ColumnWidth generator — Fixed Lane (per-lane width)": "列宽一键生成 — Fixed Lane（每轨宽度）",

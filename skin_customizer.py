@@ -4767,7 +4767,7 @@ class TweaksTab(ttk.Frame):
                               command=lambda tg=target: self._note_select_cell(tg))
                 b.grid(row=ri + 1, column=ci + 1, padx=2, pady=2, sticky="ew")
                 self._note_btns[target] = b
-        self._n_hint = tk.Label(parent, text="", anchor="w", fg="#555", justify="left", wraplength=620)
+        self._n_hint = tk.Label(parent, text="", anchor="w", fg="#555", justify="left", wraplength=560)
         self._n_hint.pack(anchor="w", padx=8, pady=(3, 2))
 
         # 颜色（沿用 Combo/Hit 的 RGB/HSL/OKLCH/取色控件）
@@ -4800,7 +4800,7 @@ class TweaksTab(ttk.Frame):
         self._n_lock_cb.pack(side="left")
         tk.Label(parent, text=t("Hint: the nine cells are a draft. Use the “Save current design as…” menu above to save them as a Tap shape, "
                               "LN shape, palette or whole scheme; saving also clears any old temporary Custom Note override."),
-                 fg="#555", font=("Segoe UI", 8), wraplength=620, justify="left").pack(anchor="w", padx=8, pady=(0, 4))
+                 fg="#555", font=("Segoe UI", 8), wraplength=560, justify="left").pack(anchor="w", padx=8, pady=(0, 4))
 
     def _build_judge_ui(self, parent):
         lf = tk.LabelFrame(parent, text=t("Judgement line style"))
@@ -4915,23 +4915,13 @@ class TweaksTab(ttk.Frame):
 
     def _note_update_hint(self):
         tgt = self._note_cell
-        applied = tgt in self._note_applied
         cur = self._note_controls.get(tgt) or self._note_defaults.get(tgt) or {}
         default = self._note_defaults.get(tgt) or {}
         cur_n = _nc.normalize_params(tgt, cur)
-        if applied:
-            stored = _nc.normalize_params(tgt, self._note_applied_params.get(tgt) or {})
-            if _nc.params_equal(cur_n, stored):
-                state_txt = t("Customized (applied) — this cell overrides the Notes baseline.")
-            elif _nc.params_equal(cur_n, default):
-                state_txt = t("Customized (stored); equals default now — Apply will drop this cell's override and restore Notes baseline.")
-            else:
-                state_txt = t("Customized; new parameter changes are not applied yet — click Apply.")
+        if _nc.params_equal(cur_n, default):
+            state_txt = t("Not customized — follows the current Notes scheme.")
         else:
-            if _nc.params_equal(cur_n, default):
-                state_txt = t("Not customized — follows the current Notes scheme.")
-            else:
-                state_txt = t("Unsaved changes: will be written for this cell when you click Apply.")
+            state_txt = t("Draft changed — kept in these nine cells; click the green “Save current design as…” button to save it as a palette, shape or whole scheme.")
         self._n_hint.configure(text=t("Cell: %s — %s") % (_nc.TARGET_LABELS[tgt], state_txt))
 
     def _note_select_cell(self, tgt):

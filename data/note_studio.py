@@ -357,14 +357,34 @@ def _unique_shape_name(state, name, exclude_name=None):
     return "%s (%d)" % (name, i)
 
 
+def _shape_part(entry, kind):
+    """把一个 'both' 整体形状拆成 tap/ln 视图；普通形状原样返回对应半边。"""
+    if not isinstance(entry, dict):
+        return None
+    k = entry.get("kind")
+    if k == kind:
+        return copy.deepcopy(entry)
+    if k == "both":
+        sub = entry.get(kind)
+        if not isinstance(sub, dict):
+            return None
+        out = copy.deepcopy(sub)
+        out["kind"] = kind
+        out["name"] = entry.get("name")
+        out["id"] = entry.get("id")
+        out["builtin"] = False
+        return out
+    return None
+
+
 def all_tap_shapes(state):
     out = []
     for n in BUILTIN_TAP_SHAPES:
         s = copy.deepcopy(BUILTIN_SHAPES[n]); s["name"] = n; s["builtin"] = True
         out.append(s)
     for sid in sorted(state.get("custom_shapes") or {}):
-        s = copy.deepcopy(state["custom_shapes"][sid])
-        if s.get("kind") == "tap":
+        s = _shape_part(state["custom_shapes"][sid], "tap")
+        if s is not None:
             out.append(s)
     return out
 
@@ -375,8 +395,8 @@ def all_ln_shapes(state):
         s = copy.deepcopy(BUILTIN_SHAPES[n]); s["name"] = n; s["builtin"] = True
         out.append(s)
     for sid in sorted(state.get("custom_shapes") or {}):
-        s = copy.deepcopy(state["custom_shapes"][sid])
-        if s.get("kind") == "ln":
+        s = _shape_part(state["custom_shapes"][sid], "ln")
+        if s is not None:
             out.append(s)
     return out
 
@@ -391,8 +411,15 @@ def shape_by_name(state, name, kind=None):
             return None
         return s
     for s in (state.get("custom_shapes") or {}).values():
-        if s.get("name") == name and (kind is None or s.get("kind") == kind):
-            return copy.deepcopy(s)
+        if s.get("name") != name:
+            continue
+        if kind is None:
+            if s.get("kind") in ("tap", "ln"):
+                return copy.deepcopy(s)
+            continue
+        part = _shape_part(s, kind)
+        if part is not None:
+            return part
     return None
 
 
@@ -400,8 +427,8 @@ def save_custom_shape(root, desc):
     """保存自定义形状（来自 Note 设计器 / 导入）；返回稳定描述。"""
     state = load_state(root)
     kind = desc.get("kind")
-    if kind not in ("tap", "ln"):
-        raise ValueError("shape kind must be tap or ln")
+    if kind not in ("tap", "ln", "both"):
+        raise ValueError("shape kind must be tap, ln or both")
     name = _unique_shape_name(state, desc.get("name"), exclude_name=desc.get("name") if desc.get("id") else None)
     sid = desc.get("id") or ("shp_" + _short_hash({"name": name, "kind": kind, "t": time.time()}))
     entry = copy.deepcopy(desc)
@@ -454,6 +481,16 @@ def shape_from_ln_design(root, name, controls, base_ln="LN- square",
     return save_custom_shape(root, desc)
 
 
+def shape_from_design(root, name, controls, base_ln="LN- square",
+                      include_head=True, outline_pct=0.0):
+    """九格整体 → 一个自定义形状（同时含 Tap + H + LN 几何；不含颜色/透明度）。"""
+    tap = _tap_desc_from_controls(name, controls, outline_pct, False)
+    ln = _ln_desc_from_controls(name, controls, base_ln, include_head, outline_pct)
+    desc = {"kind": "both", "name": name, "tap": tap, "ln": ln,
+            "outline_pct": round(max(0.0, min(45.0, float(outline_pct or 0.0))), 2)}
+    return save_custom_shape(root, desc)
+
+
 def _ln_desc_from_controls(name, controls, base_ln="LN- square",
                            include_head=False, outline_pct=0.0):
     base = BUILTIN_SHAPES.get(base_ln if base_ln in LN_BASE_CHOICES else "LN- square")
@@ -488,41 +525,6 @@ def all_fixed_schemes(state):
     for f in state.get("fixed_schemes") or []:
         out.append(copy.deepcopy(f))
     return out
-
-
-def save_fixed_from_design(root, name, controls, base_ln="LN- square",
-                           include_head=True, outline_pct=0.0, outline_color=OUTLINE_DEFAULT):
-    """把 Note 设计器当前整体（形状+颜色+描边）固化为专用方案（固定彩色位图）。"""
-    state = load_state(root)
-    nm = (name or "").strip() or "My Special"
-    taken = {f.get("name") for f in all_fixed_schemes(state)}
-    if nm in taken:
-        i = 2
-        while "%s (%d)" % (nm, i) in taken:
-            i += 1
-        nm = "%s (%d)" % (nm, i)
-    pal = {"colors": _palette_colors_from_controls(controls),
-           "outline": norm_hex_rgb(outline_color, OUTLINE_DEFAULT)}
-    tap_shape = _tap_desc_from_controls("special tap", controls, outline_pct, False)
-    ln_shape = _ln_desc_from_controls("special ln", controls, base_ln, include_head, outline_pct)
-    fid = "fx_" + _short_hash({"name": nm, "controls": controls, "t": time.time()})
-    out_dir = "%s/fixed/%s" % (STUDIO_DIR, fid)
-    files = []
-    for typ in TAP_TYPES:
-        base = NOTE_BASE[typ]
-        imgs = [(base + ".png", render_tap_image(tap_shape, pal, typ, "tap")),
-                (base + "H.png", render_tap_image(tap_shape, pal, typ, "head")),
-                (base + "L.png", render_ln_body(ln_shape, pal, typ))]
-        for fn, im in imgs:
-            rel = "%s/%s" % (out_dir, fn)
-            _atomic_write(os.path.join(root, *rel.split("/")), _png_bytes(im))
-            files.append(rel)
-    entry = {"id": fid, "name": nm, "kind": "fixed", "builtin": False,
-             "fixed": "design", "dir_rel": out_dir, "files": sorted(files),
-             "created": int(time.time())}
-    state["fixed_schemes"].append(entry)
-    save_state(root, state)
-    return copy.deepcopy(entry)
 
 
 def import_fixed_from_folder(root, name, folder):
@@ -624,7 +626,14 @@ def generate_schemes(root, tap_shape=None, ln_shape=None, palette_id=None, tap=T
 def delete_scheme(root, scheme_id):
     state = load_state(root)
     before = len(state["schemes"])
-    state["schemes"] = [s for s in state["schemes"] if s.get("id") != scheme_id]
+    sid = scheme_id
+    target = next((s for s in state["schemes"] if s.get("id") == scheme_id), None)
+    if target and target.get("kind") == "whole":
+        # 整套方案由它自己的两个隐藏半快照组成；删整套时一并清理，避免留下孤儿
+        state["schemes"] = [s for s in state["schemes"]
+                            if s.get("id") not in {sid, target.get("tap_scheme"), target.get("ln_scheme")}]
+    else:
+        state["schemes"] = [s for s in state["schemes"] if s.get("id") != scheme_id]
     if len(state["schemes"]) != before:
         save_state(root, state)
         return True
@@ -636,6 +645,46 @@ def scheme_by_id(state, sid):
         if s.get("id") == sid:
             return copy.deepcopy(s)
     return None
+
+
+def all_whole_schemes(state):
+    return [copy.deepcopy(s) for s in state.get("schemes", []) if s.get("kind") == "whole"]
+
+
+def whole_scheme_by_id(state, sid):
+    for s in state.get("schemes", []):
+        if s.get("kind") == "whole" and s.get("id") == sid:
+            return copy.deepcopy(s)
+    return None
+
+
+def save_whole_scheme(root, tap_shape, ln_shape, palette_id, name=None):
+    """当前 配色 + Tap 轮廓 + LN 轮廓 → 一条“整套方案”记录（快照）。"""
+    state = load_state(root)
+    pal = palette_by_id(state, palette_id)
+    if not pal:
+        raise ValueError("palette not found: %r" % (palette_id,))
+    ts = tap_shape if isinstance(tap_shape, dict) else shape_by_name(state, tap_shape, "tap")
+    ls = ln_shape if isinstance(ln_shape, dict) else shape_by_name(state, ln_shape, "ln")
+    if not ts:
+        raise ValueError("tap shape not found: %r" % (tap_shape,))
+    if not ls:
+        raise ValueError("ln shape not found: %r" % (ln_shape,))
+    wanted = (name or "").strip() or "%s · %s + %s" % (pal.get("name", "Palette"), ts.get("name", "Tap"), ls.get("name", "LN"))
+    taken = {s.get("name") for s in state["schemes"]}
+    nm = wanted
+    i = 2
+    while nm in taken:
+        nm = "%s (%d)" % (wanted, i); i += 1
+    halves = generate_schemes(root, tap_shape=ts, ln_shape=ls, palette_id=palette_id, tap=True, ln=True,
+                              names={"tap": nm + " - Tap", "ln": nm + " - LN"})
+    state = load_state(root)
+    wid = "wh_" + _short_hash({"tap": halves["tap"]["id"], "ln": halves["ln"]["id"], "name": nm, "t": time.time()})
+    ent = {"id": wid, "name": nm, "kind": "whole",
+           "tap_scheme": halves["tap"]["id"], "ln_scheme": halves["ln"]["id"], "created": int(time.time())}
+    state["schemes"].append(ent)
+    save_state(root, state)
+    return copy.deepcopy(ent)
 
 
 # --------------------------------------------------------------------------- #
