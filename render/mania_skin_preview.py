@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 from PIL import Image, ImageChops, ImageTk
 
@@ -344,6 +345,10 @@ class SkinPreview:
         try:
             with Image.open(path) as raw:
                 img = raw.convert("RGBA")
+            slice_match = re.search(r"\.__pvslice_(top|bottom)_(\d+)\.png$", os.path.basename(path))
+            if slice_match:
+                img._skin_preview_slice = slice_match.group(1)
+                img._skin_full_height = int(slice_match.group(2))
             if img.size[0] <= 0 or img.size[1] <= 0:
                 img = Image.new("RGBA", (1, 1))
             if self.files.is_hd_path(path):
@@ -420,8 +425,9 @@ class SkinPreview:
         iw, ih = img.size
         if iw <= 0 or ih <= 0:
             return None, 0
+        full_ih = int(getattr(img, "_skin_full_height", ih))
         k = note_ref_w / iw                 # 公共缩放比
-        tile_h = ih * k * scale             # 单张 body 等比后的高度（像素）
+        tile_h = full_ih * k * scale        # 单张 body 等比后的高度（像素）
         if note_body_style == 0:
             # 拉伸样式：单张图直接拉伸填满（不保持宽高比）
             body_img = img.resize((max(1, int(body_w)), max(1, int(target_h))),

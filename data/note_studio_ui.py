@@ -432,6 +432,24 @@ class NotesTab(ttk.Frame):
         ln = {"shape": sh, "palette": pal} if sh else None
         return {"tap": tap, "ln": ln, "palette": pal}
 
+    def _ln_preview_clip(self):
+        """Preview-only LN body slice: top for style 1, bottom for style 2, full for stretch."""
+        ini = self._preview_ini
+        if ini is None:
+            return None
+        try:
+            keys = 7 if ini.mania_for(7) is not None else 4
+            sec = ini.mania_for(keys)
+            raw = sec.get("NoteBodyStyle") if sec is not None else None
+            style = 1 if raw in (None, "") else int(float(str(raw).strip()))
+        except Exception:
+            return None
+        if style == 1:
+            return ("top", ns.LN_PREVIEW_SLICE_ROWS)
+        if style == 2:
+            return ("bottom", ns.LN_PREVIEW_SLICE_ROWS)
+        return None
+
     def refresh_preview(self):
         if self._busy or not self.winfo_exists() or self._designer_is_active():
             return
@@ -443,7 +461,8 @@ class NotesTab(ttk.Frame):
             if cand.get("fixed"):
                 key = json.dumps({"fixed": cand["fixed"]["id"]}, sort_keys=True)
             else:
-                parts = {}
+                clip = self._ln_preview_clip()
+                parts = {"clip": clip}
                 for side in ("tap", "ln"):
                     c = cand.get(side) or {}
                     parts[side] = ["raw", c.get("shape"),
@@ -459,7 +478,8 @@ class NotesTab(ttk.Frame):
                 else:
                     ov = ns.preview_overrides(root, sub,
                                               tap_scheme=cand.get("tap"), ln_scheme=cand.get("ln"),
-                                              tap_palette=pal, ln_palette=pal)
+                                              tap_palette=pal, ln_palette=pal,
+                                              ln_body_clip=clip)
                 self._preview_cache[key] = ov
             self._draw_overrides(ov, cand)
             self._update_hint(cand)
@@ -512,13 +532,15 @@ class NotesTab(ttk.Frame):
         try:
             self._load_preview_ini()
             spec = designer.preview_spec()
-            key = json.dumps(spec, sort_keys=True, ensure_ascii=False, default=str)
+            clip = self._ln_preview_clip()
+            key = json.dumps({"spec": spec, "clip": clip}, sort_keys=True, ensure_ascii=False, default=str)
             ov = self._designer_preview_cache.get(key)
             if ov is None:
                 sub = os.path.join(self._preview_dir, "d%d" % len(self._designer_preview_cache))
                 ov = ns.preview_overrides(self.app.output_root, sub,
                                           tap_shape=spec["tap"], ln_shape=spec["ln"],
-                                          tap_palette=spec["palette"], ln_palette=spec["palette"])
+                                          tap_palette=spec["palette"], ln_palette=spec["palette"],
+                                          ln_body_clip=clip)
                 self._designer_preview_cache[key] = ov
             cand = {"tap": {"shape": spec["tap"], "palette": spec["palette"]},
                     "ln": {"shape": spec["ln"], "palette": spec["palette"]},

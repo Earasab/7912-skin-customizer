@@ -36,6 +36,7 @@ PXU = _nc.PXU                 # 3.2 px / 逻辑单位
 BASE_W = _nc.BASE_W           # 74.0
 CANVAS_W = _nc.CANVAS_W       # 237
 LN_HEIGHT = 32800
+LN_PREVIEW_SLICE_ROWS = 8192
 PERCY_MASK_NAME = "ln_percy.png"
 PERCY_DEFAULT_THROW = 95
 PERCY_MIN_THROW = 0
@@ -1056,7 +1057,7 @@ def _ln_body_colour_key(shape, typ):
     return typ + "L"
 
 
-def render_ln_body(shape, palette, typ, percy_throw_px=None):
+def render_ln_body(shape, palette, typ, percy_throw_px=None, max_rows=None, slice_from="top"):
     """渲染 LN 身体（typ: 1/2/S）；实心身体取配色 L 槽，细线形取 H 槽。"""
     mask_name = _ln_base_mask(shape)
     if not mask_name:
@@ -1066,6 +1067,9 @@ def render_ln_body(shape, palette, typ, percy_throw_px=None):
         px = PERCY_DEFAULT_THROW if percy_throw_px is None else norm_percy_throw(percy_throw_px)
         if px != PERCY_DEFAULT_THROW:
             mask = _percy_throw_rows(mask, px)
+    if max_rows is not None and mask.shape[0] > int(max_rows):
+        rows = max(1, int(max_rows))
+        mask = mask[-rows:] if slice_from == "bottom" else mask[:rows]
     if shape.get("builtin"):
         width_pct = float(shape.get("width", 95.24))
     else:
@@ -1415,7 +1419,8 @@ def _write_preview_file(out_dir, name, im):
 
 def preview_overrides(root, out_dir, tap_shape=None, ln_shape=None,
                       tap_palette=None, ln_palette=None,
-                      tap_scheme=None, ln_scheme=None, fixed_scheme=None):
+                      tap_scheme=None, ln_scheme=None, fixed_scheme=None,
+                      ln_body_clip=None):
     """为 Notes 7K 预览生成候选素材，返回 {默认素材基名: 文件路径}。
 
     素材基名如 mania-note1 / mania-note2 / mania-noteS / mania-note1H / ... / mania-note1L。
@@ -1469,9 +1474,15 @@ def preview_overrides(root, out_dir, tap_shape=None, ln_shape=None,
     ln_palette = ln_scheme["palette"] if ln_scheme else ln_palette
     if ln_shape and ln_palette:
         percy_throw_px = get_percy_throw_px(root, state)
+        clip_from, clip_rows = (ln_body_clip if ln_body_clip else (None, None))
         for typ in TAP_TYPES:
-            im = render_ln_body(ln_shape, ln_palette, typ, percy_throw_px=percy_throw_px)
-            ov[_base(typ, "L")] = _write_preview_file(out_dir, _base(typ, "L") + ".png", im)
+            im = render_ln_body(ln_shape, ln_palette, typ, percy_throw_px=percy_throw_px,
+                                max_rows=clip_rows, slice_from=clip_from or "top")
+            if clip_rows:
+                lname = "%sL.__pvslice_%s_%d.png" % (_base(typ), clip_from, LN_HEIGHT)
+            else:
+                lname = _base(typ) + "L.png"
+            ov[_base(typ, "L")] = _write_preview_file(out_dir, lname, im)
             him = render_ln_head(ln_shape, ln_palette, typ)
             if him is not None:
                 ov[_base(typ, "H")] = _write_preview_file(out_dir, _base(typ, "H") + ".png", him)
