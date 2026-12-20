@@ -4619,7 +4619,7 @@ def selftest(model, root, presets_dir=None):
 class TweaksTab(ttk.Frame):
     """Combo 数字（一组）与 mania hit 贴图（逐个）：颜色（乘色）/ 透明度 / 缩放。
 
-    Combo 的 @2x 可连锁跟随缩放（默认），取消后可单独调 @2x 缩放。
+    Combo 的普通图与 @2x 图使用同一个缩放值（不再单独调 @2x）。
     应用会覆盖根目录文件（源 = Custom/orig 出厂快照，保证幂等）；可还原为默认。
     """
 
@@ -4690,8 +4690,6 @@ class TweaksTab(ttk.Frame):
         self._c_rgb = [255, 255, 255]
         self._c_alpha = tk.DoubleVar(value=100.0)
         self._c_scale = tk.DoubleVar(value=100.0)
-        self._c_lock = tk.BooleanVar(value=True)
-        self._c_scale2x = tk.DoubleVar(value=100.0)
         self._build_color_inputs(lf_c, "combo", self._c_rgb, self._c_mode)
         row = tk.Frame(lf_c)
         row.pack(fill="x", padx=6, pady=(4, 0))
@@ -4699,10 +4697,6 @@ class TweaksTab(ttk.Frame):
         self._pct_scale(row, self._c_alpha, lambda: self._refresh("combo"), 0, 100, 130)
         tk.Label(row, text=t("Scale:")).pack(side="left", padx=(8, 0))
         self._pct_scale(row, self._c_scale, lambda: self._refresh("combo"), 10, 300, 150)
-        tk.Checkbutton(row, text=t("@2x follows scale"), variable=self._c_lock,
-                       command=lambda: self._refresh("combo")).pack(side="left", padx=(10, 0))
-        tk.Label(row, text=t("@2x scale:")).pack(side="left")
-        self._pct_scale(row, self._c_scale2x, lambda: self._refresh("combo"), 10, 300, 120)
         prev = tk.Frame(lf_c)
         prev.pack(fill="x", padx=6, pady=(4, 8))
         self._c_prev = tk.Label(prev, bg="#181a20")
@@ -4823,29 +4817,34 @@ class TweaksTab(ttk.Frame):
         self._n_hint = tk.Label(mat, text="", anchor="w", fg="#555", justify="left", wraplength=540)
         self._n_hint.pack(anchor="w", padx=8, pady=(2, 3))
 
-        # ---------------- ① 配色：左上颜色模式 / 右上描边 / 下方横向透明度 ----------------
-        pal_lf = tk.LabelFrame(parent, text=t("① Palette — colour, outline and opacity"))
+        # ---------------- ① 配色：左列 Note 本体/描边，右侧纵向透明度 ----------------
+        pal_lf = tk.LabelFrame(parent, text=t("① Palette"))
         pal_lf.pack(fill="x", padx=8, pady=(0, 3))
-        ptop = tk.Frame(pal_lf)
-        ptop.pack(fill="x", padx=2, pady=(3, 0))
-        self._n_color_wrap = tk.Frame(ptop)
-        self._n_color_wrap.pack(side="left", anchor="n", fill="x", expand=True)
-        self._build_color_inputs(self._n_color_wrap, "note", self._n_rgb, self._n_mode)
-        outline_cell = tk.Frame(ptop)
-        outline_cell.pack(side="right", anchor="n", padx=(4, 4))
-        tk.Label(outline_cell, text=t("Outline (Tap / H; L has none; 0 = off)"),
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        orow = tk.Frame(outline_cell)
-        orow.pack(anchor="w", pady=(4, 0))
-        tk.Label(orow, text=t("Width %:")).pack(side="left")
-        tk.Entry(orow, textvariable=d.outline_pct, width=5).pack(side="left", padx=(2, 6))
-        d.outline_btn = tk.Button(orow, text=d.outline_color, width=8, command=d._pick_outline,
-                                  bg=d.outline_color, fg="#111111")
+        pal_cols = tk.Frame(pal_lf)
+        pal_cols.pack(fill="x", padx=4, pady=(4, 4))
+        left_col = tk.Frame(pal_cols)
+        left_col.pack(side="left", anchor="n", fill="x", expand=True)
+        body_lf = tk.LabelFrame(left_col, text=t("Note body"))
+        body_lf.pack(fill="x", pady=(0, 4))
+        self._n_color_wrap = body_lf
+        self._build_color_inputs(body_lf, "note", self._n_rgb, self._n_mode)
+        out_lf = tk.LabelFrame(left_col, text=t("Outline"))
+        out_lf.pack(fill="x")
+        orow_w = tk.Frame(out_lf)
+        orow_w.pack(fill="x", padx=6, pady=(3, 0))
+        tk.Label(orow_w, text=t("Width %:")).pack(side="left")
+        tk.Entry(orow_w, textvariable=d.outline_pct, width=5).pack(side="left", padx=(2, 6))
+        tk.Label(orow_w, text=t("0 = off")).pack(side="left")
+        orow_h = tk.Frame(out_lf)
+        orow_h.pack(fill="x", padx=6, pady=(3, 5))
+        tk.Label(orow_h, text="Hex:").pack(side="left")
+        d.outline_hex_entry = tk.Entry(orow_h, textvariable=d.outline_hex, width=9)
+        d.outline_hex_entry.pack(side="left", padx=(2, 6))
+        d.outline_btn = tk.Button(orow_h, text=t("Pick…"), command=d._pick_outline)
         d.outline_btn.pack(side="left")
-        oprow = tk.Frame(pal_lf)
-        oprow.pack(fill="x", padx=8, pady=(4, 5))
-        tk.Label(oprow, text=t("Opacity (applies to colour and outline):")).pack(side="left")
-        self._n_opacity_sc = self._pct_scale(oprow, self._n_opacity,
+        op_lf = tk.LabelFrame(pal_cols, text=t("Opacity"))
+        op_lf.pack(side="left", anchor="n", fill="y", padx=(6, 0))
+        self._n_opacity_sc = self._pct_scale(op_lf, self._n_opacity,
                                              lambda: self._note_on_scale("opacity"), 0, 100, 130)
 
         # ---------------- ② 形状：几何 + LN 底型（在 ① 配色 下方） ----------------
@@ -4883,17 +4882,25 @@ class TweaksTab(ttk.Frame):
         save_lf.pack(fill="x", padx=8, pady=(1, 6))
         srow = tk.Frame(save_lf)
         srow.pack(fill="x", padx=6, pady=(4, 2))
-        tk.Button(srow, text=t("Save palette"), command=d.import_palette,
+        # 两个按钮放在同尺寸容器内用 place 填满：Button 与 Menubutton 原生高度/边框不同，这样保证外观完全同大
+        pal_slot = tk.Frame(srow, width=116, height=30)
+        pal_slot.pack_propagate(False); pal_slot.pack(side="left")
+        tk.Button(pal_slot, text=t("Save palette"), command=d.import_palette,
                   bg="#2e7d32", fg="white", activebackground="#1b5e20", activeforeground="white",
-                  padx=10, pady=2).pack(side="left")
-        shape_menu = tk.Menubutton(srow, text=t("Save shape") + " ▾", relief="raised",
-                                   bg="#2e7d32", fg="white", activebackground="#1b5e20",
-                                   activeforeground="white", padx=10, pady=2)
+                  font=("Segoe UI", 9, "bold"), padx=10, pady=2, anchor="center",
+                  relief="raised", bd=2).place(x=0, y=0, relwidth=1, relheight=1)
+        shape_slot = tk.Frame(srow, width=116, height=30)
+        shape_slot.pack_propagate(False); shape_slot.pack(side="left", padx=(6, 0))
+        shape_menu = tk.Menubutton(shape_slot, text=t("Save shape") + " ▾", indicatoron=0,
+                                   relief="raised", bd=2, bg="#2e7d32", fg="white",
+                                   activebackground="#1b5e20", activeforeground="white",
+                                   font=("Segoe UI", 9, "bold"), padx=10, pady=2,
+                                   anchor="center")
         sm = tk.Menu(shape_menu, tearoff=0)
-        sm.add_command(label=t("Save as Tap shape…"), command=lambda: d.import_shape("tap"))
-        sm.add_command(label=t("Save as LN shape…"), command=lambda: d.import_shape("ln"))
+        sm.add_command(label=t("Save Tap shape only"), command=lambda: d.import_shape("tap"))
+        sm.add_command(label=t("Save LN shape only"), command=lambda: d.import_shape("ln"))
         shape_menu.configure(menu=sm)
-        shape_menu.pack(side="left", padx=(6, 0))
+        shape_menu.place(x=0, y=0, relwidth=1, relheight=1)
         tk.Checkbutton(srow, text=t("Store Note H in the LN shape"), variable=d.save_h_ln,
                        command=d._refresh_preview).pack(side="left", padx=(10, 0))
         d.save_hint_var = tk.StringVar(value=t("Default: Note H is saved to the Tap shape. Tick the box to include H when saving an LN shape."))
@@ -5085,7 +5092,7 @@ class TweaksTab(ttk.Frame):
 
     @staticmethod
     def _default_combo_params():
-        return {"color": "#ffffff", "alpha": 1.0, "scale": 100.0, "lock_2x": True, "scale_2x": 100.0}
+        return {"color": "#ffffff", "alpha": 1.0, "scale": 100.0}
 
     @staticmethod
     def _default_hit_params():
@@ -5242,7 +5249,6 @@ class TweaksTab(ttk.Frame):
             return False
         self._c_rgb = [255, 255, 255]
         self._c_alpha.set(100.0); self._c_scale.set(100.0)
-        self._c_lock.set(True); self._c_scale2x.set(100.0)
         self._sync_inputs("combo")
         self._c_status.configure(text=(t("Restored %d file(s)") % n) if n else t("Already at defaults."))
         self._refresh("combo")
@@ -5379,8 +5385,8 @@ class TweaksTab(ttk.Frame):
     # -- 参数 -------------------------------------------------------------- #
     def _load_params(self):
         d = _tw.load_tweaks(self.app.output_root)
-        return {"combo": dict({"color": "#ffffff", "alpha": 1.0, "scale": 100.0,
-                               "lock_2x": True, "scale_2x": 100.0}, **(d.get("combo") or {})),
+        return {"combo": dict({"color": "#ffffff", "alpha": 1.0, "scale": 100.0},
+                              **(d.get("combo") or {})),
                 "hit": {k: dict({"color": "#ffffff", "alpha": 1.0, "scale": 100.0},
                                 **((d.get("hit") or {}).get(k) or {})) for k in _tw.HIT_FILES}}
 
@@ -5390,9 +5396,7 @@ class TweaksTab(ttk.Frame):
             return True
         return (str(c.get("color", "#ffffff")).lower() == "#ffffff"
                 and abs(float(c.get("alpha", 1.0)) - 1.0) < 1e-4
-                and abs(float(c.get("scale", 100.0)) - 100.0) < 1e-2
-                and bool(c.get("lock_2x", True))
-                and abs(float(c.get("scale_2x", 100.0)) - 100.0) < 1e-2)
+                and abs(float(c.get("scale", 100.0)) - 100.0) < 1e-2)
 
     @staticmethod
     def _is_default_hit(h):
@@ -5439,8 +5443,6 @@ class TweaksTab(ttk.Frame):
         self._c_rgb = list(_tw.hex_to_rgb(c.get("color", "#ffffff")))
         self._c_alpha.set(float(c.get("alpha", 1.0)) * 100.0)
         self._c_scale.set(float(c.get("scale", 100.0)))
-        self._c_lock.set(bool(c.get("lock_2x", True)))
-        self._c_scale2x.set(float(c.get("scale_2x", 100.0)))
         self._sync_inputs("combo")
         self._load_hit_controls()
 
@@ -5459,53 +5461,23 @@ class TweaksTab(ttk.Frame):
 
     # -- 颜色输入（RGB / HSL / OKLCH） ------------------------------------- #
     def _build_color_inputs(self, parent, prefix, rgb, mode):
+        """所有颜色入口统一只保留 Hex 输入 + 系统取色器（取色器自带 RGB/HSL 等）。"""
         self._ctrls = getattr(self, "_ctrls", {})
         ctl = {"frames": {}, "vars": {}}
         self._ctrls[prefix] = ctl
-
-        top = tk.Frame(parent)
-        top.pack(fill="x", padx=6, pady=(4, 0))
-        tk.Label(top, text=t("Color mode:")).pack(side="left")
-        for m, lab in self.MODES:
-            tk.Radiobutton(top, text=lab, value=m, variable=mode,
-                           command=lambda p=prefix: self._on_mode(p)).pack(side="left", padx=(6, 0))
-
-        # RGB
-        fr = tk.Frame(parent)
-        ctl["frames"]["rgb"] = fr
         v = ctl["vars"]
         v["hex"] = tk.StringVar(value="#ffffff")
+        # 隐藏的 RGB 数值字符串：供现有 _sync_inputs("rgb") / _on_input 同步使用，不再显示为输入框
         v["r"] = tk.StringVar(value="255")
         v["g"] = tk.StringVar(value="255")
         v["b"] = tk.StringVar(value="255")
-        tk.Label(fr, text="Hex:").pack(side="left")
-        tk.Entry(fr, textvariable=v["hex"], width=9).pack(side="left", padx=(2, 6))
-        for lab, key in (("R", "r"), ("G", "g"), ("B", "b")):
-            tk.Label(fr, text=lab).pack(side="left")
-            tk.Entry(fr, textvariable=v[key], width=4).pack(side="left", padx=(2, 4))
-        tk.Button(fr, text=t("Pick…"), command=lambda p=prefix: self._pick(p)).pack(side="left", padx=(4, 0))
+        row = tk.Frame(parent)
+        row.pack(fill="x", padx=6, pady=(4, 0))
+        tk.Label(row, text="Hex:").pack(side="left")
+        tk.Entry(row, textvariable=v["hex"], width=9).pack(side="left", padx=(2, 6))
+        tk.Button(row, text=t("Pick…"), command=lambda p=prefix: self._pick(p)).pack(side="left")
         for key in ("hex", "r", "g", "b"):
             v[key].trace_add("write", lambda *a, p=prefix, k=key: self._on_input(p, k))
-
-        # HSL
-        fr = tk.Frame(parent)
-        ctl["frames"]["hsl"] = fr
-        for lab, key, default in (("H°", "h", "0"), ("S%", "s", "0"), ("L%", "l", "100")):
-            v[key] = tk.StringVar(value=default)
-            tk.Label(fr, text=lab).pack(side="left")
-            tk.Entry(fr, textvariable=v[key], width=5).pack(side="left", padx=(2, 6))
-            v[key].trace_add("write", lambda *a, p=prefix: self._on_input(p))
-
-        # OKLCH
-        fr = tk.Frame(parent)
-        ctl["frames"]["oklch"] = fr
-        for lab, key, default in (("L", "ok_l", "1.0"), ("C", "ok_c", "0.0"), ("H°", "ok_h", "0")):
-            v[key] = tk.StringVar(value=default)
-            tk.Label(fr, text=lab).pack(side="left")
-            tk.Entry(fr, textvariable=v[key], width=5).pack(side="left", padx=(2, 6))
-            v[key].trace_add("write", lambda *a, p=prefix: self._on_input(p))
-
-        ctl["frames"]["rgb"].pack(fill="x", padx=6, pady=(4, 0))
 
     def _rgb(self, prefix):
         if prefix == "combo":
@@ -5609,13 +5581,8 @@ class TweaksTab(ttk.Frame):
     def _params(self, prefix):
         rgb = self._rgb(prefix)
         if prefix == "combo":
-            try:
-                s2 = float(self._c_scale2x.get())
-            except (ValueError, tk.TclError):
-                s2 = 100.0
             return {"color": _tw.rgb_to_hex(rgb), "alpha": float(self._c_alpha.get()) / 100.0,
-                    "scale": float(self._c_scale.get()), "lock_2x": bool(self._c_lock.get()),
-                    "scale_2x": s2}
+                    "scale": float(self._c_scale.get())}
         return {"color": _tw.rgb_to_hex(rgb), "alpha": float(self._h_alpha.get()) / 100.0,
                 "scale": float(self._h_scale.get())}
 

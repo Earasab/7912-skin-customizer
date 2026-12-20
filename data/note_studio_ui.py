@@ -46,7 +46,7 @@ class NotesTab(ttk.Frame):
         tk.Label(self, text=_tr("音符 Notes（Tap + Long）", "Notes (Tap + Long)"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(6, 0))
         tk.Label(self, text=_tr(
-            "配色 + 形状 = 最终效果。① 配色是一套 9 槽颜色 + 描边（Tap / H / L 共用这一套）；② 形状是一套 Tap 轮廓 + LN 轮廓。"
+            "配色 + 形状 = 最终效果。① 配色是一套 9 槽颜色 + 描边（Tap / H / L 共用这一套）；② 形状是一套 Tap 形状 + LN 形状。"
             " 选好配色点「应用配色」，选好形状点「应用形状」；两者会叠加，先应用哪个都不会抹掉另一个。"
             " 下面列出的只是内置预设，可在本页选、也可到右侧「自定义 Note 方案」自己编辑配色、形状或描边。",
             "Palette + shape = the final look. ① A palette is one set of 9 colour slots + outline (shared by Tap, H and L); "
@@ -92,26 +92,26 @@ class NotesTab(ttk.Frame):
         tk.Label(tools, textvariable=self.hint_var, fg="#a15c00", justify="left",
                  wraplength=155).pack(side="left", padx=(4, 0))
 
-        # ② 形状（同属一个“形状”框：Tap 轮廓 + LN 轮廓两半） #
-        shf = tk.LabelFrame(self, text=_tr("② 形状 — 一套 = Tap 轮廓 + LN 轮廓（内置预设，可在右侧自定义）",
+        # ② 形状（同属一个“形状”框：Tap 形状 + LN 形状两半） #
+        shf = tk.LabelFrame(self, text=_tr("② 形状 — 一套 = Tap 形状 + LN 形状（内置预设，可在右侧自定义）",
                                            "② Shape — one set = Tap silhouette + LN silhouette (presets; edit on the right)"))
         shf.pack(fill="x", padx=12, pady=(0, 3))
         shbody = tk.Frame(shf)
         shbody.pack(fill="x", padx=4, pady=(3, 0))
         taphalf = tk.Frame(shbody); taphalf.pack(side="left", fill="both", expand=True, padx=(0, 6))
-        tk.Label(taphalf, text=_tr("Tap 轮廓（内置预设）", "Tap silhouette (built-in presets)"),
+        tk.Label(taphalf, text=_tr("Tap 形状（内置预设）", "Tap silhouette (built-in presets)"),
                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
         self.tap_lb = tk.Listbox(taphalf, width=24, height=6, exportselection=False)
         self.tap_lb.pack(fill="x", padx=0, pady=(2, 0))
         self.tap_lb.bind("<<ListboxSelect>>", lambda e: self._on_shape_select("tap"))
         lnhalf = tk.Frame(shbody); lnhalf.pack(side="left", fill="both", expand=True, padx=(6, 0))
-        tk.Label(lnhalf, text=_tr("LN 轮廓（内置预设）", "LN silhouette (built-in presets)"),
+        tk.Label(lnhalf, text=_tr("LN 形状（内置预设）", "LN silhouette (built-in presets)"),
                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
         self.ln_lb = tk.Listbox(lnhalf, width=24, height=6, exportselection=False)
         self.ln_lb.pack(fill="x", padx=0, pady=(2, 0))
         self.ln_lb.bind("<<ListboxSelect>>", lambda e: self._on_shape_select("ln"))
         tk.Label(shf, text=_tr(
-            "Tap 轮廓包含 Note 和 Note H；LN 轮廓包含 Note H 和 Note L。当二者都包含 Note H 时，优先采用 LN 轮廓中的 Note H。",
+            "Tap 形状包含 Note 和 Note H；LN 形状包含 Note H 和 Note L。当二者都包含 Note H 时，优先采用 LN 形状中的 Note H。",
             "A Tap shape contains Note and Note H; an LN shape contains Note H and Note L. When both contain Note H, the LN shape's Note H takes priority."),
             fg="#666", font=("Segoe UI", 8), justify="left", wraplength=545).pack(anchor="w", padx=6, pady=(2, 0))
         shrow = tk.Frame(shf); shrow.pack(fill="x", padx=4, pady=(2, 3))
@@ -712,7 +712,7 @@ class NotesTab(ttk.Frame):
         item = self._selected_shape()
         if not item:
             messagebox.showinfo(_tr("重命名形状", "Rename shape"),
-                                _tr("请先在 Tap 轮廓 / LN 轮廓列表里选中一个自定义形状。",
+                                _tr("请先在 Tap 形状 / LN 形状列表里选中一个自定义形状。",
                                     "Select a custom Tap or LN shape first."))
             return
         which, shape = item
@@ -768,7 +768,7 @@ class NotesTab(ttk.Frame):
         item = self._selected_shape()
         if not item:
             messagebox.showinfo(_tr("导出形状", "Export shape"),
-                                _tr("请先在 Tap 轮廓 / LN 轮廓列表里选中一个自定义形状。",
+                                _tr("请先在 Tap 形状 / LN 形状列表里选中一个自定义形状。",
                                     "Select a custom Tap or LN shape first."))
             return
         _which, shape = item

@@ -793,7 +793,7 @@ def _find_or_make_half_scheme(root, side, shape, palette):
 
 
 def apply_palette_choice(root, palette_id, fallback_tap_shape=None, fallback_ln_shape=None):
-    """应用配色：保留当前已应用的 Tap/LN 轮廓；还没有应用过形状时用 fallback 当前选中的形状。"""
+    """应用配色：保留当前已应用的 Tap/LN 形状；还没有应用过形状时用 fallback 当前选中的形状。"""
     state = load_state(root)
     pal = palette_by_id(state, palette_id)
     if not pal:

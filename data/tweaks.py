@@ -535,13 +535,10 @@ def apply_combo(root, params):
     rgb = _rgb_from_params(params)
     alpha = float((params or {}).get("alpha", 1.0))
     scale = float((params or {}).get("scale", 100.0))
-    lock2x = bool((params or {}).get("lock_2x", True))
-    scale2x = float((params or {}).get("scale_2x", scale))
     n = 0
     for fn in _file_list(root, "combo"):
         im = _load_orig(root, "combo", fn)
-        sc = scale if (lock2x or "@2x" not in fn) else scale2x
-        out = apply_transform(im, rgb=rgb, alpha=alpha, scale=sc)
+        out = apply_transform(im, rgb=rgb, alpha=alpha, scale=scale)
         out.save(os.path.join(root, fn))
         n += 1
     return n
@@ -605,12 +602,7 @@ def preview_image(root, group, fn=None, params=None):
         if not files:
             return None
         fn = files[0]
-    if group == "combo":
-        scale = float((params or {}).get("scale", 100.0))
-        if "@2x" in fn and not (params or {}).get("lock_2x", True):
-            scale = float((params or {}).get("scale_2x", scale))
-    else:
-        scale = float((params or {}).get("scale", 100.0))
+    scale = float((params or {}).get("scale", 100.0))
     im = _load_orig(root, group, fn).convert("RGBA")
     return apply_transform(im, rgb=_rgb_from_params(params),
                            alpha=float((params or {}).get("alpha", 1.0)), scale=scale)

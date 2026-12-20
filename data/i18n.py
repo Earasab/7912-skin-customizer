@@ -340,7 +340,7 @@ _ZH = {
     "Line judgement line style": "横线判定线样式",
     "Outline judgement line style": "环形判定线样式",
     "Line style: the default horizontal mania-stage-hint. Outline style: a ring/frame around each column's current tap silhouette (per column; LN heads are not followed). Press Apply all to commit.":
-        "横线样式：默认的水平 mania-stage-hint 判定线。环形样式：按每列当前生效的 tap 轮廓生成圆环或圆角方框（逐列独立；不跟随长条头 H）。设置后点「应用全部」生效。",
+        "横线样式：默认的水平 mania-stage-hint 判定线。环形样式：按每列当前生效的 tap 形状生成圆环或圆角方框（逐列独立；不跟随长条头 H）。设置后点「应用全部」生效。",
     "Current: %s": "当前：%s",
     "Pending: %s (click Apply all)": "待应用：%s（点「应用全部」生效）",
     "With the ring judgement line style, you should tick the current skin.ini. Are you sure you want to leave it unticked?":
@@ -358,7 +358,7 @@ _ZH = {
     "Hint: cells left at their default values are not customized; they follow the current Notes scheme. Changing a previously customized cell back to its default values and clicking Apply restores that cell.":
         "提示：参数保持默认值的格子不算自定义，沿用 Notes 当前方案；已自定义的格子改回默认值再点本页「应用」会撤销该格覆盖、恢复其 Notes 基准。",
     "Line style: the default horizontal mania-stage-hint. Outline style: a ring/frame around each column's current tap silhouette (per column; LN heads are not followed). Click Apply on this tab to commit.":
-        "横线样式：默认的水平 mania-stage-hint 判定线。环形样式：按每列当前生效的 tap 轮廓生成圆环或圆角方框（逐列独立；不跟随长条头 H）。选好后点本页「应用」生效。",
+        "横线样式：默认的水平 mania-stage-hint 判定线。环形样式：按每列当前生效的 tap 形状生成圆环或圆角方框（逐列独立；不跟随长条头 H）。选好后点本页「应用」生效。",
     "Pending: %s (click Apply)": "待应用：%s（点本页「应用」生效）",
     "Unsaved changes: will be written for this cell when you click Apply.": "参数已修改，点本页「应用」后写入该格",
     "Customized (stored); equals default now — Apply will drop this cell's override and restore Notes baseline.":
@@ -407,17 +407,22 @@ _ZH = {
     "① Palette — colour, outline and opacity": "① 配色 — 颜色、描边与透明度",
     "Outline (Tap / H; L has none; 0 = off)": "描边（Tap / H；L 不加；0=关）",
     "Width %:": "宽度 %：",
-    "LN base (L silhouette master; not outline):": "LN 底型（L 的轮廓母版，与描边无关）：",
+    "LN base (L silhouette master; not outline):": "LN 底型（L 的形状母版，与描边无关）：",
     "Opacity (applies to colour and outline):": "透明度（同时作用于颜色本体与描边）：",
     "Save palette": "保存配色",
     "Save shape": "保存形状",
     "Into:": "存入：",
     "Unchanged — follows the current Notes look.": "未改动 — 跟随当前 Notes 配色与形状。",
     "Draft changed — click “Save palette” or “Save shape” below to save.": "草稿已修改 — 点下方「保存配色」或「保存形状」保存。",
-    "Save as Tap shape…": "保存为 Tap 轮廓…",
-    "Save as LN shape…": "保存为 LN 轮廓…",
-    "Store Note H in the LN shape": "将 Note H 保存到 LN 轮廓中",
-    "Default: Note H is saved to the Tap shape. Tick the box to include H when saving an LN shape.": "默认：Note H 存入 Tap 轮廓；勾选复选框后保存 LN 轮廓，Note H 一并存入 LN。",
+    "Save Tap shape only": "仅保存Tap形状",
+    "Save LN shape only": "仅保存LN形状",
+    "Store Note H in the LN shape": "将 Note H 保存到 LN 形状中",
+    "① Palette": "① 配色",
+    "Note body": "Note 本体",
+    "Outline": "描边",
+    "Opacity": "透明度",
+    "0 = off": "0=关",
+    "Default: Note H is saved to the Tap shape. Tick the box to include H when saving an LN shape.": "默认：Note H 存入 Tap 形状；勾选复选框后保存 LN 形状，Note H 一并存入 LN。",
 }
 
 _ZH_ALIASES = {

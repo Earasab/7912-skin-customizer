@@ -2,11 +2,12 @@
 """Note 设计（原「贴图调整 → 自定义 Note」搬到一级页）+ 保存为配色 / Tap 或 LN 形状。
 
 旧 TweaksTab 的九格控件由 App 传入 note_parent 复用（见 TweaksTab(..., note_parent=...)）；
-本页下方提供保存配色 + 保存形状（自带 Tap/LN 菜单）与“将 Note H 保存到 LN 轮廓中”复选框；
+本页下方提供保存配色 + 保存形状（自带 Tap/LN 菜单）与“将 Note H 保存到 LN 形状中”复选框；
 H（面条头）默认随 Tap 形状保存，只有勾选复选框后再保存 LN 形状才把 H 一起存进 LN。
 """
 import math
 import os
+import re
 import tkinter as tk
 from tkinter import ttk, colorchooser, messagebox, simpledialog
 
@@ -26,13 +27,15 @@ class NoteDesignerTab(ttk.Frame):
         self.tw = None
         self.outline_pct = tk.StringVar(value="0")
         self.outline_color = "#ffffff"
+        self.outline_hex = tk.StringVar(value=self.outline_color)
+        self._outline_hex_busy = False
         self.ln_base = tk.StringVar(value="LN- square")
         self.save_h_ln = tk.BooleanVar(value=False)
 
         tk.Label(self, text=_tr("自定义 Note 方案", "Custom Note schemes"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 1))
         tk.Label(self, text=_tr(
-            "九格是素材：先在上面点选要改的格子，再到 ① 配色 调颜色、描边和透明度，到 ② 形状 调尺寸/轮廓。"
+            "九格是素材：先在上面点选要改的格子，再到 ① 配色 调颜色、描边和透明度，到 ② 形状 调尺寸与底型。"
             " 保存后回「预设 Note 方案」分别点「应用配色」「应用形状」即可叠加。",
             "The nine-grid is the source: pick a cell above, then edit ① Palette for colour, outline and opacity and ② Shape for "
             "size / silhouette. After saving, return to Preset Note schemes and Apply palette / Apply shape — they stack."),
@@ -45,6 +48,23 @@ class NoteDesignerTab(ttk.Frame):
         self.tw = tw
         self.outline_pct.trace_add("write", lambda *_: self._refresh_preview())
         self.ln_base.trace_add("write", lambda *_: self._refresh_preview())
+        self.outline_hex.trace_add("write", lambda *_: self._on_outline_hex())
+
+    def _set_outline_hex(self, color):
+        self._outline_hex_busy = True
+        try:
+            self.outline_hex.set(color)
+        finally:
+            self._outline_hex_busy = False
+
+    def _on_outline_hex(self):
+        if self._outline_hex_busy:
+            return
+        raw = (self.outline_hex.get() or "").strip().lower()
+        if not re.fullmatch(r"#[0-9a-f]{6}", raw) or raw == self.outline_color:
+            return
+        self.outline_color = raw
+        self._refresh_preview()
 
     def _refresh_preview(self):
         if self.tw is not None:
@@ -60,7 +80,7 @@ class NoteDesignerTab(ttk.Frame):
         if res and res[0]:
             rr, gg, bb = [int(round(x)) for x in res[0]]
             self.outline_color = "#%02x%02x%02x" % (rr, gg, bb)
-            self.outline_btn.configure(text=self.outline_color, bg=self.outline_color)
+            self._set_outline_hex(self.outline_color)
             self._refresh_preview()
 
     def _outline_pct_value(self):
@@ -109,7 +129,7 @@ class NoteDesignerTab(ttk.Frame):
                     p["color"] = "#%02x%02x%02x" % (r, g, b)
                     p["opacity"] = round(a * 100.0 / 255.0, 2)
             self.outline_color = ns.norm_hex_rgb(palette.get("outline"), ns.OUTLINE_DEFAULT)
-            self.outline_btn.configure(text=self.outline_color, bg=self.outline_color)
+            self._set_outline_hex(self.outline_color)
             self.tw._note_sync_widgets()
             self.tw._note_mark_cells()
             # 放在 _note_sync_widgets 之后：设置 outline_pct 会即时触发预览，而预览会 commit 当前格控件
@@ -160,19 +180,19 @@ class NoteDesignerTab(ttk.Frame):
         except Exception as e:
             messagebox.showwarning(_tr("Note 设计", "Note designer"), str(e)); return
         if kind == "tap":
-            title = _tr("保存为 Tap 轮廓", "Save as Tap shape"); default = "My Tap Shape"
+            title = _tr("保存为 Tap 形状", "Save as Tap shape"); default = "My Tap Shape"
         else:
-            title = _tr("保存为 LN 轮廓", "Save as LN shape"); default = "My LN Shape"
+            title = _tr("保存为 LN 形状", "Save as LN shape"); default = "My LN Shape"
         name = self._ask_name(title, default)
         if not name:
             return
         base = self.ln_base.get() or "LN- square"
         include_head = bool(self.save_h_ln.get())
         if kind == "tap":
-            label = _tr("保存 Tap 轮廓：%s", "Save Tap shape: %s") % name
+            label = _tr("保存 Tap 形状：%s", "Save Tap shape: %s") % name
             fn = lambda root: ns.shape_from_tap_design(root, name, controls, outline_pct=op)
         else:
-            label = _tr("保存 LN 轮廓：%s", "Save LN shape: %s") % name
+            label = _tr("保存 LN 形状：%s", "Save LN shape: %s") % name
             fn = lambda root: ns.shape_from_ln_design(root, name, controls, base_ln=base,
                                                        include_head=include_head, outline_pct=op)
         res = self._run_import("note_studio.import_shape", label, fn)
@@ -189,13 +209,13 @@ class NoteDesignerTab(ttk.Frame):
             except Exception:
                 pass
             if kind == "tap":
-                self.app.set_status(_tr("已保存 Tap 轮廓：%s（含 Tap T + H 几何；LN 身体未保存）",
+                self.app.set_status(_tr("已保存 Tap 形状：%s（含 Tap T + H 几何；LN 身体未保存）",
                                         "Saved Tap shape: %s (Tap T + H geometry; LN bodies not saved)") % res["name"])
             elif include_head:
-                self.app.set_status(_tr("已保存 LN 轮廓：%s（底型 %s，已勾选；Note H 一并存入 LN）",
+                self.app.set_status(_tr("已保存 LN 形状：%s（底型 %s，已勾选；Note H 一并存入 LN）",
                                         "Saved LN shape: %s (base %s; Note H saved into LN as requested)") % (res["name"], base))
             else:
-                self.app.set_status(_tr("已保存 LN 轮廓：%s（底型 %s；Note H 未存入，仍用当前 Tap 轮廓的 H）",
+                self.app.set_status(_tr("已保存 LN 形状：%s（底型 %s；Note H 未存入，仍用当前 Tap 形状的 H）",
                                         "Saved LN shape: %s (base %s; Note H not saved — the applied Tap shape's H is used)") % (res["name"], base))
 
     def import_palette(self):
