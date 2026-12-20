@@ -75,20 +75,22 @@ class NotesTab(ttk.Frame):
         tools.pack(fill="x", padx=6, pady=(0, 3))
         tk.Button(tools, text=_tr("应用配色", "Apply palette"), command=self.apply_palette,
                   bg="#2e7d32", fg="white", font=("Segoe UI", 9, "bold"), padx=12).pack(side="left", padx=(0, 4))
-        tk.Button(tools, text=_tr("编辑当前配色…", "Edit current palette…"),
-                  command=self.edit_current_palette, bg="#1565c0", fg="white").pack(side="left")
-        tk.Button(tools, text=_tr("新建配色…", "New palette…"), command=self.new_palette).pack(side="left", padx=(4, 0))
-        more = tk.Menubutton(tools, text=_tr("更多配色… ▾", "More palette actions… ▾"), relief="raised")
-        mm = tk.Menu(more, tearoff=0)
-        mm.add_command(label=_tr("导入配色 JSON…", "Import palette JSON…"), command=self.import_palette)
-        mm.add_command(label=_tr("导出当前配色 JSON…", "Export current palette JSON…"), command=self.export_current_palette)
-        mm.add_command(label=_tr("重命名当前配色…", "Rename current palette…"), command=self.rename_current_palette)
-        mm.add_command(label=_tr("删除当前配色…", "Delete current palette…"), command=self.delete_current_palette)
-        more.configure(menu=mm)
-        more.pack(side="left", padx=(4, 0))
+        current = tk.Menubutton(tools, text=_tr("当前配色… ▾", "Current palette… ▾"), relief="raised")
+        cm = tk.Menu(current, tearoff=0)
+        cm.add_command(label=_tr("编辑当前配色…", "Edit current palette…"), command=self.edit_current_palette)
+        cm.add_command(label=_tr("重命名当前配色…", "Rename current palette…"), command=self.rename_current_palette)
+        cm.add_command(label=_tr("删除当前配色…", "Delete current palette…"), command=self.delete_current_palette)
+        current.configure(menu=cm)
+        current.pack(side="left", padx=(0, 4))
+        import_export = tk.Menubutton(tools, text=_tr("导入导出 ▾", "Import / Export ▾"), relief="raised")
+        ie = tk.Menu(import_export, tearoff=0)
+        ie.add_command(label=_tr("导入配色 JSON…", "Import palette JSON…"), command=self.import_palette)
+        ie.add_command(label=_tr("导出当前配色 JSON…", "Export current palette JSON…"), command=self.export_current_palette)
+        import_export.configure(menu=ie)
+        import_export.pack(side="left", padx=(0, 4))
         self.hint_var = tk.StringVar(value="")
         tk.Label(tools, textvariable=self.hint_var, fg="#a15c00", justify="left",
-                 wraplength=185).pack(side="left", padx=(6, 0))
+                 wraplength=155).pack(side="left", padx=(4, 0))
 
         # ② 形状（同属一个“形状”框：Tap 轮廓 + LN 轮廓两半） #
         shf = tk.LabelFrame(self, text=_tr("② 形状 — 一套 = Tap 轮廓 + LN 轮廓（内置预设，可在右侧自定义）",
@@ -109,16 +111,24 @@ class NotesTab(ttk.Frame):
         self.ln_lb.pack(fill="x", padx=0, pady=(2, 0))
         self.ln_lb.bind("<<ListboxSelect>>", lambda e: self._on_shape_select("ln"))
         tk.Label(shf, text=_tr(
-            "内置形状各负责半个轮廓；自定义保存也只进所选那一边：Tap 轮廓存 Tap T + H；LN 轮廓存 L 身体（LN- circle / classic 自带 H，会连同 H 保存）。",
-            "Built-ins cover one half each; a custom save now goes to the chosen side only: Tap shape stores Tap T + H; LN shape stores L body (bases with own H, LN- circle / classic, store H too)."),
+            "Tap 轮廓包含 Note 和 Note H；LN 轮廓包含 Note H 和 Note L。当二者都包含 Note H 时，优先采用 LN 轮廓中的 Note H。",
+            "A Tap shape contains Note and Note H; an LN shape contains Note H and Note L. When both contain Note H, the LN shape's Note H takes priority."),
             fg="#666", font=("Segoe UI", 8), justify="left", wraplength=545).pack(anchor="w", padx=6, pady=(2, 0))
         shrow = tk.Frame(shf); shrow.pack(fill="x", padx=4, pady=(2, 3))
         tk.Button(shrow, text=_tr("应用形状", "Apply shape"), command=self.apply_shape,
                   bg="#2e7d32", fg="white", font=("Segoe UI", 9, "bold"), padx=12).pack(side="left", padx=(0, 4))
-        tk.Button(shrow, text=_tr("删除选中形状…", "Delete selected shape…"), command=self.delete_selected_shape).pack(side="left")
-        tk.Label(shrow, text=_tr("（① 配色与 ② 形状各自应用、相互叠加成最终效果）",
-                                 "(① palette and ② shape apply separately and stack into the final look)"),
-                 fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(8, 0))
+        shape_current = tk.Menubutton(shrow, text=_tr("当前形状… ▾", "Current shape… ▾"), relief="raised")
+        scm = tk.Menu(shape_current, tearoff=0)
+        scm.add_command(label=_tr("重命名当前形状…", "Rename current shape…"), command=self.rename_current_shape)
+        scm.add_command(label=_tr("删除选中形状…", "Delete selected shape…"), command=self.delete_selected_shape)
+        shape_current.configure(menu=scm)
+        shape_current.pack(side="left", padx=(0, 4))
+        shape_io = tk.Menubutton(shrow, text=_tr("导入导出 ▾", "Import / Export ▾"), relief="raised")
+        sio = tk.Menu(shape_io, tearoff=0)
+        sio.add_command(label=_tr("导入形状 JSON…", "Import shape JSON…"), command=self.import_shape_json)
+        sio.add_command(label=_tr("导出当前形状 JSON…", "Export current shape JSON…"), command=self.export_current_shape)
+        shape_io.configure(menu=sio)
+        shape_io.pack(side="left")
 
         # -- 大预览（7K）：在 NotesWorkspace 里由两个子标签共用；单独实例化时回退本地 -- #
         if preview_canvas is None:
@@ -689,6 +699,106 @@ class NotesTab(ttk.Frame):
         self.refresh_all()
         self.app.set_status(_tr("形状已删除。", "Shape deleted."))
 
+    def _selected_shape(self):
+        which = self._active_shape
+        lb = self.tap_lb if which == "tap" else self.ln_lb
+        arr = self._tap_shapes if which == "tap" else self._ln_shapes
+        sel = lb.curselection()
+        if not sel or sel[0] >= len(arr):
+            return None
+        return which, arr[sel[0]]
+
+    def rename_current_shape(self):
+        item = self._selected_shape()
+        if not item:
+            messagebox.showinfo(_tr("重命名形状", "Rename shape"),
+                                _tr("请先在 Tap 轮廓 / LN 轮廓列表里选中一个自定义形状。",
+                                    "Select a custom Tap or LN shape first."))
+            return
+        which, shape = item
+        if shape.get("builtin"):
+            messagebox.showinfo(_tr("重命名形状", "Rename shape"),
+                                _tr("内置形状不能重命名；只能重命名自己保存或导入的形状。",
+                                    "Built-in shapes cannot be renamed; only your saved or imported shapes can."))
+            return
+        old = shape["name"]
+        name = simpledialog.askstring(_tr("重命名形状", "Rename shape"),
+                                      _tr("给当前形状起个新名字：", "New name for this shape:"),
+                                      initialvalue=old, parent=self)
+        if not name or name.strip() == old:
+            return
+        try:
+            with self.app.change("notes.shape.rename", _tr("重命名形状：%s", "Rename shape: %s") % old):
+                entry = ns.rename_custom_shape(self.app.output_root, shape.get("id") or old, name)
+        except Exception as e:
+            messagebox.showerror(_tr("重命名失败", "Rename failed"), str(e)); return
+        for attr in ("tap_choice", "ln_choice"):
+            if getattr(self, attr) == ("shape", old):
+                setattr(self, attr, ("shape", entry["name"]))
+        self._active_shape = which
+        self.refresh_all()
+        self.app.set_status(_tr("形状已重命名为：%s", "Shape renamed to: %s") % entry["name"])
+
+    def import_shape_json(self):
+        p = filedialog.askopenfilename(title=_tr("导入形状 JSON", "Import shape JSON"),
+                                       filetypes=[("JSON", "*.json"), ("All files", "*.*")])
+        if not p:
+            return
+        try:
+            with open(p, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+            desc = ns.prepare_imported_shape(data)
+            with self.app.change("notes.shape.import", _tr("导入形状：%s", "Import shape: %s") % os.path.basename(p)):
+                entry = ns.save_custom_shape(self.app.output_root, desc)
+        except Exception as e:
+            messagebox.showerror(_tr("导入形状失败", "Import shape failed"), str(e)); return
+        kind = entry.get("kind")
+        if kind in ("tap", "both"):
+            self.tap_choice = ("shape", entry["name"])
+        if kind in ("ln", "both"):
+            self.ln_choice = ("shape", entry["name"])
+        self._active_shape = "ln" if kind == "ln" else "tap"
+        self.fixed_id = None
+        self.fixed_var.set("")
+        self._notes_dirty = True
+        self.refresh_all()
+        self.app.set_status(_tr("已导入形状：%s", "Imported shape: %s") % entry["name"])
+
+    def export_current_shape(self):
+        item = self._selected_shape()
+        if not item:
+            messagebox.showinfo(_tr("导出形状", "Export shape"),
+                                _tr("请先在 Tap 轮廓 / LN 轮廓列表里选中一个自定义形状。",
+                                    "Select a custom Tap or LN shape first."))
+            return
+        _which, shape = item
+        if shape.get("builtin"):
+            messagebox.showinfo(_tr("导出形状", "Export shape"),
+                                _tr("内置形状不导出；只能导出自己保存或导入的形状。",
+                                    "Built-in shapes cannot be exported; only your saved or imported shapes can."))
+            return
+        st = self._state()
+        raw = (st.get("custom_shapes") or {}).get(shape.get("id"))
+        if raw is None:
+            raw = next((s for s in (st.get("custom_shapes") or {}).values()
+                        if s.get("name") == shape.get("name")), None)
+        if raw is None:
+            messagebox.showerror(_tr("导出形状失败", "Export shape failed"), _tr("找不到这个自定义形状。", "Shape record not found."))
+            return
+        out = {k: v for k, v in raw.items() if k not in ("id", "builtin")}
+        p = filedialog.asksaveasfilename(title=_tr("导出当前形状 JSON", "Export current shape JSON"),
+                                         defaultextension=".json",
+                                         initialfile=raw.get("name", "shape").replace(" ", "_") + ".json",
+                                         filetypes=[("JSON", "*.json")])
+        if not p:
+            return
+        try:
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(out, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            messagebox.showerror(_tr("导出形状失败", "Export shape failed"), str(e)); return
+        self.app.set_status(_tr("已导出形状：%s", "Exported shape: %s") % os.path.basename(p))
+
     # ------------------------------------------------------------------ #
     # 配色管理
     # ------------------------------------------------------------------ #
@@ -742,21 +852,6 @@ class NotesTab(ttk.Frame):
         self.palette_id = newp["id"]
         self.refresh_all()
         self.app.set_status(_tr("配色已重命名为：%s", "Palette renamed to: %s") % newp["name"])
-
-    def new_palette(self):
-        ws = getattr(self.app, "tab_notes", None)
-        designer = getattr(ws, "designer", None)
-        if designer is None or not hasattr(designer, "load_palette"):
-            return
-        blank = {"name": "", "outline": ns.OUTLINE_DEFAULT,
-                 "outline_pct": 0.0,
-                 "colors": {k: "#ffffffff" for k in ns.COLOR_KEYS}}
-        designer.load_palette(blank)
-        ws.show_designer()
-        self.app.set_status(_tr(
-            "已在「自定义 Note 方案」的九格载入新的默认配色（全白 100%）；改完颜色/不透明度/描边后，用「保存配色」保存。",
-            "A fresh default palette (white, 100%) is loaded into the nine-grid in Custom Note schemes; after editing colours, opacity "
-            "or outline, save it with “Save palette”."))
 
     def edit_current_palette(self):
         pal = ns.palette_by_id(self._state(), self.palette_id)

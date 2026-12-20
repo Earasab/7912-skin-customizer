@@ -18,6 +18,7 @@ _ZH = {
     "7912 Skin Customizer — v1.5": "7912 皮肤定制器 — v1.5",
     "Preset": "预设",
     "Notes": "音符",
+    "Note schemes": "note 方案",
     "Score Percent": "百分比",
     "Selection Mod": "选择模组",
     ".ini editor": ".ini 编辑器",
@@ -413,6 +414,10 @@ _ZH = {
     "Into:": "存入：",
     "Unchanged — follows the current Notes look.": "未改动 — 跟随当前 Notes 配色与形状。",
     "Draft changed — click “Save palette” or “Save shape” below to save.": "草稿已修改 — 点下方「保存配色」或「保存形状」保存。",
+    "Save as Tap shape…": "保存为 Tap 轮廓…",
+    "Save as LN shape…": "保存为 LN 轮廓…",
+    "Store Note H in the LN shape": "将 Note H 保存到 LN 轮廓中",
+    "Default: Note H is saved to the Tap shape. Tick the box to include H when saving an LN shape.": "默认：Note H 存入 Tap 轮廓；勾选复选框后保存 LN 轮廓，Note H 一并存入 LN。",
 }
 
 _ZH_ALIASES = {

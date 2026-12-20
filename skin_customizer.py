@@ -2914,7 +2914,7 @@ class App(tk.Tk):
         self.tab_preset = PresetTab(self.notebook, self.model, self)
 
         self.notebook.add(self.tab_preset, text=t("Preset"))
-        self.notebook.add(self.tab_notes, text=t("Notes"))
+        self.notebook.add(self.tab_notes, text=t("Note schemes"))
         if _HAS_SKIN_EDITOR:
             self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
             self.notebook.add(self.tab_skin, text=t(".ini editor"))
@@ -4823,7 +4823,32 @@ class TweaksTab(ttk.Frame):
         self._n_hint = tk.Label(mat, text="", anchor="w", fg="#555", justify="left", wraplength=540)
         self._n_hint.pack(anchor="w", padx=8, pady=(2, 3))
 
-        # ---------------- ② 形状：几何 + LN 底型 ----------------
+        # ---------------- ① 配色：左上颜色模式 / 右上描边 / 下方横向透明度 ----------------
+        pal_lf = tk.LabelFrame(parent, text=t("① Palette — colour, outline and opacity"))
+        pal_lf.pack(fill="x", padx=8, pady=(0, 3))
+        ptop = tk.Frame(pal_lf)
+        ptop.pack(fill="x", padx=2, pady=(3, 0))
+        self._n_color_wrap = tk.Frame(ptop)
+        self._n_color_wrap.pack(side="left", anchor="n", fill="x", expand=True)
+        self._build_color_inputs(self._n_color_wrap, "note", self._n_rgb, self._n_mode)
+        outline_cell = tk.Frame(ptop)
+        outline_cell.pack(side="right", anchor="n", padx=(4, 4))
+        tk.Label(outline_cell, text=t("Outline (Tap / H; L has none; 0 = off)"),
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        orow = tk.Frame(outline_cell)
+        orow.pack(anchor="w", pady=(4, 0))
+        tk.Label(orow, text=t("Width %:")).pack(side="left")
+        tk.Entry(orow, textvariable=d.outline_pct, width=5).pack(side="left", padx=(2, 6))
+        d.outline_btn = tk.Button(orow, text=d.outline_color, width=8, command=d._pick_outline,
+                                  bg=d.outline_color, fg="#111111")
+        d.outline_btn.pack(side="left")
+        oprow = tk.Frame(pal_lf)
+        oprow.pack(fill="x", padx=8, pady=(4, 5))
+        tk.Label(oprow, text=t("Opacity (applies to colour and outline):")).pack(side="left")
+        self._n_opacity_sc = self._pct_scale(oprow, self._n_opacity,
+                                             lambda: self._note_on_scale("opacity"), 0, 100, 130)
+
+        # ---------------- ② 形状：几何 + LN 底型（在 ① 配色 下方） ----------------
         shape_lf = tk.LabelFrame(parent, text=t("② Shape — geometry and LN base"))
         shape_lf.pack(fill="x", padx=8, pady=(0, 3))
         rows = tk.Frame(shape_lf)
@@ -4852,32 +4877,6 @@ class TweaksTab(ttk.Frame):
         self._n_ln_base_cb = ttk.Combobox(lnrow, textvariable=d.ln_base, values=_ns.LN_BASE_CHOICES,
                                           width=14, state="readonly")
         self._n_ln_base_cb.pack(side="left", padx=(4, 0))
-        self._n_ln_base_cb.bind("<<ComboboxSelected>>", lambda e: d._refresh_save_hint())
-
-        # ---------------- ① 配色：左上颜色模式 / 右上描边 / 下方横向透明度 ----------------
-        pal_lf = tk.LabelFrame(parent, text=t("① Palette — colour, outline and opacity"))
-        pal_lf.pack(fill="x", padx=8, pady=(0, 3))
-        ptop = tk.Frame(pal_lf)
-        ptop.pack(fill="x", padx=2, pady=(3, 0))
-        self._n_color_wrap = tk.Frame(ptop)
-        self._n_color_wrap.pack(side="left", anchor="n", fill="x", expand=True)
-        self._build_color_inputs(self._n_color_wrap, "note", self._n_rgb, self._n_mode)
-        outline_cell = tk.Frame(ptop)
-        outline_cell.pack(side="right", anchor="n", padx=(4, 4))
-        tk.Label(outline_cell, text=t("Outline (Tap / H; L has none; 0 = off)"),
-                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        orow = tk.Frame(outline_cell)
-        orow.pack(anchor="w", pady=(4, 0))
-        tk.Label(orow, text=t("Width %:")).pack(side="left")
-        tk.Entry(orow, textvariable=d.outline_pct, width=5).pack(side="left", padx=(2, 6))
-        d.outline_btn = tk.Button(orow, text=d.outline_color, width=8, command=d._pick_outline,
-                                  bg=d.outline_color, fg="#111111")
-        d.outline_btn.pack(side="left")
-        oprow = tk.Frame(pal_lf)
-        oprow.pack(fill="x", padx=8, pady=(4, 5))
-        tk.Label(oprow, text=t("Opacity (applies to colour and outline):")).pack(side="left")
-        self._n_opacity_sc = self._pct_scale(oprow, self._n_opacity,
-                                             lambda: self._note_on_scale("opacity"), 0, 100, 130)
 
         # ---------------- 保存：保存配色 / 保存形状 ----------------
         save_lf = tk.LabelFrame(parent, text=t("Save"))
@@ -4887,18 +4886,19 @@ class TweaksTab(ttk.Frame):
         tk.Button(srow, text=t("Save palette"), command=d.import_palette,
                   bg="#2e7d32", fg="white", activebackground="#1b5e20", activeforeground="white",
                   padx=10, pady=2).pack(side="left")
-        tk.Button(srow, text=t("Save shape"), command=d.import_shape,
-                  bg="#2e7d32", fg="white", activebackground="#1b5e20", activeforeground="white",
-                  padx=10, pady=2).pack(side="left", padx=(6, 0))
-        tk.Label(srow, text=t("Into:")).pack(side="left", padx=(10, 2))
-        d.shape_target_cb = ttk.Combobox(srow, textvariable=d.shape_target, state="readonly", width=12,
-                                         values=[d._tap_target_label, d._ln_target_label])
-        d.shape_target_cb.pack(side="left")
-        d.shape_target_cb.bind("<<ComboboxSelected>>", lambda e: d._refresh_save_hint())
-        d.save_hint_var = tk.StringVar(value="")
+        shape_menu = tk.Menubutton(srow, text=t("Save shape") + " ▾", relief="raised",
+                                   bg="#2e7d32", fg="white", activebackground="#1b5e20",
+                                   activeforeground="white", padx=10, pady=2)
+        sm = tk.Menu(shape_menu, tearoff=0)
+        sm.add_command(label=t("Save as Tap shape…"), command=lambda: d.import_shape("tap"))
+        sm.add_command(label=t("Save as LN shape…"), command=lambda: d.import_shape("ln"))
+        shape_menu.configure(menu=sm)
+        shape_menu.pack(side="left", padx=(6, 0))
+        tk.Checkbutton(srow, text=t("Store Note H in the LN shape"), variable=d.save_h_ln,
+                       command=d._refresh_preview).pack(side="left", padx=(10, 0))
+        d.save_hint_var = tk.StringVar(value=t("Default: Note H is saved to the Tap shape. Tick the box to include H when saving an LN shape."))
         tk.Label(save_lf, textvariable=d.save_hint_var, fg="#555", font=("Segoe UI", 8),
                  justify="left", wraplength=520).pack(anchor="w", padx=8, pady=(0, 4))
-        d._refresh_save_hint()
 
     def _build_judge_ui(self, parent):
         lf = tk.LabelFrame(parent, text=t("Judgement line style"))

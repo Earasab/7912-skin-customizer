@@ -492,6 +492,80 @@ def delete_custom_shape(root, name):
     return False
 
 
+def rename_custom_shape(root, shape_ref, name):
+    """重命名一个自定义形状记录（内置形状不可改名）；返回更新后的记录。"""
+    state = load_state(root)
+    if shape_ref in BUILTIN_SHAPES or shape_ref in LEGACY_SHAPE_ALIASES:
+        raise ValueError("Built-in shapes cannot be renamed.")
+    entry = None
+    for sid, s in (state.get("custom_shapes") or {}).items():
+        if sid == shape_ref or s.get("name") == shape_ref:
+            entry = s
+            break
+    if entry is None:
+        raise ValueError("Shape not found: %r" % (shape_ref,))
+    nm = (name or "").strip()
+    if not nm:
+        raise ValueError("Shape name cannot be empty.")
+    entry["name"] = _unique_shape_name(state, nm, exclude_name=entry.get("name"))
+    save_state(root, state)
+    return copy.deepcopy(entry)
+
+
+def prepare_imported_shape(data):
+    """校验并整理形状 JSON（支持裸 descriptor 或 {"shape": descriptor}）；返回可保存的副本。"""
+    if isinstance(data, dict) and isinstance(data.get("shape"), dict):
+        data = data["shape"]
+    if not isinstance(data, dict):
+        raise ValueError("Invalid shape JSON.")
+    desc = copy.deepcopy(data)
+    desc.pop("id", None)
+    desc.pop("builtin", None)
+    kind = desc.get("kind")
+    if kind not in ("tap", "ln", "both"):
+        raise ValueError("Shape JSON needs kind = tap, ln or both.")
+
+    def _num(rec, key):
+        v = rec.get(key)
+        if not isinstance(v, (int, float)) or isinstance(v, bool):
+            raise ValueError("Invalid number for %s in shape JSON." % key)
+
+    def _check_tap(t):
+        if not isinstance(t, dict) or not isinstance(t.get("taps"), dict):
+            raise ValueError("Invalid Tap shape JSON.")
+        for typ in TAP_TYPES:
+            rec = t["taps"].get(typ)
+            if not isinstance(rec, dict):
+                raise ValueError("Missing Tap cell in shape JSON: %s" % typ)
+            for k in ("width", "height", "radius"):
+                _num(rec, k)
+        if isinstance(t.get("heads"), dict):
+            for rec in t["heads"].values():
+                if isinstance(rec, dict):
+                    for k in ("width", "height", "radius"):
+                        _num(rec, k)
+
+    def _check_ln(l):
+        if not isinstance(l, dict) or not isinstance(l.get("widths"), dict):
+            raise ValueError("Invalid LN shape JSON.")
+        base = BUILTIN_SHAPES.get(l.get("ln_base"))
+        if not base or base.get("kind") != "ln":
+            raise ValueError("Unknown LN base in shape JSON: %r" % (l.get("ln_base"),))
+        for typ in TAP_TYPES:
+            _num(l["widths"], typ)
+        if isinstance(l.get("heads"), dict):
+            for rec in l["heads"].values():
+                if isinstance(rec, dict):
+                    for k in ("width", "height", "radius"):
+                        _num(rec, k)
+
+    if kind in ("tap", "both"):
+        _check_tap(desc if kind == "tap" else desc.get("tap"))
+    if kind in ("ln", "both"):
+        _check_ln(desc if kind == "ln" else desc.get("ln"))
+    return desc
+
+
 def shape_from_tap_design(root, name, controls, outline_pct=0.0, gap=False):
     """Nine-grid controls → 可复用 Tap 形状（几何/描边宽度；不含颜色/透明度）。"""
     desc = _tap_desc_from_controls(name, controls, outline_pct, gap)
@@ -516,18 +590,10 @@ def _tap_desc_from_controls(name, controls, outline_pct=0.0, gap=False):
     return desc
 
 
-def ln_base_owns_head(base_ln):
-    """该 LN 底型是否像内置 LN- circle/classic 一样自带 H（面条头）。"""
-    base = BUILTIN_SHAPES.get(base_ln if base_ln in LN_BASE_CHOICES else "LN- square") or {}
-    return bool(base.get("head_mask"))
-
-
 def shape_from_ln_design(root, name, controls, base_ln="LN- square",
-                         include_head=None, outline_pct=0.0):
-    # 自动分类：circle/classic 等自带 H 的底型把 H 归入 LN；其余底型 H 归 Tap 轮廓
-    if include_head is None:
-        include_head = ln_base_owns_head(base_ln)
-    desc = _ln_desc_from_controls(name, controls, base_ln, include_head, outline_pct)
+                         include_head=False, outline_pct=0.0):
+    """保存 LN 形状；H 默认不存入（留在 Tap），只有 include_head=True 时才把九格 H 一并保存。"""
+    desc = _ln_desc_from_controls(name, controls, base_ln, bool(include_head), outline_pct)
     return save_custom_shape(root, desc)
 
 
