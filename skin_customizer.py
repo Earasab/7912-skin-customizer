@@ -3340,6 +3340,15 @@ class OperationLogTab(ttk.Frame):
         return (manifest.get("root"), manifest.get("time"), manifest.get("tag"),
                 manifest.get("label"), len(manifest.get("files") or {}))
 
+    def _diagnostic_lines(self):
+        errs = getattr(self.app, "_runtime_errors", [])
+        if not errs:
+            return []
+        out = [("section", t("Runtime diagnostics (recent non-fatal errors)")),
+               ("dim", t("Refreshing may be incomplete; your applied files are unchanged."))]
+        out += [("warn", "[%s] %s: %s" % (e["time"], e["context"], e["error"])) for e in errs]
+        return out
+
     def _set_lines(self, lines):
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
@@ -3392,7 +3401,7 @@ class OperationLogTab(ttk.Frame):
         self._restore_key = self._key(manifest)
         self._refresh_history_list()
         if not manifest:
-            self._set_lines(format_empty_log(t, lang=get_lang()))
+            self._set_lines(format_empty_log(t, lang=get_lang()) + self._diagnostic_lines())
             self.hint.configure(text=t("Snapshots are recorded automatically before every operation that can change the skin."))
             self.restore_btn.configure(state="disabled")
             return
@@ -3405,7 +3414,7 @@ class OperationLogTab(ttk.Frame):
                     "state": {"changed": False, "changes": [], "available": False}, "empty": True}
         self._set_lines(format_log(manifest, diff, t, backup_dir=self.app.snapshots.latest_dir,
                                    root_ok=root_ok, current_root=self.app.output_root,
-                                   lang=get_lang(), missing=missing))
+                                   lang=get_lang(), missing=missing) + self._diagnostic_lines())
         self.hint.configure(text=t("Snapshot of the state before the last operation. Restore = undo it (and is itself recorded as the next operation)."))
         can_restore = root_ok and not missing and not diff.get("empty", False)
         self.restore_btn.configure(state=("normal" if can_restore else "disabled"))
@@ -3439,6 +3448,7 @@ class App(tk.Tk):
             self.snapshots.clear()
         self.settings = settings
         self.presets_dir = presets_dir      # preset library folder (user-changeable)
+        self._runtime_errors = []
         self.title(t("7912 Skin Customizer — v1.5"))
         # 1280x860 + 顶到屏幕上沿：在 2560x1440@150%（工作区 1707x912）下 Notes 页的
         # 预览 / 染色区 / 判定线按钮行都能完整显示，不会被任务栏挡住底部的状态栏。
@@ -3449,6 +3459,12 @@ class App(tk.Tk):
         """(Re)build the notebook + global bar. Safe to call again after the
         skin folder changes, to rebuild every tab against the new model."""
         self.title(t("7912 Skin Customizer — v1.5"))
+        old_sounds = getattr(self, "_hitsound_editor", None)
+        if old_sounds is not None:
+            try:
+                old_sounds.close()
+            except Exception:
+                self._hitsound_editor = None
         for w in (getattr(self, "notebook", None),
                   getattr(self, "_status_bar", None),
                   getattr(self, "_global_bar", None)):
@@ -3513,20 +3529,28 @@ class App(tk.Tk):
         self.notebook.add(self.tab_log, text=t("Operation log"))
         self.notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
 
+    def note_ui_error(self, context, error):
+        """Record a caught UI-refresh failure so Operation log can explain stale panels."""
+        if len(getattr(self, "_runtime_errors", None) or []) >= 20:
+            self._runtime_errors.pop(0)
+        self._runtime_errors.append({"time": datetime.now().strftime("%H:%M:%S"), "context": context,
+                                      "error": ("%s: %s" % (type(error).__name__, error))[:400]})
+        self.set_status(t("Some refresh steps failed — see Operation log for details."))
+
     def _on_tab_changed(self, _event=None):
         """切到「操作日志」页时刷新（期间若做过操作，切过来就是最新快照）。"""
         try:
             if str(self.notebook.select()) == str(self.tab_log):
                 self.tab_log.refresh()
-        except Exception:
-            pass
+        except Exception as e:
+            self.note_ui_error("Operation log refresh", e)
         try:
             tab_tweaks = getattr(self, "tab_tweaks", None)
             tab_sp = getattr(self, "tab_sp", None)
             if tab_tweaks is not None and tab_sp is not None and str(self.notebook.select()) == str(tab_tweaks):
                 tab_sp.refresh_preview()
-        except Exception:
-            pass
+        except Exception as e:
+            self.note_ui_error("Score Percent preview", e)
         try:
             tab_notes = getattr(self, "tab_notes", None)
             if tab_notes is not None and str(self.notebook.select()) == str(tab_notes):
@@ -3534,16 +3558,18 @@ class App(tk.Tk):
                     tab_notes.on_shown()
                 else:
                     tab_notes.after(60, tab_notes.refresh_preview)
-        except Exception:
-            pass
+        except Exception as e:
+            self.note_ui_error("Note preview", e)
 
     def _refresh_log_tab(self):
         tab = getattr(self, "tab_log", None)
         if tab is not None:
             try:
                 tab.refresh()
-            except Exception:
-                pass
+            except Exception as e:
+                # Do not recurse into the failing log; keep the diagnostic in memory.
+                if self.tab_log is not None:
+                    self.note_ui_error("Operation log redraw", e)
 
     def _build_global_bar(self):
         bar = tk.Frame(self)
@@ -3551,6 +3577,7 @@ class App(tk.Tk):
         bar.pack(side="bottom", fill="x")
         tk.Button(bar, text=t("Restore last backup"), command=self.open_restore_log).pack(side="right", padx=8, pady=4)
         tk.Button(bar, text=t("Settings…"), command=self.open_settings).pack(side="right", padx=8, pady=4)
+        tk.Button(bar, text=t("Hitsounds…"), command=self.open_hitsound_editor).pack(side="right", padx=8, pady=4)
         self._root_label = tk.Label(bar, text="", anchor="w")
         self._root_label.pack(side="left", padx=8)
         self._refresh_root_labels()
@@ -3561,8 +3588,8 @@ class App(tk.Tk):
         if tab_notes is not None:
             try:
                 tab_notes.refresh_lists(restore_palette=True)
-            except Exception:
-                pass
+            except Exception as e:
+                self.note_ui_error("Notes refresh", e)
         tab_sp = getattr(self, "tab_sp", None)
         if tab_sp is not None and self.model.score_percent:
             try:
@@ -3570,8 +3597,8 @@ class App(tk.Tk):
                 if applied:
                     tab_sp.var.set(applied)
                 tab_sp.refresh_preview()
-            except Exception:
-                pass
+            except Exception as e:
+                self.note_ui_error("Score Percent refresh", e)
         tab_sm = getattr(self, "tab_sm", None)
         if tab_sm is not None and self.model.selection_mods:
             try:
@@ -3579,20 +3606,20 @@ class App(tk.Tk):
                 if applied:
                     tab_sm.var.set(applied)
                 tab_sm.refresh_preview()
-            except Exception:
-                pass
+            except Exception as e:
+                self.note_ui_error("Selection Mod refresh", e)
         tab_tweaks = getattr(self, "tab_tweaks", None)
         if tab_tweaks is not None:
             try:
                 tab_tweaks.reload_from_disk()
-            except Exception:
-                pass
+            except Exception as e:
+                self.note_ui_error("Tweaks refresh", e)
         tab_skin = getattr(self, "tab_skin", None)
         if tab_skin is not None:
             try:
                 tab_skin.reload_ini()
-            except Exception:
-                pass
+            except Exception as e:
+                self.note_ui_error("INI editor refresh", e)
         self._refresh_log_tab()
 
     def set_output_root(self, new_root):
@@ -3894,6 +3921,23 @@ class App(tk.Tk):
         self.sync_all_tabs()
         self.set_status(t("Restored selected snapshot."))
         return res
+
+    def open_hitsound_editor(self):
+        existing = getattr(self, "_hitsound_editor", None)
+        if existing is not None:
+            try:
+                existing.win.lift()
+                existing.win.focus_set()
+                existing.refresh()
+                return existing
+            except Exception:
+                self._hitsound_editor = None
+        try:
+            from data.hitsound_ui import HitsoundEditor
+            self._hitsound_editor = HitsoundEditor(self)
+        except Exception as e:
+            messagebox.showerror(t("Hitsound editor"), str(e))
+        return self._hitsound_editor
 
     def open_restore_log(self):
         """底部「恢复上次备份」：切到常驻的「操作日志」标签页并刷新（恢复按钮在那里）。
@@ -4225,6 +4269,9 @@ class PresetTab(ttk.Frame):
         tk.Button(toolbar, text=t("Edit"), command=self.edit_selected,
                   bg="#ef6c00", fg="white").pack(side="left", padx=6)
         tk.Button(toolbar, text=t("Refresh"), command=self.reload_presets).pack(side="left", padx=6)
+        tk.Button(toolbar, text=t("Export all .osk…"), command=self.export_all_osk).pack(side="left", padx=6)
+        tk.Button(toolbar, text=t("Export .osk…"), command=self.export_selected_osk,
+                  bg="#1565c0", fg="white").pack(side="left", padx=6)
 
         body = tk.Frame(self)
         body.pack(fill="both", expand=True, padx=12, pady=8)
@@ -4613,6 +4660,67 @@ class PresetTab(ttk.Frame):
             messagebox.showinfo(t("Apply preset"), t("Select a preset first."))
             return
         self.app.apply_preset(m)
+
+    def _export_result_message(self, results):
+        text = [t("Exported %d standalone skin package(s), without the Customizer program.") % len(results)]
+        max_lines = 8
+        for r in results[:max_lines]:
+            text.append("• %s — %d %s, %.2f MB" % (os.path.basename(r.path), r.file_count, t("files"), r.byte_count / 1048576.0))
+        if len(results) > max_lines:
+            text.append("…")
+        warnings = []
+        for r in results:
+            warnings += list(r.warnings) + ["Missing: " + str(x) for x in r.missing_resources]
+        if warnings:
+            text.append("\n" + t("Warnings:") + "\n" + "\n".join("• " + w for w in warnings[:8]))
+        return "\n".join(text)
+
+    def export_selected_osk(self):
+        m = self._selected_meta()
+        if not m:
+            messagebox.showinfo(t("Export .osk…"), t("Select a preset first."))
+            return None
+        try:
+            from data import osk_export
+            default_name = osk_export.suggest_export_filename(m.get("name", "Preset"))
+        except Exception as e:
+            messagebox.showerror(t("Export .osk…"), str(e))
+            return None
+        path = filedialog.asksaveasfilename(title=t("Export .osk…"), defaultextension=".osk",
+                                            initialfile=default_name, filetypes=[("osu! skin", "*.osk")])
+        if not path:
+            return None
+        try:
+            result = osk_export.export_preset(self.app.output_root, m, path)
+        except Exception as e:
+            messagebox.showerror(t("Export .osk…"), str(e))
+            return None
+        self.app.set_status(t("Exported: %s") % os.path.basename(result.path))
+        messagebox.showinfo(t("Export .osk…"), self._export_result_message([result]))
+        return result
+
+    def export_all_osk(self):
+        try:
+            from data import osk_export
+        except Exception as e:
+            messagebox.showerror(t("Export all .osk…"), str(e))
+            return None
+        folder = filedialog.askdirectory(title=t("Export all presets (.osk) to a folder…"), mustexist=False)
+        if not folder:
+            return None
+        existing = [preset for preset in self.presets
+                    if os.path.isfile(os.path.join(folder, osk_export.suggest_export_filename(preset.get("name", "Preset"))))]
+        if existing and not messagebox.askyesno(t("Export all .osk…"),
+                                                t("Overwrite %d existing .osk file(s) in this folder?") % len(existing)):
+            return None
+        try:
+            results = osk_export.export_all_presets(self.app.output_root, self.app.presets_dir, folder)
+        except Exception as e:
+            messagebox.showerror(t("Export all .osk…"), str(e))
+            return None
+        self.app.set_status(t("Exported %d standalone skin packages.") % len(results))
+        messagebox.showinfo(t("Export all .osk…"), self._export_result_message(results))
+        return results
 
     def delete_selected(self):
         m = self._selected_meta()
