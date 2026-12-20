@@ -4852,6 +4852,13 @@ class TweaksTab(ttk.Frame):
         op_lf.pack(side="left", anchor="n", fill="y", padx=(6, 0))
         self._n_opacity_sc = self._pct_scale(op_lf, self._n_opacity,
                                              lambda: self._note_on_scale("opacity"), 0, 100, 130)
+        edit_lf = tk.LabelFrame(pal_cols, text=t("Existing palette"))
+        edit_lf.pack(side="left", anchor="n", fill="y", padx=(6, 0))
+        tk.Label(edit_lf, text=t("Edit from an existing palette:")).pack(anchor="w", padx=6, pady=(8, 2))
+        d.palette_edit_cb = ttk.Combobox(edit_lf, textvariable=d.edit_palette_var, state="readonly", width=16)
+        d.palette_edit_cb.pack(fill="x", padx=6, pady=(0, 6))
+        d.palette_edit_cb.bind("<<ComboboxSelected>>", d._on_edit_palette_select)
+        d.refresh_edit_palette_choices()
 
         # ---------------- ② 形状：几何 + LN 底型（在 ① 配色 下方） ----------------
         shape_lf = tk.LabelFrame(parent, text=t("② Shape — geometry and LN base"))

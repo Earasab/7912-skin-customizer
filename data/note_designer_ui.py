@@ -31,6 +31,9 @@ class NoteDesignerTab(ttk.Frame):
         self._outline_hex_busy = False
         self.ln_base = tk.StringVar(value="LN- square")
         self.save_h_ln = tk.BooleanVar(value=False)
+        self.edit_palette_id = None
+        self._edit_placeholder = _tr("（新建配色）", "(new palette)")
+        self.edit_palette_var = tk.StringVar(value=self._edit_placeholder)
 
         tk.Label(self, text=_tr("自定义 Note 方案", "Custom Note schemes"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 1))
@@ -133,11 +136,45 @@ class NoteDesignerTab(ttk.Frame):
             self.tw._note_sync_widgets()
             self.tw._note_mark_cells()
             # 放在 _note_sync_widgets 之后：设置 outline_pct 会即时触发预览，而预览会 commit 当前格控件
-            if palette.get("outline_pct") is not None:
-                self.outline_pct.set("%g" % float(ns.norm_outline_pct(palette.get("outline_pct"))))
+            self.outline_pct.set("%g" % float(ns.norm_outline_pct(palette.get("outline_pct"))))
             self._refresh_preview()
         except Exception:
             pass
+
+    def refresh_edit_palette_choices(self):
+        if not hasattr(self, "palette_edit_cb"):
+            return
+        st = ns.load_state(self.app.output_root)
+        pals = ns.all_palettes(st)
+        names = [p["name"] for p in pals]
+        self.palette_edit_cb.configure(values=[self._edit_placeholder] + names)
+        current = self.edit_palette_var.get()
+        if current != self._edit_placeholder and current not in names:
+            self.edit_palette_var.set(self._edit_placeholder)
+            self.edit_palette_id = None
+        if self.edit_palette_id and not ns.palette_by_id(st, self.edit_palette_id):
+            self.edit_palette_id = None
+            self.edit_palette_var.set(self._edit_placeholder)
+
+    def _on_edit_palette_select(self, _event=None):
+        name = self.edit_palette_var.get()
+        if not name or name == self._edit_placeholder:
+            self.edit_palette_id = None
+            return
+        st = ns.load_state(self.app.output_root)
+        pal = next((p for p in ns.all_palettes(st) if p["name"] == name), None)
+        if pal is None:
+            self.edit_palette_id = None
+            return
+        self.load_palette(pal)
+        if pal.get("builtin"):
+            self.edit_palette_id = None
+            self.app.set_status(_tr("已载入内置配色「%s」；修改后点「保存配色」会创建新的自定义配色。",
+                                    "Loaded built-in palette “%s”; Save palette will create a new custom palette.") % pal["name"])
+        else:
+            self.edit_palette_id = pal["id"]
+            self.app.set_status(_tr("已载入配色「%s」；修改后点「保存配色」会更新这个配色。回预设页点「应用配色」后写入贴图。",
+                                    "Loaded palette “%s”; Save palette updates this palette. Use Apply palette on Preset Note schemes to write it to the skin.") % pal["name"])
 
     def _ask_name(self, title, default):
         return simpledialog.askstring(title, _tr("给这个项目起个英文名字：", "Enter an English name:"),
@@ -223,11 +260,36 @@ class NoteDesignerTab(ttk.Frame):
             controls = self._controls(); op = self._outline_pct_value()
         except Exception as e:
             messagebox.showwarning(_tr("Note 设计", "Note designer"), str(e)); return
-        name = self._ask_name(_tr("导入为配色", "Import as palette"), "My Palette")
+        root = self.app.output_root
+        outline = self.outline_color
+        editing_id = self.edit_palette_id
+        if editing_id:
+            pal = ns.palette_by_id(ns.load_state(root), editing_id)
+            if pal and not pal.get("builtin"):
+                name = pal["name"]
+                colors = ns._palette_colors_from_controls(controls)
+                res = self._run_import("note_studio.update_palette",
+                                       _tr("更新配色：%s", "Update palette: %s") % name,
+                                       lambda root: ns.update_custom_palette(root, editing_id, colors,
+                                                                              outline=outline, outline_pct=op))
+                if res:
+                    try:
+                        nt = getattr(getattr(self.app, "tab_notes", None), "notes", None)
+                        if nt is not None:
+                            nt._select_palette(res["id"])
+                    except Exception:
+                        pass
+                    self.edit_palette_id = res["id"]
+                    self.edit_palette_var.set(res["name"])
+                    self.refresh_edit_palette_choices()
+                    self.app.set_status(_tr("已更新配色：%s（原记录已更新；回预设页点「应用配色」应用到贴图）",
+                                            "Updated palette: %s (saved in place; use Apply palette on Preset Note schemes to apply it)") % res["name"])
+                return
+            self.edit_palette_id = None
+        name = self._ask_name(_tr("保存配色", "Save palette"), "My Palette")
         if not name:
             return
-        outline = self.outline_color
-        res = self._run_import("note_studio.import_palette", _tr("导入配色：%s", "Import palette: %s") % name,
+        res = self._run_import("note_studio.import_palette", _tr("保存配色：%s", "Save palette: %s") % name,
                                lambda root: ns.palette_from_design(root, name, controls, outline=outline,
                                                                     outline_pct=op))
         if res:
@@ -237,4 +299,7 @@ class NoteDesignerTab(ttk.Frame):
                     nt._select_palette(res["id"])
             except Exception:
                 pass
-            self.app.set_status(_tr("已导入配色：%s", "Imported palette: %s") % res["name"])
+            self.edit_palette_id = None
+            self.edit_palette_var.set(self._edit_placeholder)
+            self.refresh_edit_palette_choices()
+            self.app.set_status(_tr("已保存配色：%s（新配色）", "Saved palette: %s (new palette)") % res["name"])

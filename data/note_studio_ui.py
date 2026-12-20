@@ -240,6 +240,9 @@ class NotesTab(ttk.Frame):
             self._rebuild_palette_cards()
             self._fill_shapes()
             self._fill_fixed()
+            dgs = getattr(getattr(self.app, "tab_notes", None), "designer", None)
+            if dgs is not None and hasattr(dgs, "refresh_edit_palette_choices"):
+                dgs.refresh_edit_palette_choices()
             if self.fixed_id:
                 self._clear_shape_selection()
             else:

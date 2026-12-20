@@ -337,6 +337,21 @@ def save_custom_palette(root, name, colors, outline=OUTLINE_DEFAULT, pid=None, o
     return _palette_desc(entry)
 
 
+def update_custom_palette(root, pid, colors, outline=OUTLINE_DEFAULT, outline_pct=None):
+    """原地更新一个自定义/导入的配色（保留 id/name；内置配色不可覆盖）。"""
+    state = load_state(root)
+    if pid in BUILTIN_PALETTES:
+        raise ValueError("Built-in palettes cannot be updated.")
+    p = (state.get("custom_palettes") or {}).get(pid)
+    if not p:
+        raise ValueError("Palette not found: %r" % (pid,))
+    p["colors"] = {k: norm_hex_rgba((colors or {}).get(k), "#ffffffff") for k in COLOR_KEYS}
+    p["outline"] = norm_hex_rgb(outline, OUTLINE_DEFAULT)
+    p["outline_pct"] = norm_outline_pct(outline_pct) if outline_pct is not None else norm_outline_pct(p.get("outline_pct"))
+    save_state(root, state)
+    return _palette_desc(p)
+
+
 def delete_custom_palette(root, pid):
     state = load_state(root)
     if pid in BUILTIN_PALETTES:
