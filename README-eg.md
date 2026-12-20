@@ -48,9 +48,9 @@ From top to bottom:
 | **Preset** | Tier 1 | Pick a ready-made setup |
 | **Note schemes** | Tier 2 | ① Palette + ② Shape = the final look (the left-hand Preset Note schemes tab is a two-step panel, sharing the 7K big preview on the right with Custom Note schemes) |
 | **.ini editor** / **Tweaks** | Tier 3 | Edit layout and ini parameters; Tweaks is one page with six sections: Score Percent → Selection Mod → Judgement line style → Stage light → Combo → Hit |
-| **Operation log** | All tiers | See what the last operation changed and restore the backup from here |
+| **Operation log** | All tiers | See what the last operation changed and restore any step from snapshot history (the latest 30 pre-change states are retained) |
 
-- **Below**: one Output (skin root) path line + `Settings…` / `Restore last backup` buttons. Source and Preset paths moved into Settings instead of occupying three persistent lines. `Restore last backup` switches to the rightmost **Operation log** tab; the actual **Restore this backup** button lives there.
+- **Below**: one Output (skin root) path line + `Hitsounds…` / `Settings…` / `Restore last backup` buttons. Source and Preset paths moved into Settings instead of occupying three persistent lines. `Hitsounds…` opens a separate hitsound editor window (replace, audition, restore) without adding a top-level tab. `Restore last backup` switches to the rightmost **Operation log** tab; the actual **Restore this backup** button lives there.
 - **At the very bottom**: a one-line status bar — transient notices only (`Ready.` / Applied / Restored / Saved / errors…); the detailed list is on the **Operation log** page.
 
 > **Changes are only written to the skin after you press the corresponding button.** Just selecting, dragging, or changing the preview = not applied yet.
@@ -83,6 +83,8 @@ The note at the top of the Preset page reads:
 | **Edit** | Rename / edit notes / change cover; untick a category to drop it |
 | **Delete** | Deletes the selected preset (not recoverable) |
 | **Refresh** | Rereads the presets folder |
+
+**Standalone `.osk` export:** the preset toolbar also has `Export .osk…` (selected preset) and `Export all .osk…` (all nine bundled presets, one package each). A `.osk` is just a standalone skin ZIP without the program. The exporter copies the current skin into a disposable temp folder, applies the chosen preset there with the same semantics as **Apply**, rewrites `skin.ini → [General] Name` to `7912 v1.5 · <preset name>`, and atomically writes the archive. It contains gameplay files only (root textures/audio/`skin.ini` plus any `Custom/` assets the preset needs) — never the Customizer exe/Python/presets/backups/history/state, `settings.json`, `tweaks.json`, or `Custom/orig`. The real skin and its snapshots are untouched. Exporting to an existing `.osk` replaces it only after the new archive is complete; a failed batch stops with earlier packages left in place. Missing referenced assets are reported in the completion message. The all-presets command produces nine separate skins, not one merged skin.
 
 **Clicked something wrong?** Bottom right of the window: **Restore last backup** → switches to **Operation log** → inside the page, bottom right: **Restore this backup**.
 
@@ -552,6 +554,17 @@ Placed directly below **Judgement line style** and above **Combo numbers**. It c
 
 ---
 
+## Hitsound editor (all tiers)
+
+Click **`Hitsounds…`** at the bottom right to open a separate window; it adds no top-level tab and stops audition when closed. The list covers the 12 standard mania hitsounds (`normal / soft / drum` × `hitnormal / hitwhistle / hitfinish / hitclap`) plus same-pattern extra audio files actually present at the skin root. Each row shows the current file, format, size and state (original/present, replaced, missing); double-click to audition.
+
+- **Replace audio…** accepts only local `.wav / .ogg / .mp3`, checks non-empty/reasonable size/basic magic and matching extension, and **does not transcode** — importing OGG writes `.ogg`, never OGG bytes into a `.wav`. If a basename currently has several formats, all are archived and removed from the root before writing the new format, avoiding ambiguous same-name priorities. Replacement runs through the unified snapshot transaction and becomes one history step.
+- **Originals and restore:** before the first replacement of a key, the factory root file is copied under its original name to `Custom/orig/hitsounds/`; later replacements or format changes never overwrite that first original. `Restore this hitsound` removes the tool's current format and restores every originally present format and its bytes; for a key originally missing, restoring simply removes the added audio. `Restore all hitsounds` restores all managed keys in one operation. A missing/damaged original is reported rather than borrowed from `backup/latest`; snapshot history / Restore last backup can also undo replacements.
+- **State:** `tweaks.json → hitsounds → <key>` records only `originals` (original filenames, sizes, SHA-256) and `current` (current filename, format, size, SHA-256); it does not change `skin.ini` sample-set settings.
+- **Audition:** WAV uses the Windows standard-library asynchronous player and `Stop` interrupts it; OGG/MP3 try the system MCI decoder, which depends on installed codecs and reports when unavailable. Replacement/restore and fake-backend logic were tested, but **audition was not verified in osu! or through a real sound device**. Audio is written at the skin root for osu! to reload; lazer still requires re-importing.
+
+---
+
 ## Backup & restore (all tiers)
 
 | Feature | What it does |
@@ -560,7 +573,8 @@ Placed directly below **Judgement line style** and above **Combo numbers**. It c
 | **Restore last backup** (bottom right of the window) | Switches to the **rightmost, always-present** **Operation log** tab: it lists which files the last operation overwrote/deleted, which files it added, and what changed in `state.json`. The **Restore this backup** button at the bottom right inside the page is what actually restores; with no snapshot, the page shows guidance and disables the button. **Before restoring, copy sizes and SHA-256 hashes are verified against the manifest.** Missing or mismatched copies stop the restore with an error and do not modify the current skin. |
 | **Restore = exact undo** | Writes back overwritten/deleted files; deletes files added by that operation (such as generated images or special bitmaps under `Custom/NoteStudio/…`, legacy Custom Note `Custom/NoteCustom/…`, ring/frame generated images, Combo/Hit `Custom/orig/…`); restores `tweaks.json` `note_studio`/`note_custom`/`combo`/`hit`/`stage_light` parameters and `state.json` (`last_tap` / `last_ln` / `judge_style`) as well; and refreshes the tabs (Note schemes selection, Tweaks widgets/judgement line, `.ini editor`). |
 | **A restore can itself be undone** | The state before a restore is also recorded as the new `backup/latest`: clicking **Restore last backup** → **Restore this backup** again undoes the restore you just did (the operation name in the log reads "Restore last backup (undo/redo: …)"). |
-| **`Custom/orig/`** | Factory snapshots for Combo / Hit, used by **Restore defaults** inside the Combo / Hit frames (and inside the snapshot scope). |
+| **Snapshot history** (above the log text) | Every committed change also archives its pre-operation state as `backup/history/000001/`, `000002/`…, newest first, showing id, time and the operation that step undoes. The latest **30** entries are kept; file data is shared by hard links rather than whole duplicated directories. Select any entry and click `Restore selected snapshot` (or double-click) to return to that state, not only the previous one. |
+| **`Custom/orig/`** | Factory snapshots for Combo / Hit, used by **Restore defaults** inside the Combo / Hit frames; `Custom/orig/hitsounds/` separately keeps first-replaced hitsound originals. Both are inside the snapshot scope. |
 | **Legacy Custom Note cleanup** | Direct nine-cell apply/restore defaults exists only in the old implementation (with no UI entry), for old-preset/old-state compatibility. In the main flow, applying a new palette / shape in `Preset Note schemes` or saving an asset (palette / shape) in `Custom Note schemes` clears old temporary overrides while keeping the nine-cell draft, judgement-line style and Combo/Hit. |
 
 **What a snapshot records:**
@@ -570,8 +584,9 @@ Placed directly below **Judgement line style** and above **Combo numbers**. It c
 - **Excluded**: read-only assets (`Assets/Notes`, `Assets/JudgementLine`, etc.), presets, `settings.json`, and the program itself.
 - **No change = no slot consumed**: an operation that produced no change at all (for example clicking **Restore defaults** while everything is already default) does not overwrite the previous snapshot.
 - **All extra files are removed on restore**: on restore, any file in scope that exists now but not in the snapshot (including files you manually placed there after the operation) is deleted — the "Added files" section of the log lists them one by one; read it before restoring.
-- **One slot**: `backup/latest/` keeps only the most recent operation; there is no history stack, and older states cannot be restored.
-- **Cleared on skin change**: after changing the output root / relocating in Settings, the old snapshot is cleared (so a backup from skin A is never restored into skin B).
+- **Latest + bounded history**: `backup/latest/` still represents the most recent operation, so the original **Restore last backup** behaves as before; `backup/history/` additionally keeps the latest 30 pre-change states. Restoring any historical entry also records the pre-restore state as a new entry, so selecting a newer entry gives multi-step undo **and** redo. Each entry is integrity-checked against its manifest, copy sizes and SHA-256 before restoring; a damaged entry or one belonging to another skin root is refused without touching the current skin. States older than the retained 31st are pruned. An existing `latest` from an older version remains usable, but states it overwrote before upgrading cannot be reconstructed.
+- **Cleared on skin change**: after changing the output root / relocating in Settings, latest, any pending capture and the whole history are cleared (so a backup from skin A is never restored into skin B).
+- **Non-fatal refresh errors are visible**: if a tab switch, preview refresh or log redraw fails, the status bar reports it and the bottom of Operation log shows up to 20 recent diagnostics (time, stage, error). These are UI diagnostics only; they do not change already-written skin files.
 
 > A full snapshot is about 206 files / 1 MB (larger after applying Notes palettes / shapes, using legacy Custom Note or generating ring/frame images, and adjusting Combo/Hit). That is what lets restore do "what the log says will be restored, is restored".
 >
@@ -606,10 +621,14 @@ Placed directly below **Judgement line style** and above **Combo numbers**. It c
     note_studio_ui.py   # Note schemes page, preset palette/shape menus and shared 7K big preview
     note_designer_ui.py # Custom Note schemes (source grid, palette, shape and save area)
     note_masks/*.png    # built-in shape alpha masks (about 85 KB)
-  tests/test_dev9_regressions.py # synthetic regressions: tail fields, snapshot integrity, preset write failures, percent pairing, 2K/3K mapping
+    backup.py           # latest/pending/history, integrity checks, restore
+    hitsounds.py        # hitsound catalog, audio header validation, replace/original restore, audition backend
+    hitsound_ui.py      # standalone hitsound editor window
+    osk_export.py       # isolated-copy preset application and atomic .osk packaging
+  tests/                # synthetic/unit regressions: dev9_regressions, preview_perf, history, hitsounds, osk_export
   README-zh.md / README-eg.md
   presets/              # presets (travel with the program)
-  backup/               # one-slot snapshot: latest/{manifest.json, files/, state.json}
+  backup/               # latest/{manifest.json, files/, state.json}, history/<id>/, temporary .pending/
   settings.json         # paths + language
   state.json            # last applied tap/LN + judgement-line style
 ```
@@ -618,7 +637,7 @@ Skin root (`7912 v1.5/`):
 
 ```
 skin.ini                # root configuration (written by the .ini editor)
-  tweaks.json             # applied state belonging to Notes (notes / note_custom / note_studio) and to Texture tweaks (combo / hit / stage_light.opacity)
+  tweaks.json             # Notes (notes / note_custom / note_studio), Texture tweaks (combo / hit / stage_light.opacity), and hitsounds replacement records
   Custom/                 # the only writable derived area (created on first palette / shape apply / import / Combo, Hit tweak / outline apply; inside snapshot scope)
   NoteStudio/
     rendered/<scheme-id>/ # generated PNGs from applied palettes / shapes; copies made when a special scheme is applied (Tap/H/L; animation frames)
@@ -626,6 +645,7 @@ skin.ini                # root configuration (written by the .ini editor)
   NoteCustom/           # kept only for legacy Custom Note compatibility
   orig/combo/           # Combo factory snapshot
   orig/hit/             # Hit factory snapshot
+  orig/hitsounds/       # first-replaced hitsound originals, stored by original filename (never overwritten)
   JudgementLine/        # dynamically generated rings/frames (ring-circle-* / ring-shape-* + cache manifest)
 Assets/                 # read-only assets
   Notes/ …              # originals (likewise for score-percent / selection-mod)
