@@ -80,6 +80,9 @@ try:
     from data import judge_rings as _jr
     from data import judge_outline as _jo
     from data import note_custom as _nc
+    from data import note_studio as _ns
+    from data import note_studio_ui as _ns_ui
+    from data import note_designer_ui as _nd_ui
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
     from data.catalog import Catalog
     from render.mania_skin_preview import SkinPreview
@@ -1520,12 +1523,26 @@ def _snapshot_preset_tweaks(root, preset_dir):
     tdata = _tw.load_tweaks(root)
     ncd = tdata.get("note_custom") or {}
     if not (tdata.get("notes") or tdata.get("combo") or tdata.get("hit")
-            or ncd.get("applied")):
+            or ncd.get("applied") or tdata.get("note_studio")):
         return 0
     os.makedirs(dst, exist_ok=True)
     n = 0
     with open(os.path.join(dst, "tweaks.json"), "w", encoding="utf-8") as f:
         json.dump(tdata, f, indent=2, ensure_ascii=False)
+    # 新 Note 模型的专用方案源位图（设计器导入/外部导入）：随预设打包，保证换皮肤/换机器仍可再应用
+    for fx in (tdata.get("note_studio") or {}).get("fixed_schemes") or []:
+        if not isinstance(fx, dict) or fx.get("builtin") or fx.get("fixed") == "o2jam":
+            continue
+        srcf = os.path.join(root, *((fx.get("dir_rel") or ("%s/fixed/%s" % (_ns.STUDIO_DIR, fx.get("id")))).split("/")))
+        if not os.path.isdir(srcf):
+            continue
+        for dp, _dn, fns in os.walk(srcf):
+            for fn in fns:
+                sf = os.path.join(dp, fn)
+                tf = os.path.join(dst, "note_studio", "fixed", fx["id"], os.path.relpath(sf, srcf))
+                os.makedirs(os.path.dirname(tf), exist_ok=True)
+                shutil.copy2(sf, tf)
+                n += 1
     notes = tdata.get("notes") or {}
     sid = notes.get("scheme")
     if sid:
@@ -1575,7 +1592,7 @@ def _sync_preset_tweaks(root, preset_dir, editing, refresh_tweaks=False):
         return 0
     tdata = _tw.load_tweaks(root)
     has = bool(tdata.get("notes") or tdata.get("combo") or tdata.get("hit")
-               or (tdata.get("note_custom") or {}).get("applied"))
+               or (tdata.get("note_custom") or {}).get("applied") or tdata.get("note_studio"))
     tw_dir = os.path.join(preset_dir, "tweaks")
     if editing and not has and os.path.isdir(tw_dir):
         return 0
@@ -1588,6 +1605,15 @@ def _apply_preset_tweaks(root, preset_dir):
     if not os.path.isdir(src):
         return 0
     n = 0
+    nsdir = os.path.join(src, "note_studio", "fixed")
+    if os.path.isdir(nsdir):
+        for dp, _dn, fns in os.walk(nsdir):
+            for fn in fns:
+                sf = os.path.join(dp, fn)
+                tf = os.path.join(root, *_ns.STUDIO_DIR.split("/"), "fixed", os.path.relpath(sf, nsdir))
+                os.makedirs(os.path.dirname(tf), exist_ok=True)
+                shutil.copy2(sf, tf)
+                n += 1
     ndir = os.path.join(src, "notes")
     if os.path.isdir(ndir):
         for dp, _dn, fns in os.walk(ndir):
@@ -1628,6 +1654,12 @@ def _apply_preset_tweaks(root, preset_dir):
             cur.update(tdata)
             if "note_custom" not in tdata:
                 cur.pop("note_custom", None)
+            if "note_studio" not in tdata and isinstance(cur.get("note_studio"), dict):
+                # 旧预设不含新模型：保留玩家的配色/形状库，但清掉 applied 标记
+                st = cur["note_studio"]
+                st.pop("applied", None)
+                if not any(st.get(k) for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes")):
+                    cur.pop("note_studio", None)
             _tw.save_tweaks(root, cur)
         except Exception:
             pass
@@ -1655,6 +1687,12 @@ def apply_preset_tweaks(root, preset_dir, dry_run=False):
             for fn in os.listdir(gdir):
                 if os.path.isfile(os.path.join(gdir, fn)):
                     targets.add(fn)
+    nsdir = os.path.join(src, "note_studio")
+    if os.path.isdir(nsdir):
+        for dp, _dn, fns in os.walk(nsdir):
+            for fn in fns:
+                rel = os.path.relpath(os.path.join(dp, fn), nsdir)
+                targets.add((_ns.STUDIO_DIR + "/" + rel).replace("\\", "/"))
     info["written"] = sorted(targets)
     if dry_run:
         return info
@@ -1690,6 +1728,28 @@ def apply_preset_note_custom(root, preset_dir, baseline_restored=False, dry_run=
             return _nc.drop_state_only(root)
         return _nc.revert_all(root)
     return {"ok": True, "changed": [], "reverted": [], "skipped": [], "ini_written": False}
+
+
+def clear_note_studio_applied(root, dry_run=False):
+    """旧预设恢复 Notes 后清掉新模型的 applied 标记（保留玩家配色/形状/方案库）。"""
+    if dry_run:
+        return {"scheme": "note_studio/preset_clear_applied", "deleted": [], "written": [],
+                "dry_run": True}
+    try:
+        data = _tw.load_tweaks(root)
+    except Exception:
+        return {"scheme": "note_studio/preset_clear_applied", "ok": True, "changed": [],
+                "deleted": [], "written": []}
+    st = data.get("note_studio")
+    if not isinstance(st, dict) or not st.get("applied"):
+        return {"scheme": "note_studio/preset_clear_applied", "ok": True, "changed": [],
+                "deleted": [], "written": []}
+    st.pop("applied", None)
+    if not any(st.get(k) for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes")):
+        data.pop("note_studio", None)
+    _tw.save_tweaks(root, data)
+    return {"scheme": "note_studio/preset_clear_applied", "ok": True, "changed": ["tweaks.json"],
+            "deleted": [], "written": ["tweaks.json"]}
 
 
 def preset_ring_without_ini(root, presets_dir, editing, meta, skin_ticked):
@@ -2834,7 +2894,7 @@ class App(tk.Tk):
         self._build_global_bar()
         self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
 
-        self.tab_notes = NotesTab(self.notebook, self.model, self)
+        self.tab_notes = _ns_ui.NotesTab(self.notebook, self.model, self) if _HAS_SKIN_EDITOR else NotesTab(self.notebook, self.model, self)
         self.tab_sp = ScorePercentTab(self.notebook, self.model, self)
         self.tab_sm = SelectionModTab(self.notebook, self.model, self)
         # Preset tab is built LAST (it reads the other tabs when snapshotting)
@@ -2848,7 +2908,15 @@ class App(tk.Tk):
         if _HAS_SKIN_EDITOR:
             self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
             self.notebook.add(self.tab_skin, text=t(".ini editor"))
-        self.tab_tweaks = TweaksTab(self.notebook, self.model, self)
+        if _HAS_SKIN_EDITOR:
+            self.tab_design = _nd_ui.NoteDesignerTab(self.notebook, self.model, self)
+            self.notebook.add(self.tab_design, text="Note 设计" if get_lang() == "zh" else "Note designer")
+            self.tab_tweaks = TweaksTab(self.notebook, self.model, self, note_parent=self.tab_design.note_host)
+            self.tab_design.attach(self.tab_tweaks)
+            self.tab_tweaks._designer = self.tab_design
+        else:
+            self.tab_design = None
+            self.tab_tweaks = TweaksTab(self.notebook, self.model, self)
         self.notebook.add(self.tab_tweaks, text=t("Tweaks"))
         # 调试日志风格的「操作日志」常驻在最右侧标签页（Tweaks 之后）
         self.tab_log = OperationLogTab(self.notebook, self)
@@ -2860,6 +2928,17 @@ class App(tk.Tk):
         try:
             if str(self.notebook.select()) == str(self.tab_log):
                 self.tab_log.refresh()
+        except Exception:
+            pass
+        try:
+            tab_notes = getattr(self, "tab_notes", None)
+            if tab_notes is not None and str(self.notebook.select()) == str(tab_notes):
+                tab_notes.after(60, tab_notes.refresh_preview)
+            tab_design = getattr(self, "tab_design", None)
+            if tab_design is not None and str(self.notebook.select()) == str(tab_design):
+                tw = getattr(self, "tab_tweaks", None)
+                if tw is not None:
+                    tw.after(60, tw._note_preview_refresh)
         except Exception:
             pass
 
@@ -3210,14 +3289,17 @@ class App(tk.Tk):
         # selections (sel_tap / sel_ln) instead of the live listbox highlight —
         # otherwise a preset would save only tap OR ln and Apply would replace
         # the note sprites incompletely.
-        pal = self.tab_notes.pal_var.get() or None
-        tap = getattr(self.tab_notes, "sel_tap", None)
-        ln = getattr(self.tab_notes, "sel_ln", None)
-        notes = None
-        if pal and (tap or ln):
-            notes = {"palette": pal,
-                     "tap": tap.name if tap else None,
-                     "ln": ln.name if ln else None}
+        if hasattr(self.tab_notes, "preset_notes"):
+            notes = self.tab_notes.preset_notes()
+        else:
+            pal = self.tab_notes.pal_var.get() or None
+            tap = getattr(self.tab_notes, "sel_tap", None)
+            ln = getattr(self.tab_notes, "sel_ln", None)
+            notes = None
+            if pal and (tap or ln):
+                notes = {"palette": pal,
+                         "tap": tap.name if tap else None,
+                         "ln": ln.name if ln else None}
         # Column width: whole effective root skin.ini (if present).
         root_ini = os.path.join(self.output_root, "skin.ini")
         cw_ini = root_ini if os.path.isfile(root_ini) else None
@@ -3282,6 +3364,23 @@ class App(tk.Tk):
         to the root) for presets saved without a skin.ini snapshot.
         """
         ops, skipped = [], []
+        studio = notes.get("studio")
+        if isinstance(studio, dict) and (studio.get("tap") or studio.get("ln")):
+            def _studio_op(r, **kw):
+                return _ns.apply_schemes(r, studio.get("tap"), studio.get("ln"),
+                                         dry_run=bool(kw.get("dry_run")))
+            ops.append((_studio_op, (self.output_root,)))
+            return ops, skipped
+        draft = notes.get("studio_draft")
+        if isinstance(draft, dict) and draft.get("tap_shape") and draft.get("ln_shape"):
+            def _draft_op(r, **kw):
+                if kw.get("dry_run"):
+                    return {"ok": True, "dry_run": True}
+                gen = _ns.generate_schemes(r, draft.get("tap_shape"), draft.get("ln_shape"),
+                                           draft.get("palette"), tap=True, ln=True)
+                return _ns.apply_schemes(r, gen["tap"]["id"], gen["ln"]["id"])
+            ops.append((_draft_op, (self.output_root,)))
+            return ops, skipped
         pal = notes.get("palette")
         tap_name, ln_name = notes.get("tap"), notes.get("ln")
         root_ini = os.path.join(self.output_root, "skin.ini")
@@ -3363,6 +3462,10 @@ class App(tk.Tk):
                 has_custom_note = False
         if baseline_restored or has_custom_note:
             ops.append((apply_preset_note_custom, (self.output_root, preset_dir, baseline_restored)))
+        # 旧格式 Notes 预设（palette/tap/ln，不含新 studio 快照）：ini 已恢复成旧贴图路径，
+        # 新模型的 applied 标记必须清掉；player 的配色/形状/方案库保留。
+        if notes and not notes.get("studio") and not notes.get("studio_draft"):
+            ops.append((clear_note_studio_applied, (self.output_root,)))
 
         # -- Score Percent --
         spn = meta.get("score_percent")
@@ -4519,10 +4622,12 @@ class TweaksTab(ttk.Frame):
 
     MODES = (("rgb", "RGB"), ("hsl", "HSL"), ("oklch", "OKLCH"))
 
-    def __init__(self, parent, model, app):
+    def __init__(self, parent, model, app, note_parent=None):
         super().__init__(parent)
         self.model = model
         self.app = app
+        self._note_external = note_parent is not None
+        self._designer = None
         self._busy = True
         self._imgs = {}
         self._tp = self._load_params()
@@ -4540,7 +4645,7 @@ class TweaksTab(ttk.Frame):
         self._n_width = tk.DoubleVar(value=100.0)
         self._n_height = tk.DoubleVar(value=50.0)
         self._n_radius = tk.DoubleVar(value=0.0)
-        self._n_opacity = tk.DoubleVar(value=80.0)
+        self._n_opacity = tk.DoubleVar(value=100.0)
         self._n_rgb = [255, 255, 255]
         self._n_mode = tk.StringVar(value="rgb")
         self._judge_var = tk.StringVar(value="line")
@@ -4619,7 +4724,18 @@ class TweaksTab(ttk.Frame):
         self._h_status = tk.Label(prev, text="", fg="#666", font=("Segoe UI", 8))
         self._h_status.pack(side="left", padx=(10, 0))
 
-        self._build_note_ui(t_note)
+        if note_parent is None:
+            self._build_note_ui(t_note)
+        else:
+            # 自定义 Note 编辑器已搬到一级页「Note 设计」；这里保留同名子页作说明/跳转，
+            # 旧测试与旧调用仍可找到第 4 个子页签与原 _note_* 方法。
+            lf = tk.LabelFrame(t_note, text=t("Custom Note"))
+            lf.pack(fill="both", expand=True, padx=10, pady=10)
+            tk.Label(lf, text=t("The Custom Note editor has moved to the Note designer tab. "
+                                "There you can import your design as a Tap shape, LN shape, palette or whole scheme."),
+                     justify="left", wraplength=860, fg="#555").pack(anchor="w", padx=8, pady=8)
+            tk.Button(lf, text=t("Open Note designer"), command=self._goto_note_design).pack(anchor="w", padx=8, pady=(0, 8))
+            self._build_note_ui(note_parent)
         self._build_judge_ui(t_judge)
 
         bar = tk.Frame(self)
@@ -4640,6 +4756,14 @@ class TweaksTab(ttk.Frame):
         self._refresh("hit")
         self._load_note_controls()
         self._load_judge()
+
+    def _goto_note_design(self):
+        tab = getattr(self.app, "tab_design", None)
+        if tab is not None:
+            try:
+                self.app.notebook.select(tab)
+            except Exception:
+                pass
 
     # -- 自定义 Note 九宫格 / 判定线样式（Tweaks 页） ----------------------- #
     def _build_note_ui(self, parent):
@@ -4700,9 +4824,9 @@ class TweaksTab(ttk.Frame):
         tk.Label(row2, text=t("Opacity:")).pack(side="left")
         self._n_opacity_sc = self._pct_scale(row2, self._n_opacity,
                                              lambda: self._note_on_scale("opacity"), 0, 100, 130)
-        tk.Label(row2, text=t("Hint: cells left at their default values are not customized; they follow the current Notes scheme. "
-                              "Changing a previously customized cell back to its default values and clicking Apply restores that cell."),
-                 fg="#555", font=("Segoe UI", 8)).pack(side="left", padx=(12, 0))
+        tk.Label(row2, text=t("Hint: the nine cells are a draft for import. Use the import buttons above to save them as a Tap shape, "
+                              "LN shape, palette or whole scheme; importing also clears any old temporary Custom Note override."),
+                 fg="#555", font=("Segoe UI", 8), wraplength=520, justify="left").pack(side="left", padx=(12, 0))
 
     def _build_judge_ui(self, parent):
         lf = tk.LabelFrame(parent, text=t("Judgement line style"))
@@ -4779,7 +4903,7 @@ class TweaksTab(ttk.Frame):
             self._n_width.set(float(p.get("width", 100.0)))
             self._n_height.set(float(p.get("height", 50.0)))
             self._n_radius.set(float(p.get("radius", 0.0)))
-            self._n_opacity.set(float(p.get("opacity", 50.0 if body else 80.0)))
+            self._n_opacity.set(float(p.get("opacity", 100.0)))
             if not body:
                 try:
                     hh = float(p.get("height", 50.0))
@@ -4922,6 +5046,19 @@ class TweaksTab(ttk.Frame):
                     y0 = base_y - vis_h
                     if vis_w > 0 and vis_h > 0:
                         dr.rounded_rectangle([x0, y0, x0 + vis_w, base_y], radius=rad, fill=colr)
+                        # Note 设计器：内描边预览（最短边百分比；仅 Tap/H）
+                        try:
+                            dsg = getattr(self, "_designer", None)
+                            ow_pct = float(dsg.outline_pct.get()) if dsg is not None else 0.0
+                            ow = max(0.0, min(45.0, ow_pct)) / 100.0 * min(vis_w, vis_h)
+                            if ow > 0.3:
+                                oc2 = _tw.hex_to_rgb(getattr(dsg, "outline_color", "#ffffff") if dsg is not None else "#ffffff")
+                                dr.rounded_rectangle([x0 + ow, y0 + ow, x0 + vis_w - ow, base_y - ow],
+                                                     radius=max(0.0, rad - ow),
+                                                     outline=(oc2[0], oc2[1], oc2[2], colr[3]),
+                                                     width=max(1, int(round(ow))))
+                        except Exception:
+                            pass
                     if judge_mode == "ring":
                         m = (lw - vis_w) / 2.0
                         oc = (210, 225, 255, 210)

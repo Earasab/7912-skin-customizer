@@ -213,6 +213,9 @@ class SkinPreview:
         self._hold_body_cache = {}
         self._digit_path_cache = {}
         self._keys = keys
+        # 可选：候选 note 素材覆盖（Notes 大预览 / Note 设计器用；不改磁盘 ini）
+        # 键为默认素材基名（mania-note1 / mania-note1H / mania-note1L ...），值为文件路径。
+        self.note_overrides = {}
 
     def _collect_values(self, keys):
         """从 SkinIni 的 [Mania] 段读出字段 dict。"""
@@ -293,6 +296,11 @@ class SkinPreview:
 
         返回第一个能命中的文件路径；全部找不到返回 None。
         """
+        if self.note_overrides:
+            for db in default_bases:
+                cand = self.note_overrides.get(db)
+                if cand and os.path.isfile(cand):
+                    return cand
         # 优先：skin.ini 指定路径（精确匹配，@2x 优先）
         if ini_value:
             probe = ini_value.strip().strip('"')

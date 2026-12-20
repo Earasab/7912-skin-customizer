@@ -46,8 +46,8 @@ GRID_ROWS = (
 )
 
 TAP_DEFAULTS = {"color": "#ffffff", "width": 100.0, "height": 50.0,
-                "radius": 0.0, "opacity": 80.0}
-LN_DEFAULT_OPACITY = 50.0
+                "radius": 0.0, "opacity": 100.0}
+LN_DEFAULT_OPACITY = 100.0
 LN_DEFAULT_COLOR = "#ffffff"
 
 

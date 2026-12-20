@@ -1,0 +1,1143 @@
+# -*- coding: utf-8 -*-
+"""Notes 形状库 / 配色脚本 / 方案（dev9 新模型）。
+
+设计口径（与用户确认）
+----------------------
+* 形状与配色解耦：形状只存 alpha 蒙版或高分辨率几何配方；配色文件存 9 个 RGBA
+  （Tap 1/2/S、H 1H/2H/SH、L 1L/2L/SL）+ 1 个共享描边色（默认纯白）。
+* 通用形状：内置形状来自 data/note_masks/ 的 alpha 蒙版（无颜色）；自定义形状
+  来自 Note 设计器的配方（Tap/H 圆角矩形 + 内描边；LN 底形蒙版 + 宽度）。
+* 方案是快照：形状配方 + 9 个 RGBA + 描边色；生成后不随原配色/原形状修改。
+* 应用方案时真正生成 PNG（写到 Custom/NoteStudio/rendered/<scheme-id>/）并改
+  root skin.ini 的 NoteImage 字段；旧文件交给既有备份快照机制。
+* 专用方案（O2jam / 外部导入）保留完整彩色位图，不参与配色。
+"""
+import copy
+import hashlib
+import io
+import json
+import os
+import re
+import time
+
+import numpy as np
+from PIL import Image
+
+from data import note_custom as _nc
+from data import tweaks as _tw
+
+STUDIO_DIR = "Custom/NoteStudio"
+RENDER_DIR = STUDIO_DIR + "/rendered"
+MASK_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "note_masks")
+STATE_KEY = "note_studio"
+
+PXU = _nc.PXU                 # 3.2 px / 逻辑单位
+BASE_W = _nc.BASE_W           # 74.0
+CANVAS_W = _nc.CANVAS_W       # 237
+LN_HEIGHT = 32800
+
+TAP_TYPES = ("1", "2", "S")
+HEAD_TARGETS = ("1H", "2H", "SH")
+BODY_TARGETS = ("1L", "2L", "SL")
+BODY_KEYS = ("1", "2", "S")
+COLOR_KEYS = TAP_TYPES + HEAD_TARGETS + BODY_TARGETS
+TARGET_LABELS = {
+    "1": "note 1", "2": "note 2", "S": "note S",
+    "1H": "LN 1H", "2H": "LN 2H", "SH": "LN SH",
+    "1L": "LN 1L", "2L": "LN 2L", "SL": "LN SL",
+}
+OUTLINE_DEFAULT = "#ffffff"
+NOTE_BASE = {"1": "mania-note1", "2": "mania-note2", "S": "mania-noteS"}
+
+
+def _type_key(c):
+    """_column_colors() 里的 1/2 是 int；统一成 '1'/'2'/'S'。"""
+    return "S" if str(c) == "S" else str(int(c))
+
+# --------------------------------------------------------------------------- #
+# 内置配色（9 个 RGBA 槽 + 共享描边色）。alpha 保留各配色原有观感：
+# Pastel: Tap 80% / H 100% / L 50%；Vivid、Monochrome: Tap/H 100% / L 50%。
+# --------------------------------------------------------------------------- #
+BUILTIN_PALETTES = {
+    "pastel": {
+        "id": "pastel", "name": "Pastel", "builtin": True, "outline": "#ffffff",
+        "recommended": {"tap": "Tap- bold", "ln": "LN- nail"},
+        "colors": {
+            "1": "#ffffffcc", "2": "#80bfffcc", "S": "#ffdf80cc",
+            "1H": "#ffffffff", "2H": "#80bfffff", "SH": "#ffdf80ff",
+            "1L": "#f2f2f280", "2L": "#e5f2ff80", "SL": "#fff9e580",
+        },
+    },
+    "vivid": {
+        "id": "vivid", "name": "Vivid", "builtin": True, "outline": "#ffffff",
+        "recommended": {"tap": "Tap- bold", "ln": "LN- square"},
+        "colors": {
+            "1": "#ffffffff", "2": "#40cfffff", "S": "#ffcf40ff",
+            "1H": "#ffffffff", "2H": "#00bfffff", "SH": "#ffbf00ff",
+            "1L": "#f2f2f280", "2L": "#e5f8ff80", "SL": "#fff8e580",
+        },
+    },
+    "monochrome": {
+        "id": "monochrome", "name": "Monochrome", "builtin": True, "outline": "#ffffff",
+        "recommended": {"tap": "Tap- bold (Mono)", "ln": "LN- line"},
+        "colors": {
+            "1": "#ffffffff", "2": "#ffffffff", "S": "#ffffffff",
+            "1H": "#99ccffff", "2H": "#99ccffff", "SH": "#99ccffff",
+            "1L": "#3f9eff80", "2L": "#3f9eff80", "SL": "#3f9eff80",
+        },
+    },
+}
+
+# --------------------------------------------------------------------------- #
+# 内置形状（alpha 蒙版；文件位于 data/note_masks/）
+#   kind=tap：tap_mask + 可选 head_mask（同一 Tap 形状包携带 H）
+#   kind=ln ：ln_mask + width（默认可见宽度占轨宽百分比）+ 可选 head_mask
+#   gap：形状自身是否留出横向缝隙（用于同色轨道提示）
+# --------------------------------------------------------------------------- #
+BUILTIN_SHAPES = {
+    "Tap- bold": {"kind": "tap", "builtin": True, "tap_mask": "tap_bold.png",
+                  "head_mask": "tap_bold_H.png", "gap": False, "outline_pct": 0.0},
+    "Tap- bold (Mono)": {"kind": "tap", "builtin": True, "tap_mask": "tap_bold_mono.png",
+                         "head_mask": "tap_bold_mono_H.png", "gap": True, "outline_pct": 0.0},
+    "Tap- light": {"kind": "tap", "builtin": True, "tap_mask": "tap_light.png",
+                   "head_mask": "tap_light_H.png", "gap": False, "outline_pct": 0.0},
+    "Tap- light (Mono)": {"kind": "tap", "builtin": True, "tap_mask": "tap_light_mono.png",
+                          "head_mask": "tap_light_mono_H.png", "gap": True, "outline_pct": 0.0},
+    "Tap- round": {"kind": "tap", "builtin": True, "tap_mask": "tap_round.png",
+                   "head_mask": "tap_round_H.png", "gap": True, "outline_pct": 0.0},
+    "Tap- circle": {"kind": "tap", "builtin": True, "tap_mask": "circle.png",
+                    "head_mask": "circle_H.png", "gap": True, "outline_pct": 0.0},
+    "LN- square": {"kind": "ln", "builtin": True, "ln_mask": "ln_square.png",
+                   "width": 95.24, "head_mask": None, "gap": False},
+    "LN- gradient": {"kind": "ln", "builtin": True, "ln_mask": "ln_square.png",
+                     "width": 95.24, "head_mask": "ln_gradient_H.png", "gap": False},
+    "LN- nail": {"kind": "ln", "builtin": True, "ln_mask": "ln_nail.png",
+                 "width": 81.25, "head_mask": None, "gap": False},
+    "LN- percy": {"kind": "ln", "builtin": True, "ln_mask": "ln_percy.png",
+                  "width": 81.25, "head_mask": None, "gap": True},
+    "LN- circle": {"kind": "ln", "builtin": True, "ln_mask": "ln_circle.png",
+                   "width": 81.25, "head_mask": "circle_H.png", "gap": True},
+    "LN- classic": {"kind": "ln", "builtin": True, "ln_mask": "ln_classic_L.png",
+                    "width": 95.24, "head_mask": "ln_classic_H.png", "gap": True},
+    "LN- line": {"kind": "ln", "builtin": True, "ln_mask": "ln_line.png",
+                 "width": 14.06, "head_mask": None, "gap": True},
+    "LN- dash": {"kind": "ln", "builtin": True, "ln_mask": "ln_dash.png",
+                 "width": 13.28, "head_mask": None, "gap": True},
+}
+BUILTIN_TAP_SHAPES = [n for n, s in BUILTIN_SHAPES.items() if s["kind"] == "tap"]
+BUILTIN_LN_SHAPES = [n for n, s in BUILTIN_SHAPES.items() if s["kind"] == "ln"]
+LN_BASE_CHOICES = ["LN- square", "LN- nail", "LN- percy", "LN- circle",
+                   "LN- classic", "LN- line", "LN- dash"]
+
+# 内置专用方案（保留完整彩色位图；O2jam style 继续使用 Vivid 的 o2jam 美术）
+O2JAM_SOURCES = {
+    "tap": "Assets/Notes/Vivid Palette/Tap- o2jam",
+    "ln": "Assets/Notes/Vivid Palette/LN- o2jam",
+}
+BUILTIN_FIXED = {
+    "fx_o2jam": {
+        "id": "fx_o2jam", "name": "O2jam style", "builtin": True, "kind": "fixed",
+        "fixed": "o2jam",
+    },
+}
+
+
+# --------------------------------------------------------------------------- #
+# 基础工具
+# --------------------------------------------------------------------------- #
+def _core():
+    import skin_customizer as sc
+    return sc
+
+
+def _short_hash(obj, n=8):
+    raw = json.dumps(obj, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:n]
+
+
+def norm_hex_rgb(s, default="#ffffff"):
+    s = str(s or default).strip().lower()
+    if not s.startswith("#"):
+        s = "#" + s
+    if not re.match(r"^#[0-9a-f]{6}$", s):
+        return default
+    return s
+
+
+def norm_hex_rgba(s, default="#ffffffff"):
+    s = str(s or default).strip().lower()
+    if not s.startswith("#"):
+        s = "#" + s
+    if re.match(r"^#[0-9a-f]{6}$", s):
+        s += "ff"
+    if not re.match(r"^#[0-9a-f]{8}$", s):
+        return default
+    return s
+
+
+def parse_rgba(s):
+    h = norm_hex_rgba(s)
+    return (int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16), int(h[7:9], 16))
+
+
+def _png_bytes(im):
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=False)
+    return buf.getvalue()
+
+
+def _atomic_write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def _mask_path(name):
+    return os.path.join(MASK_DIR, name)
+
+
+_MASK_CACHE = {}
+
+
+def load_mask(name):
+    """读取灰阶 alpha 蒙版 → float32 数组 (0..255)。"""
+    if name in _MASK_CACHE:
+        return _MASK_CACHE[name]
+    p = _mask_path(name)
+    with Image.open(p) as im:
+        arr = np.asarray(im.convert("L"), dtype=np.float32)
+    _MASK_CACHE[name] = arr
+    return arr
+
+
+# --------------------------------------------------------------------------- #
+# 状态读写
+# --------------------------------------------------------------------------- #
+def _empty_state():
+    return {"custom_palettes": {}, "custom_shapes": {}, "schemes": [],
+            "fixed_schemes": [], "applied": {}}
+
+
+def load_state(root):
+    d = _tw.load_tweaks(root)
+    st = d.get(STATE_KEY) or {}
+    out = _empty_state()
+    if isinstance(st.get("custom_palettes"), dict):
+        out["custom_palettes"] = dict(st["custom_palettes"])
+    if isinstance(st.get("custom_shapes"), dict):
+        out["custom_shapes"] = dict(st["custom_shapes"])
+    if isinstance(st.get("schemes"), list):
+        out["schemes"] = list(st["schemes"])
+    if isinstance(st.get("fixed_schemes"), list):
+        out["fixed_schemes"] = list(st["fixed_schemes"])
+    if isinstance(st.get("applied"), dict):
+        out["applied"] = dict(st["applied"])
+    return out
+
+
+def save_state(root, state):
+    d = _tw.load_tweaks(root)
+    keep = _empty_state()
+    for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes", "applied"):
+        v = state.get(k)
+        if v:
+            keep[k] = v
+    if any(keep.get(k) for k in ("custom_palettes", "custom_shapes", "schemes",
+                                  "fixed_schemes", "applied")):
+        d[STATE_KEY] = keep
+    else:
+        d.pop(STATE_KEY, None)
+    _tw.save_tweaks(root, d)
+
+
+# --------------------------------------------------------------------------- #
+# 配色 / 形状 / 方案 库
+# --------------------------------------------------------------------------- #
+def _palette_desc(pal, builtin=False):
+    out = {"id": pal["id"], "name": pal["name"], "builtin": bool(pal.get("builtin", builtin)),
+           "outline": norm_hex_rgb(pal.get("outline"), OUTLINE_DEFAULT),
+           "colors": {k: norm_hex_rgba((pal.get("colors") or {}).get(k), "#ffffffff")
+                      for k in COLOR_KEYS}}
+    if pal.get("recommended"):
+        out["recommended"] = dict(pal["recommended"])
+    return out
+
+
+def all_palettes(state):
+    out = [copy.deepcopy(BUILTIN_PALETTES[k]) for k in ("monochrome", "pastel", "vivid")]
+    for pid in sorted(state.get("custom_palettes") or {}):
+        p = state["custom_palettes"][pid]
+        out.append(_palette_desc(p))
+    # 内置对象补齐新字段（保持顺序）
+    out = [_palette_desc(p, builtin=bool(p.get("builtin"))) for p in out]
+    return out
+
+
+def palette_by_id(state, pid):
+    if not pid:
+        return None
+    if pid in BUILTIN_PALETTES:
+        return _palette_desc(BUILTIN_PALETTES[pid], builtin=True)
+    p = (state.get("custom_palettes") or {}).get(pid)
+    return _palette_desc(p) if p else None
+
+
+def palette_by_name(state, name):
+    for p in all_palettes(state):
+        if p["name"] == name or p["id"] == name:
+            return p
+    return None
+
+
+def _unique_palette_name(state, name, exclude_id=None):
+    name = (name or "").strip() or "My Palette"
+    taken = {p["name"] for p in all_palettes(state) if p["id"] != exclude_id}
+    if name not in taken:
+        return name
+    i = 2
+    while "%s (%d)" % (name, i) in taken:
+        i += 1
+    return "%s (%d)" % (name, i)
+
+
+def save_custom_palette(root, name, colors, outline=OUTLINE_DEFAULT, pid=None):
+    state = load_state(root)
+    pid = pid or ("pal_" + _short_hash({"name": name, "colors": colors, "t": time.time()}))
+    entry = {
+        "id": pid, "name": _unique_palette_name(state, name, exclude_id=pid),
+        "builtin": False, "outline": norm_hex_rgb(outline, OUTLINE_DEFAULT),
+        "colors": {k: norm_hex_rgba((colors or {}).get(k), "#ffffffff") for k in COLOR_KEYS},
+    }
+    state["custom_palettes"][pid] = entry
+    save_state(root, state)
+    return _palette_desc(entry)
+
+
+def delete_custom_palette(root, pid):
+    state = load_state(root)
+    if pid in BUILTIN_PALETTES:
+        return False
+    if pid in state["custom_palettes"]:
+        state["custom_palettes"].pop(pid, None)
+        save_state(root, state)
+        return True
+    return False
+
+
+def palette_from_design(root, name, controls, outline=OUTLINE_DEFAULT):
+    """Note 设计器九格 → 新配色（颜色 + 每格当前不透明度作为颜色 alpha）。"""
+    colors = _palette_colors_from_controls(controls)
+    return save_custom_palette(root, name, colors, outline=outline)
+
+
+def _palette_colors_from_controls(controls):
+    colors = {}
+    for k in COLOR_KEYS:
+        p = (controls or {}).get(k) or {}
+        rgb = norm_hex_rgb(p.get("color", "#ffffff"))
+        try:
+            a = int(round(max(0.0, min(100.0, float(p.get("opacity", 100.0)))) / 100.0 * 255.0))
+        except Exception:
+            a = 255
+        colors[k] = "#%02x%02x%02x%02x" % (int(rgb[1:3], 16), int(rgb[3:5], 16),
+                                           int(rgb[5:7], 16), a)
+    return colors
+
+
+def _unique_shape_name(state, name, exclude_name=None):
+    name = (name or "").strip() or "Custom Shape"
+    taken = set(BUILTIN_SHAPES)
+    for s in state.get("custom_shapes", {}).values():
+        if s.get("name") != exclude_name:
+            taken.add(s.get("name"))
+    if name not in taken:
+        return name
+    i = 2
+    while "%s (%d)" % (name, i) in taken:
+        i += 1
+    return "%s (%d)" % (name, i)
+
+
+def all_tap_shapes(state):
+    out = []
+    for n in BUILTIN_TAP_SHAPES:
+        s = copy.deepcopy(BUILTIN_SHAPES[n]); s["name"] = n; s["builtin"] = True
+        out.append(s)
+    for sid in sorted(state.get("custom_shapes") or {}):
+        s = copy.deepcopy(state["custom_shapes"][sid])
+        if s.get("kind") == "tap":
+            out.append(s)
+    return out
+
+
+def all_ln_shapes(state):
+    out = []
+    for n in BUILTIN_LN_SHAPES:
+        s = copy.deepcopy(BUILTIN_SHAPES[n]); s["name"] = n; s["builtin"] = True
+        out.append(s)
+    for sid in sorted(state.get("custom_shapes") or {}):
+        s = copy.deepcopy(state["custom_shapes"][sid])
+        if s.get("kind") == "ln":
+            out.append(s)
+    return out
+
+
+def shape_by_name(state, name, kind=None):
+    if not name:
+        return None
+    if name in BUILTIN_SHAPES:
+        s = copy.deepcopy(BUILTIN_SHAPES[name]); s["name"] = name; s["builtin"] = True
+        if kind and s["kind"] != kind:
+            return None
+        return s
+    for s in (state.get("custom_shapes") or {}).values():
+        if s.get("name") == name and (kind is None or s.get("kind") == kind):
+            return copy.deepcopy(s)
+    return None
+
+
+def save_custom_shape(root, desc):
+    """保存自定义形状（来自 Note 设计器 / 导入）；返回稳定描述。"""
+    state = load_state(root)
+    kind = desc.get("kind")
+    if kind not in ("tap", "ln"):
+        raise ValueError("shape kind must be tap or ln")
+    name = _unique_shape_name(state, desc.get("name"), exclude_name=desc.get("name") if desc.get("id") else None)
+    sid = desc.get("id") or ("shp_" + _short_hash({"name": name, "kind": kind, "t": time.time()}))
+    entry = copy.deepcopy(desc)
+    entry["id"] = sid
+    entry["name"] = name
+    entry["kind"] = kind
+    entry["builtin"] = False
+    state["custom_shapes"][sid] = entry
+    save_state(root, state)
+    return copy.deepcopy(entry)
+
+
+def delete_custom_shape(root, name):
+    state = load_state(root)
+    for sid, s in list((state.get("custom_shapes") or {}).items()):
+        if s.get("name") == name or sid == name:
+            state["custom_shapes"].pop(sid, None)
+            save_state(root, state)
+            return True
+    return False
+
+
+def shape_from_tap_design(root, name, controls, outline_pct=0.0, gap=False):
+    """Nine-grid controls → 可复用 Tap 形状（几何/描边宽度；不含颜色/透明度）。"""
+    desc = _tap_desc_from_controls(name, controls, outline_pct, gap)
+    return save_custom_shape(root, desc)
+
+
+def _tap_desc_from_controls(name, controls, outline_pct=0.0, gap=False):
+    taps, heads = {}, {}
+    for typ in TAP_TYPES:
+        p = (controls or {}).get(typ) or {}
+        taps[typ] = {"width": round(float(p.get("width", 100.0)), 2),
+                     "height": round(float(p.get("height", 50.0)), 2),
+                     "radius": round(float(p.get("radius", 0.0)), 2)}
+        h = (controls or {}).get(typ + "H") or {}
+        heads[typ] = {"width": round(float(h.get("width", 100.0)), 2),
+                      "height": round(float(h.get("height", 50.0)), 2),
+                      "radius": round(float(h.get("radius", 0.0)), 2)}
+    desc = {"kind": "tap", "name": (name or "").strip() or "Custom Tap",
+            "taps": taps, "heads": heads, "has_head": True,
+            "outline_pct": round(max(0.0, min(45.0, float(outline_pct or 0.0))), 2),
+            "gap": bool(gap)}
+    return desc
+
+
+def shape_from_ln_design(root, name, controls, base_ln="LN- square",
+                         include_head=False, outline_pct=0.0):
+    desc = _ln_desc_from_controls(name, controls, base_ln, include_head, outline_pct)
+    return save_custom_shape(root, desc)
+
+
+def _ln_desc_from_controls(name, controls, base_ln="LN- square",
+                           include_head=False, outline_pct=0.0):
+    base = BUILTIN_SHAPES.get(base_ln if base_ln in LN_BASE_CHOICES else "LN- square")
+    widths = {}
+    for typ in TAP_TYPES:
+        p = (controls or {}).get(typ + "L") or {}
+        widths[typ] = round(max(1.0, min(100.0, float(p.get("width", base.get("width", 95.24))))), 2)
+    desc = {"kind": "ln", "name": (name or "").strip() or "Custom LN",
+            "ln_base": base_ln if base_ln in LN_BASE_CHOICES else "LN- square",
+            "widths": widths, "has_head": bool(include_head),
+            "heads": {}, "outline_pct": round(max(0.0, min(45.0, float(outline_pct or 0.0))), 2),
+            "gap": True}
+    if include_head:
+        for typ in TAP_TYPES:
+            h = (controls or {}).get(typ + "H") or {}
+            desc["heads"][typ] = {"width": round(float(h.get("width", 100.0)), 2),
+                                  "height": round(float(h.get("height", 50.0)), 2),
+                                  "radius": round(float(h.get("radius", 0.0)), 2)}
+    return desc
+
+
+def shape_has_head(shape):
+    if not shape:
+        return False
+    if shape.get("builtin"):
+        return bool(shape.get("head_mask"))
+    return bool(shape.get("has_head"))
+
+
+def all_fixed_schemes(state):
+    out = [copy.deepcopy(v) for v in BUILTIN_FIXED.values()]
+    for f in state.get("fixed_schemes") or []:
+        out.append(copy.deepcopy(f))
+    return out
+
+
+def save_fixed_from_design(root, name, controls, base_ln="LN- square",
+                           include_head=True, outline_pct=0.0, outline_color=OUTLINE_DEFAULT):
+    """把 Note 设计器当前整体（形状+颜色+描边）固化为专用方案（固定彩色位图）。"""
+    state = load_state(root)
+    nm = (name or "").strip() or "My Special"
+    taken = {f.get("name") for f in all_fixed_schemes(state)}
+    if nm in taken:
+        i = 2
+        while "%s (%d)" % (nm, i) in taken:
+            i += 1
+        nm = "%s (%d)" % (nm, i)
+    pal = {"colors": _palette_colors_from_controls(controls),
+           "outline": norm_hex_rgb(outline_color, OUTLINE_DEFAULT)}
+    tap_shape = _tap_desc_from_controls("special tap", controls, outline_pct, False)
+    ln_shape = _ln_desc_from_controls("special ln", controls, base_ln, include_head, outline_pct)
+    fid = "fx_" + _short_hash({"name": nm, "controls": controls, "t": time.time()})
+    out_dir = "%s/fixed/%s" % (STUDIO_DIR, fid)
+    files = []
+    for typ in TAP_TYPES:
+        base = NOTE_BASE[typ]
+        imgs = [(base + ".png", render_tap_image(tap_shape, pal, typ, "tap")),
+                (base + "H.png", render_tap_image(tap_shape, pal, typ, "head")),
+                (base + "L.png", render_ln_body(ln_shape, pal, typ))]
+        for fn, im in imgs:
+            rel = "%s/%s" % (out_dir, fn)
+            _atomic_write(os.path.join(root, *rel.split("/")), _png_bytes(im))
+            files.append(rel)
+    entry = {"id": fid, "name": nm, "kind": "fixed", "builtin": False,
+             "fixed": "design", "dir_rel": out_dir, "files": sorted(files),
+             "created": int(time.time())}
+    state["fixed_schemes"].append(entry)
+    save_state(root, state)
+    return copy.deepcopy(entry)
+
+
+def import_fixed_from_folder(root, name, folder):
+    """外部资源 → 只能作为专用方案（形状+颜色绑定，固定彩色位图）。
+
+    接受扁平文件夹里的 mania-note1/2/S.png（必需）、mania-note*H.png（缺失时用 tap 兜底）、
+    mania-note*L.png 或 mania-note*L-0.png.. 动画帧。全部复制进
+    Custom/NoteStudio/fixed/<id>/，不改外部来源。
+    """
+    state = load_state(root)
+    nm = (name or "").strip() or "External Special"
+    taken = {f.get("name") for f in all_fixed_schemes(state)}
+    if nm in taken:
+        i = 2
+        while "%s (%d)" % (nm, i) in taken:
+            i += 1
+        nm = "%s (%d)" % (nm, i)
+    fid = "fx_" + _short_hash({"name": nm, "folder": folder, "t": time.time()})
+    out_dir = "%s/fixed/%s" % (STUDIO_DIR, fid)
+    files = {}
+    for typ in TAP_TYPES:
+        base = NOTE_BASE[typ]
+        tap_src = os.path.join(folder, base + ".png")
+        if not os.path.isfile(tap_src):
+            raise ValueError("External special folder is missing %s.png / 外部专用方案缺少 %s.png" % (base, base))
+        files["%s/%s.png" % (out_dir, base)] = open(tap_src, "rb").read()
+        hsrc = os.path.join(folder, base + "H.png")
+        files["%s/%sH.png" % (out_dir, base)] = open(hsrc if os.path.isfile(hsrc) else tap_src, "rb").read()
+        frames = []
+        for i in range(0, 64):
+            fp = os.path.join(folder, "%sL-%d.png" % (base, i))
+            if os.path.isfile(fp):
+                frames.append((os.path.basename(fp), fp))
+            elif i > 0:
+                break
+        if not frames:
+            lp = os.path.join(folder, base + "L.png")
+            if not os.path.isfile(lp):
+                raise ValueError("External special folder is missing %sL.png / %sL-0.png / 外部专用方案缺少 %sL.png 或 %sL-0.png" % (base, base, base, base))
+            frames = [(base + "L.png", lp)]
+        for fn, fp in frames:
+            files["%s/%s" % (out_dir, fn)] = open(fp, "rb").read()
+    for rel, data in files.items():
+        _atomic_write(os.path.join(root, *rel.split("/")), data)
+    entry = {"id": fid, "name": nm, "kind": "fixed", "builtin": False,
+             "fixed": "external", "dir_rel": out_dir, "files": sorted(files),
+             "created": int(time.time())}
+    state["fixed_schemes"].append(entry)
+    save_state(root, state)
+    return copy.deepcopy(entry)
+
+
+def _make_scheme(root, side, shape, palette, name=None):
+    state = load_state(root)
+    base = "%s - %s" % (palette.get("name", "Palette"), shape.get("name", "Shape"))
+    wanted = (name or "").strip() or base
+    taken = {s.get("name") for s in state["schemes"]}
+    nm = wanted
+    i = 2
+    while nm in taken:
+        nm = "%s (%d)" % (wanted, i); i += 1
+    sid = "ns_" + _short_hash({"side": side, "shape": shape, "palette": palette,
+                               "name": nm, "t": time.time()})
+    ent = {
+        "id": sid, "name": nm, "kind": side,
+        "shape": copy.deepcopy(shape),
+        "palette": {"colors": {k: norm_hex_rgba((palette.get("colors") or {}).get(k), "#ffffffff")
+                               for k in COLOR_KEYS},
+                    "outline": norm_hex_rgb(palette.get("outline"), OUTLINE_DEFAULT)},
+        "created": int(time.time()),
+    }
+    state["schemes"].append(ent)
+    save_state(root, state)
+    return copy.deepcopy(ent)
+
+
+def generate_schemes(root, tap_shape=None, ln_shape=None, palette_id=None, tap=True, ln=True,
+                     names=None):
+    """用当前形状/配色生成 Tap-only / LN-only 方案快照并保存；返回 {tap, ln}。"""
+    state = load_state(root)
+    pal = palette_by_id(state, palette_id)
+    if not pal:
+        raise ValueError("palette not found: %r" % (palette_id,))
+    out = {"tap": None, "ln": None}
+    names = names or {}
+    if tap:
+        sh = tap_shape if isinstance(tap_shape, dict) else shape_by_name(state, tap_shape, "tap")
+        if not sh:
+            raise ValueError("tap shape not found: %r" % (tap_shape,))
+        out["tap"] = _make_scheme(root, "tap", sh, pal, names.get("tap"))
+    if ln:
+        sh = ln_shape if isinstance(ln_shape, dict) else shape_by_name(state, ln_shape, "ln")
+        if not sh:
+            raise ValueError("ln shape not found: %r" % (ln_shape,))
+        out["ln"] = _make_scheme(root, "ln", sh, pal, names.get("ln"))
+    return out
+
+
+def delete_scheme(root, scheme_id):
+    state = load_state(root)
+    before = len(state["schemes"])
+    state["schemes"] = [s for s in state["schemes"] if s.get("id") != scheme_id]
+    if len(state["schemes"]) != before:
+        save_state(root, state)
+        return True
+    return False
+
+
+def scheme_by_id(state, sid):
+    for s in state.get("schemes") or []:
+        if s.get("id") == sid:
+            return copy.deepcopy(s)
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# 渲染：形状 + 配色 → RGBA
+# --------------------------------------------------------------------------- #
+def _recolor_mask(mask, rgb, alpha):
+    """灰阶覆盖蒙版 × 颜色 → RGBA；alpha=0 返回 1x1 透明图。"""
+    a = np.clip(mask, 0, 255) * (float(alpha) / 255.0)
+    h, w = a.shape
+    arr = np.empty((h, w, 4), dtype=np.uint8)
+    arr[:, :, 0] = rgb[0]; arr[:, :, 1] = rgb[1]; arr[:, :, 2] = rgb[2]
+    arr[:, :, 3] = np.clip(np.round(a), 0, 255).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA")
+
+
+def render_recipe(recipe, rgb, outline_rgb, alpha, outline_pct=0.0):
+    """圆角矩形配方 → RGBA（高分辨率 237 基准宽；内描边 = 最短边百分比）。"""
+    p = recipe or {}
+    w_pct = max(0.0, min(100.0, float(p.get("width", 100.0))))
+    h_pct = max(0.0, min(100.0, float(p.get("height", 50.0))))
+    r_pct = max(0.0, min(100.0, float(p.get("radius", 0.0))))
+    op = max(0.0, min(255.0, float(alpha)))
+    if w_pct <= 0 or h_pct <= 0 or op <= 0:
+        return Image.new("RGBA", (1, 1), (0, 0, 0, 0))
+    cw = CANVAS_W
+    ch = max(1, int(round(h_pct / 100.0 * BASE_W * PXU)))
+    content_w = max(0.0, w_pct / 100.0 * cw)
+    if content_w <= 0:
+        return Image.new("RGBA", (1, 1), (0, 0, 0, 0))
+    rad = max(0.0, r_pct / 100.0 * min(content_w, ch) / 2.0)
+    rad = min(rad, min(content_w, ch) / 2.0)
+    xs = np.arange(cw, dtype=np.float64) + 0.5
+    ys = np.arange(ch, dtype=np.float64) + 0.5
+    X, Y = np.meshgrid(xs, ys)
+    dx = np.abs(X - cw / 2.0) - (content_w / 2.0 - rad)
+    dy = np.abs(Y - ch / 2.0) - (ch / 2.0 - rad)
+    outside = np.sqrt(np.maximum(dx, 0.0) ** 2 + np.maximum(dy, 0.0) ** 2)
+    dist = outside + np.minimum(np.maximum(dx, dy), 0.0) - rad
+    outer = np.clip(0.5 - dist, 0.0, 1.0)
+    stroke_px = max(0.0, min(45.0, float(outline_pct or 0.0))) / 100.0 * min(content_w, ch)
+    inner = np.clip(0.5 - (dist + stroke_px), 0.0, 1.0) if stroke_px > 0 else outer
+    inner = np.minimum(inner, outer)
+    border = np.maximum(outer - inner, 0.0)
+    safe = np.where(outer > 1e-6, outer, 1.0)
+    wb = border / safe
+    wf = inner / safe
+    arr = np.zeros((ch, cw, 4), dtype=np.uint8)
+    for c in range(3):
+        arr[:, :, c] = np.clip(np.round(outline_rgb[c] * wb + rgb[c] * wf), 0, 255).astype(np.uint8)
+    arr[:, :, 3] = np.clip(np.round(outer * op), 0, 255).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA")
+
+
+def _fill_rgb(palette, key):
+    r, g, b, _a = parse_rgba((palette.get("colors") or {}).get(key, "#ffffffff"))
+    return (r, g, b)
+
+
+def _fill_alpha(palette, key):
+    return parse_rgba((palette.get("colors") or {}).get(key, "#ffffffff"))[3]
+
+
+def _outline_rgb(palette):
+    h = norm_hex_rgb(palette.get("outline"), OUTLINE_DEFAULT)
+    return (int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16))
+
+
+def render_tap_image(shape, palette, typ, which="tap"):
+    """渲染一个 Tap/H 目标（Tap 1/2/S 或 H 1H/2H/SH → typ 为 1/2/S）。"""
+    if shape.get("builtin"):
+        mask_name = shape.get("tap_mask") if which == "tap" else shape.get("head_mask")
+        if not mask_name:
+            return None
+        key = typ if which == "tap" else typ + "H"
+        return _recolor_mask(load_mask(mask_name), _fill_rgb(palette, key), _fill_alpha(palette, key))
+    key = typ if which == "tap" else typ + "H"
+    recipe = ((shape.get("taps") if which == "tap" else shape.get("heads")) or {}).get(typ)
+    if recipe is None:
+        return None
+    return render_recipe(recipe, _fill_rgb(palette, key), _outline_rgb(palette),
+                         _fill_alpha(palette, key), shape.get("outline_pct", 0.0))
+
+
+def _ln_base_mask(shape):
+    if shape.get("builtin"):
+        return shape.get("ln_mask")
+    base = BUILTIN_SHAPES.get(shape.get("ln_base") or "LN- square") or BUILTIN_SHAPES["LN- square"]
+    return base.get("ln_mask")
+
+
+def render_ln_body(shape, palette, typ):
+    """渲染 LN 身体（typ: 1/2/S）；alpha 来自配色 L 槽。"""
+    mask_name = _ln_base_mask(shape)
+    if not mask_name:
+        return None
+    mask = load_mask(mask_name)
+    if shape.get("builtin"):
+        width_pct = float(shape.get("width", 95.24))
+    else:
+        width_pct = float((shape.get("widths") or {}).get(typ, 95.24))
+    key = typ + "L"
+    target_alpha = _fill_alpha(palette, key)
+    h = mask.shape[0]
+    content_w = max(1, int(round(CANVAS_W * max(0.0, min(100.0, width_pct)) / 100.0)))
+    im = Image.fromarray(np.clip(np.round(mask), 0, 255).astype(np.uint8), "L")
+    if content_w != mask.shape[1]:
+        im = im.resize((content_w, h), Image.LANCZOS)
+    ca = np.asarray(im, dtype=np.float32)
+    ca = ca / 255.0 * target_alpha
+    arr = np.zeros((h, CANVAS_W, 4), dtype=np.uint8)
+    rgb = _fill_rgb(palette, key)
+    arr[:, :, 0] = rgb[0]; arr[:, :, 1] = rgb[1]; arr[:, :, 2] = rgb[2]
+    px = max(0, (CANVAS_W - content_w) // 2)
+    cw_use = min(content_w, CANVAS_W - px)
+    arr[:, px:px + cw_use, 3] = np.clip(np.round(ca[:, :cw_use]), 0, 255).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA")
+
+
+def render_ln_head(shape, palette, typ):
+    """渲染 LN 形状自带的 H（若有）；自定义 LN 的 H 为圆角矩形配方。"""
+    if not shape_has_head(shape):
+        return None
+    key = typ + "H"
+    if shape.get("builtin"):
+        mask_name = shape.get("head_mask")
+        if not mask_name:
+            return None
+        mask = load_mask(mask_name)
+        # H 蒙版均已是 237 宽画布；直接上色
+        return _recolor_mask(mask, _fill_rgb(palette, key), _fill_alpha(palette, key))
+    recipe = (shape.get("heads") or {}).get(typ)
+    if recipe is None:
+        return None
+    return render_recipe(recipe, _fill_rgb(palette, key), _outline_rgb(palette),
+                         _fill_alpha(palette, key), shape.get("outline_pct", 0.0))
+
+
+# --------------------------------------------------------------------------- #
+# 专用方案（固定彩色位图）
+# --------------------------------------------------------------------------- #
+def _o2jam_source_files(root):
+    """返回 {type: {"tap": path, "head": path, "body": [paths...]}}。"""
+    out = {}
+    tap_dir = os.path.join(root, *O2JAM_SOURCES["tap"].split("/"))
+    ln_dir = os.path.join(root, *O2JAM_SOURCES["ln"].split("/"))
+    for typ in TAP_TYPES:
+        tap = os.path.join(tap_dir, "mania-note%s.png" % typ)
+        head = os.path.join(ln_dir, "mania-note%sH.png" % typ)
+        frames = []
+        for i in range(0, 64):
+            fp = os.path.join(ln_dir, "mania-note%sL-%d.png" % (typ, i))
+            if os.path.isfile(fp):
+                frames.append(fp)
+            elif i > 0:
+                break
+        if not frames:
+            one = os.path.join(ln_dir, "mania-note%sL.png" % typ)
+            if os.path.isfile(one):
+                frames = [one]
+        if not (os.path.isfile(tap) and os.path.isfile(head) and frames):
+            raise ValueError("O2jam special assets missing / O2jam 专用方案素材缺失（需要 Assets/Notes/Vivid Palette 的 o2jam 图）")
+        out[typ] = {"tap": tap, "head": head, "body": frames}
+    return out
+
+
+def fixed_has_head(fixed):
+    return True
+
+
+# --------------------------------------------------------------------------- #
+# 应用方案：生成 PNG + 写 ini
+# --------------------------------------------------------------------------- #
+def _scheme_maps_for_studio(root, scheme, kind):
+    """为 studio 方案生成 PNG；返回 (tap_map, head_map, body_map, files_rel)。"""
+    sid = scheme["id"]
+    shape = scheme["shape"]; palette = scheme["palette"]
+    out_dir = "%s/%s" % (RENDER_DIR, sid)
+    files = {}
+    tap_map, head_map, body_map = {}, {}, {}
+    if kind == "tap":
+        for typ in TAP_TYPES:
+            base = NOTE_BASE[typ]
+            im = render_tap_image(shape, palette, typ, "tap")
+            rel = "%s/%s.png" % (out_dir, base)
+            files[rel] = _png_bytes(im)
+            tap_map[typ] = "%s/%s" % (out_dir, base)
+            him = render_tap_image(shape, palette, typ, "head")
+            if him is not None:
+                hrel = "%s/%sH.png" % (out_dir, base)
+                files[hrel] = _png_bytes(him)
+                head_map[typ] = "%s/%sH" % (out_dir, base)
+    else:
+        for typ in TAP_TYPES:
+            base = NOTE_BASE[typ]
+            im = render_ln_body(shape, palette, typ)
+            rel = "%s/%sL.png" % (out_dir, base)
+            files[rel] = _png_bytes(im)
+            body_map[typ] = "%s/%sL" % (out_dir, base)
+            him = render_ln_head(shape, palette, typ)
+            if him is not None:
+                hrel = "%s/%sH.png" % (out_dir, base)
+                files[hrel] = _png_bytes(him)
+                head_map[typ] = "%s/%sH" % (out_dir, base)
+    return tap_map, head_map, body_map, files
+
+
+def _scheme_maps_for_fixed(root, fixed):
+    fid = fixed["id"]
+    out_dir = "%s/%s" % (RENDER_DIR, fid)
+    files = {}
+    tap_map, head_map, body_map = {}, {}, {}
+    if fixed.get("fixed") == "o2jam" or fixed.get("builtin"):
+        src = _o2jam_source_files(root)
+        for typ in TAP_TYPES:
+            base = NOTE_BASE[typ]
+            ent = src[typ]
+            with open(ent["tap"], "rb") as f:
+                files["%s/%s.png" % (out_dir, base)] = f.read()
+            tap_map[typ] = "%s/%s" % (out_dir, base)
+            with open(ent["head"], "rb") as f:
+                files["%s/%sH.png" % (out_dir, base)] = f.read()
+            head_map[typ] = "%s/%sH" % (out_dir, base)
+            for fp in ent["body"]:
+                fn = os.path.basename(fp)
+                with open(fp, "rb") as f:
+                    files["%s/%s" % (out_dir, fn)] = f.read()
+            body_map[typ] = "%s/%sL" % (out_dir, base)
+    else:
+        # 自定义专用方案：库里的源位图在 Custom/NoteStudio/fixed/<id>/，只读不改；
+        # 应用时像 O2jam 一样复制进 rendered/<id>/，切换方案时只清 rendered，不碰源库。
+        src_dir = fixed.get("dir_rel") or ("%s/fixed/%s" % (STUDIO_DIR, fid))
+        out_dir = "%s/%s" % (RENDER_DIR, fid)
+        src_abs = os.path.join(root, *src_dir.split("/"))
+        for typ in TAP_TYPES:
+            base = NOTE_BASE[typ]
+            tap_src = os.path.join(src_abs, base + ".png")
+            head_src = os.path.join(src_abs, base + "H.png")
+            if not (os.path.isfile(tap_src) and os.path.isfile(head_src)):
+                raise ValueError("Special scheme assets missing / 专用方案素材缺失: %s" % fixed.get("name"))
+            body_files = []
+            single = os.path.join(src_abs, base + "L.png")
+            if os.path.isfile(single):
+                body_files = [base + "L.png"]
+            else:
+                for i in range(0, 64):
+                    fn = "%sL-%d.png" % (base, i)
+                    if os.path.isfile(os.path.join(src_abs, fn)):
+                        body_files.append(fn)
+                    else:
+                        break
+            if not body_files:
+                raise ValueError("Special scheme assets missing / 专用方案素材缺失: %s" % fixed.get("name"))
+            for src_fn, out_fn in ((base + ".png", base + ".png"), (base + "H.png", base + "H.png")) + tuple((fn, fn) for fn in body_files):
+                with open(os.path.join(src_abs, src_fn), "rb") as f:
+                    files["%s/%s" % (out_dir, out_fn)] = f.read()
+            tap_map[typ] = "%s/%s" % (out_dir, base)
+            head_map[typ] = "%s/%sH" % (out_dir, base)
+            body_map[typ] = "%s/%sL" % (out_dir, base)
+    return tap_map, head_map, body_map, files
+
+
+def apply_schemes(root, tap_scheme_id=None, ln_scheme_id=None, dry_run=False):
+    """应用 Tap 方案 / LN 方案（可单边）。返回 info dict。"""
+    state = load_state(root)
+    tap_scheme = scheme_by_id(state, tap_scheme_id) if tap_scheme_id else None
+    ln_scheme = scheme_by_id(state, ln_scheme_id) if ln_scheme_id else None
+    tap_fixed = None; ln_fixed = None
+    if tap_scheme_id and not tap_scheme:
+        for f in all_fixed_schemes(state):
+            if f["id"] == tap_scheme_id:
+                tap_fixed = f; break
+        if not tap_fixed:
+            raise ValueError("tap scheme not found: %r" % (tap_scheme_id,))
+    if ln_scheme_id and not ln_scheme:
+        for f in all_fixed_schemes(state):
+            if f["id"] == ln_scheme_id:
+                ln_fixed = f; break
+        if not ln_fixed:
+            raise ValueError("ln scheme not found: %r" % (ln_scheme_id,))
+    if not (tap_scheme or tap_fixed or ln_scheme or ln_fixed):
+        raise ValueError("no scheme given")
+
+    old_applied = dict(state.get("applied") or {})
+    old_tap_id = old_applied.get("tap")
+    old_ln_id = old_applied.get("ln")
+    new_files_map = {}      # rel -> bytes for newly generated
+    all_new_rel = set()
+    tap_map = head_map = body_map = None
+    tap_provided = bool(tap_scheme or tap_fixed)
+    ln_provided = bool(ln_scheme or ln_fixed)
+    tap_has_head = False; ln_head_map = None
+    if tap_provided:
+        if tap_scheme:
+            tm, hm, _bm, files = _scheme_maps_for_studio(root, tap_scheme, "tap")
+        else:
+            tm, hm, _bm, files = _scheme_maps_for_fixed(root, tap_fixed)
+        tap_map = tm; head_map = hm; tap_has_head = bool(hm)
+        new_files_map.update(files); all_new_rel.update(files)
+    if ln_provided:
+        if ln_scheme:
+            _tm, hm, bm, files = _scheme_maps_for_studio(root, ln_scheme, "ln")
+        else:
+            _tm, hm, bm, files = _scheme_maps_for_fixed(root, ln_fixed)
+        body_map = bm; ln_head_map = hm
+        new_files_map.update(files); all_new_rel.update(files)
+
+    # determine head map to write
+    write_head = None
+    if ln_provided:
+        if ln_head_map:
+            write_head = ln_head_map
+        elif tap_provided:
+            write_head = head_map
+        else:
+            # LN-only 且新 LN 不自带 H：H 必须回落到当前 Tap 的 H，而不是保留旧 LN 的 H 路径
+            cur_tap = scheme_by_id(state, old_tap_id) if old_tap_id else None
+            cur_tap_fixed = next((f for f in all_fixed_schemes(state) if f["id"] == old_tap_id), None) if old_tap_id else None
+            if cur_tap is not None:
+                _tm, hm, _bm, _files = _scheme_maps_for_studio(root, cur_tap, "tap")
+                write_head = hm
+            elif cur_tap_fixed is not None:
+                _tm, hm, _bm, _files = _scheme_maps_for_fixed(root, cur_tap_fixed)
+                write_head = hm
+    else:
+        # tap-only: keep existing H when currently applied LN carries its own head
+        cur_ln = scheme_by_id(state, old_ln_id) if old_ln_id else None
+        cur_fixed = next((f for f in all_fixed_schemes(state) if f["id"] == old_ln_id), None)
+        if cur_ln is not None and shape_has_head(cur_ln["shape"]):
+            write_head = None
+        elif cur_fixed is not None:
+            write_head = None
+        else:
+            write_head = head_map
+
+    # build ini changes
+    sc = _core()
+    text, _bom, _crlf = _nc._read_ini(root)
+    _head, sections = _nc._split_sections(text)
+    changes = {}
+    for si, sec in enumerate(sections):
+        k = sc._section_key(sec)
+        if k is None:
+            continue
+        try:
+            colors = sc._column_colors(k)
+        except Exception:
+            continue
+        for i, c in enumerate(colors):
+            tk = _type_key(c)
+            if tap_map and tk in tap_map:
+                changes[(si, "NoteImage%d" % i)] = tap_map[tk]
+            if write_head and tk in write_head:
+                changes[(si, "NoteImage%dH" % i)] = write_head[tk]
+            if body_map and tk in body_map:
+                changes[(si, "NoteImage%dL" % i)] = body_map[tk]
+
+    new_state_applied = {
+        "tap": (tap_scheme_id if tap_scheme or tap_fixed else old_tap_id),
+        "ln": (ln_scheme_id if ln_scheme or ln_fixed else old_ln_id),
+        "files": [],
+    }
+    # compose files list: generated files + untouched side's old files
+    def _old_side_files(side_id, side):
+        if not side_id:
+            return []
+        prefix = "%s/%s/" % (RENDER_DIR, side_id)
+        return [f for f in (old_applied.get("files") or []) if f.startswith(prefix)]
+    all_files = set(all_new_rel)
+    if not tap_provided:
+        all_files |= set(_old_side_files(old_tap_id, "tap"))
+    if not ln_provided:
+        all_files |= set(_old_side_files(old_ln_id, "ln"))
+    old_files = list(old_applied.get("files") or [])
+    if write_head is None:
+        # H 不重写（旧 Tap 非 studio 路径/旧 LN 自带 H 等）：必须保留 ini 仍指向的旧 H 文件
+        all_files |= {f for f in old_files if os.path.basename(f).endswith("H.png")}
+    new_state_applied["files"] = sorted(all_files)
+    del_files = sorted(f for f in old_files if f not in all_files)
+
+    info = {"ok": True, "tap": new_state_applied["tap"], "ln": new_state_applied["ln"],
+            "files": sorted(all_files), "written": sorted(all_new_rel),
+            "deleted": del_files, "ini_written": False, "dry_run": bool(dry_run)}
+    if dry_run:
+        return info
+    # clear legacy ephemeral Custom Note overrides first (restores baseline fields) — same as old Notes apply
+    if _nc.has_custom(root):
+        _nc.revert_all(root)
+        text, _bom, _crlf = _nc._read_ini(root)
+        _head, sections = _nc._split_sections(text)
+        changes = {}
+        for si, sec in enumerate(sections):
+            k = sc._section_key(sec)
+            if k is None:
+                continue
+            try:
+                colors = sc._column_colors(k)
+            except Exception:
+                continue
+            for i, c in enumerate(colors):
+                tk = _type_key(c)
+                if tap_map and tk in tap_map:
+                    changes[(si, "NoteImage%d" % i)] = tap_map[tk]
+                if write_head and tk in write_head:
+                    changes[(si, "NoteImage%dH" % i)] = write_head[tk]
+                if body_map and tk in body_map:
+                    changes[(si, "NoteImage%dL" % i)] = body_map[tk]
+    for rel, data in new_files_map.items():
+        if data is not None:
+            _atomic_write(os.path.join(root, *rel.split("/")), data)
+    for rel in del_files:
+        try:
+            os.remove(os.path.join(root, *rel.split("/")))
+        except OSError:
+            pass
+    # 只清理 rendered 下已经变空的方案目录；源库 fixed/ 从不在此列表
+    render_root = os.path.realpath(os.path.join(root, *RENDER_DIR.split("/")))
+    for rel in del_files:
+        d = os.path.dirname(os.path.join(root, *rel.split("/")))
+        while os.path.realpath(d) != render_root and os.path.realpath(d).startswith(render_root + os.sep):
+            try:
+                os.rmdir(d)
+            except OSError:
+                break
+            d = os.path.dirname(d)
+    if changes:
+        info["ini_written"] = _nc._apply_field_changes(root, changes)
+    state["applied"] = new_state_applied
+    save_state(root, state)
+    return info
+
+
+# --------------------------------------------------------------------------- #
+# 预览（Notes 大预览 / Note 设计器共用）
+# --------------------------------------------------------------------------- #
+def _write_preview_file(out_dir, name, im):
+    p = os.path.join(out_dir, name)
+    with open(p, "wb") as f:
+        f.write(_png_bytes(im))
+    return p
+
+
+def preview_overrides(root, out_dir, tap_shape=None, ln_shape=None,
+                      tap_palette=None, ln_palette=None,
+                      tap_scheme=None, ln_scheme=None, fixed_scheme=None):
+    """为 Notes 7K 预览生成候选素材，返回 {默认素材基名: 文件路径}。
+
+    素材基名如 mania-note1 / mania-note2 / mania-noteS / mania-note1H / ... / mania-note1L。
+    """
+    sc = _core()
+    os.makedirs(out_dir, exist_ok=True)
+    ov = {}
+    state = load_state(root)
+    def _shape(v, kind):
+        return shape_by_name(state, v, kind) if isinstance(v, str) else v
+    def _pal(v):
+        return palette_by_id(state, v) if isinstance(v, str) else v
+    tap_shape = _shape(tap_shape, "tap")
+    ln_shape = _shape(ln_shape, "ln")
+    tap_palette = _pal(tap_palette)
+    ln_palette = _pal(ln_palette)
+    def _base(typ, suffix=""):
+        return NOTE_BASE[typ] + suffix
+    # fixed special scheme (full colour art)
+    if fixed_scheme:
+        if fixed_scheme.get("fixed") == "o2jam" or fixed_scheme.get("builtin"):
+            src = _o2jam_source_files(root)
+            for typ in TAP_TYPES:
+                ov[_base(typ)] = src[typ]["tap"]
+                ov[_base(typ, "H")] = src[typ]["head"]
+                ov[_base(typ, "L")] = src[typ]["body"][0]
+        else:
+            out_dir = fixed_scheme.get("dir_rel") or ("%s/fixed/%s" % (STUDIO_DIR, fixed_scheme.get("id")))
+            for typ in TAP_TYPES:
+                for suffix, ext in (("", ".png"), ("H", "H.png")):
+                    rel = "%s/%s%s" % (out_dir, _base(typ), ext)
+                    p = os.path.join(root, *rel.split("/"))
+                    if os.path.isfile(p):
+                        ov[_base(typ, suffix)] = p
+                for lp in ("%s/%sL.png" % (out_dir, _base(typ)), "%s/%sL-0.png" % (out_dir, _base(typ))):
+                    p = os.path.join(root, *lp.split("/"))
+                    if os.path.isfile(p):
+                        ov[_base(typ, "L")] = p
+                        break
+        return ov
+    tap_shape = tap_scheme["shape"] if tap_scheme else tap_shape
+    tap_palette = tap_scheme["palette"] if tap_scheme else tap_palette
+    if tap_shape and tap_palette:
+        for typ in TAP_TYPES:
+            im = render_tap_image(tap_shape, tap_palette, typ, "tap")
+            ov[_base(typ)] = _write_preview_file(out_dir, _base(typ) + ".png", im)
+            him = render_tap_image(tap_shape, tap_palette, typ, "head")
+            if him is not None:
+                ov[_base(typ, "H")] = _write_preview_file(out_dir, _base(typ, "H") + ".png", him)
+    ln_shape = ln_scheme["shape"] if ln_scheme else ln_shape
+    ln_palette = ln_scheme["palette"] if ln_scheme else ln_palette
+    if ln_shape and ln_palette:
+        for typ in TAP_TYPES:
+            im = render_ln_body(ln_shape, ln_palette, typ)
+            ov[_base(typ, "L")] = _write_preview_file(out_dir, _base(typ, "L") + ".png", im)
+            him = render_ln_head(ln_shape, ln_palette, typ)
+            if him is not None:
+                ov[_base(typ, "H")] = _write_preview_file(out_dir, _base(typ, "H") + ".png", him)
+    return ov
