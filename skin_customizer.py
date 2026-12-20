@@ -1890,14 +1890,16 @@ def apply_ini_snapshot(root, variant, dry_run=False):
 # from the right screen edge. Making score-percent.png wider pushes the digits
 # left by 0.576 * width; these constants reproduce the community centring
 # formula ((screen_width - dot - digits) / 1.14) and were checked against the
-# bundled 16:9 screenshot (a 1320px bar leaves the digits ~18px right of the
-# 4K playfield centre; the calculated 1355px bar centres them).
+# bundled 16:9 screenshot (a 1320px bar leaves the six-digit 100.00 ~18px right
+# of the 4K playfield centre; 1355px centres that test string). Production uses
+# the four-digit 96.38 baseline instead, which makes the bar a little wider so
+# common accuracies such as 96.38% are centred.
 STABLE_HUD_HEIGHT = 768.0
 STABLE_ACC_SCALE = 0.576
 STABLE_ACC_RIGHT_MARGIN = 10.0
 STABLE_MANIA_TO_HUD = 1.6
-STABLE_ACC_REFERENCE = "100.00"
-_STABLE_ACC_FALLBACK_WIDTH = 185.5   # logical px, based on the bundled score font
+STABLE_ACC_REFERENCE = "96.38"       # four-digit accuracy baseline (not 100.00)
+_STABLE_ACC_FALLBACK_WIDTH = 162.0   # logical px, based on the bundled score font
 
 
 def _stable_number(value, default=None):
@@ -2034,7 +2036,7 @@ def _stable_font_logical_width(root, prefix, char):
 
 
 def _stable_accuracy_logical_width(root, ini):
-    """Advance width of the reference accuracy text "100.00" (no % glyph)."""
+    """Advance width of the four-digit reference accuracy text "96.38" (no % glyph)."""
     prefix = "score"
     overlap = 0.0
     if ini is not None:
