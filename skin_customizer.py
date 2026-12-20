@@ -3344,6 +3344,8 @@ class App(tk.Tk):
             # 画面比例是全局设置：在 .ini 编辑器顶部工具行编辑，预览共用
             self.aspect_var = tk.StringVar(value="16:9")
 
+        style = ttk.Style(self)
+        style.configure("TNotebook.Tab", padding=(10, 4))
         self.notebook = ttk.Notebook(self)
 
         # 先占住底部栏（状态栏 + 全局按钮），再让 notebook 填剩余空间：
@@ -3537,9 +3539,7 @@ class App(tk.Tk):
     def _refresh_root_labels(self):
         if getattr(self, "_root_label", None) is not None:
             self._root_label.configure(
-                text=f"{t('Output (skin root):')} {self.output_root}\n"
-                     f"{t('Source (assets):')} {self.source_root}\n"
-                     f"{t('Presets:')} {self.presets_dir}")
+                text=f"{t('Output (skin root):')} {self.output_root}")
 
     def open_settings(self):
         dlg = tk.Toplevel(self)
@@ -4046,12 +4046,10 @@ class PresetTab(ttk.Frame):
         tk.Label(self, text=t("Preset"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(10, 2))
         tk.Label(self,
-                 text=t("A preset bundles your current choices from the other "
-                        "tabs into one fixed combo.\n"
-                        "Set up Notes / skin.ini / Score Percent / Selection Mod / Texture tweaks the "
-                        "way you like, then click \"New preset\" to snapshot them. "
-                        "Applying a preset re-applies every category it stored; skipped "
-                        "categories are left untouched."),
+                 text=t("A preset saves a fixed combination of the current choices from the other tabs: "
+                        "Note schemes, .ini editor, Score Percent, Selection Mod and Texture tweaks.\n"
+                        "Click \"New preset\" to save. Applying a preset restores only the categories it "
+                        "contains; the rest stay unchanged."),
                  justify="left", wraplength=760, padx=12).pack(anchor="w")
 
         toolbar = tk.Frame(self)
@@ -4821,16 +4819,14 @@ class ScorePercentTab(ttk.Frame):
         # suffix = static text kept as-is. Same pattern as Selection Mod.
         sp_desc = {
             "default": t("shown at the top-right corner."),
-            "middle": t("Dynamically generates a fully transparent score-percent.png so the accuracy "
-                        "digits sit at the centre of the mania playfield (not the centre of the screen). "
-                        "It reads the active windowed/fullscreen resolution from the osu!stable user config, "
-                        "then computes the playfield centreline from the current skin.ini for the target "
-                        "key count — Fixed Lane and Fixed Playfield layouts are both supported."),
+            "middle": t("generates a transparent bar so the accuracy digits sit on the mania playfield "
+                        "centre (not the screen centre), using osu!stable's current resolution and the "
+                        "skin.ini layout."),
         }
         desc_lines = []
         for sp in model.score_percent:
             text = sp_desc.get(sp["name"], t("alternative score-percent placement."))
-            desc_lines.append(f"• {sp['label']}: {text}")
+            desc_lines.append(f"• {t(sp['label'])}: {text}")
         desc = (t("Where the accuracy / percentage icon is placed.") + "\n"
                 + "\n".join(desc_lines))
         tk.Label(self, text=desc, justify="left", wraplength=560, padx=12).pack(anchor="w")
@@ -4944,7 +4940,7 @@ class SelectionModTab(ttk.Frame):
         desc_lines = []
         for sm in model.selection_mods:
             low = sm["name"].lower()
-            label = sm["label"]
+            label = t(sm["label"])
             if "full" in low:
                 desc_lines.append(f"• {label}: " + t("every mod icon includes its full mod-name caption."))
             elif "simple" in low or "minimal" in low:
@@ -5229,9 +5225,9 @@ class TweaksTab(ttk.Frame):
 
         tk.Label(self, text=t("Texture tweaks"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(8, 2))
-        tk.Label(self, text=t("Six sections in one page: Score Percent, Selection Mod, Judgement line style, "
-                              "Stage light, Combo and Hit. Scroll vertically when needed; each section has its own Apply buttons. "
-                              "Unapplied edits stay in memory and are discarded when the app closes."),
+        tk.Label(self, text=t("Six sections on one page: Score Percent, Selection Mod, Judgement line style, "
+                              "Stage light, Combo and Hit. Scroll as needed; each block has its own Apply "
+                              "button and writes only when you click it."),
                  justify="left", wraplength=940, fg="#555").pack(anchor="w", padx=12)
 
         # 五个板块直接纵向堆叠在同一个可滚动页里（不再有子标签）

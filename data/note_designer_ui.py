@@ -56,11 +56,10 @@ class NoteDesignerTab(ttk.Frame):
         tk.Label(self, text=_tr("自定义 Note 方案", "Custom Note schemes"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 1))
         tk.Label(self, text=_tr(
-            "九格是素材：先在上面点选要改的格子，再到 ① 配色 调颜色、描边和透明度，到 ② 形状 调尺寸与底型。"
-            " 保存后回「预设 Note 方案」分别点「应用配色」「应用形状」即可叠加。",
-            "The nine-grid is the source: pick a cell above, then edit ① Palette for colour, outline and opacity and ② Shape for "
-            "size / silhouette. After saving, return to Preset Note schemes and Apply palette / Apply shape — they stack."),
-            justify="left", wraplength=560, fg="#555").pack(anchor="w", padx=12)
+            "点九格选素材，再调配色与形状。保存后到「预设 Note 方案」点「应用配色」或「应用形状」才会生效。",
+            "Pick a cell, then edit its palette and shape. After saving, use Apply palette or Apply shape on "
+            "Preset Note schemes to apply them."),
+            justify="left", wraplength=760, fg="#555").pack(anchor="w", padx=12)
 
         self.note_host = tk.Frame(self)
         self.note_host.pack(fill="both", expand=True, padx=0, pady=(0, 4))
@@ -103,12 +102,10 @@ class NoteDesignerTab(ttk.Frame):
         tk.Button(btns, text=_tr("应用", "Apply"), command=self.apply_percy_throw,
                   bg="#2e7d32", fg="white", padx=14, font=("Segoe UI", 9, "bold")).pack(side="left")
         tk.Label(right, text=_tr(
-            "0 px = 零投（和其他 LN 形状顶在同一位置）；默认 95 px。\n"
-            "零投基准按 74 px 最宽轨道（如 test 预设）配合 Tap- bold 的 Note H（约 37 px 高）划定；"
-            "其他轨道宽度或 Note H 下可能略有出入。",
-            "0 px = zero inset (flush with the other LN shapes); default 95 px.\n"
-            "The zero line assumes a 74 px widest track (e.g. the test preset) with Tap- bold's Note H "
-            "(about 37 px high); other track widths or Note H shapes may differ slightly."),
+            "0 px = 零投，默认 95 px。基准：74 px 最宽轨道 + Tap- bold 的 Note H（约 37 px）；"
+            "换轨道宽度或 H 可能略有出入。",
+            "0 px = zero inset; default 95 px. Baseline: 74 px widest track + Tap- bold Note H "
+            "(about 37 px); other widths or H shapes may differ slightly."),
             fg="#666", font=("Segoe UI", 8), justify="left", wraplength=205).pack(anchor="w", pady=(5, 0))
         self._percy_panel_ready = True
         self.sync_percy_controls()

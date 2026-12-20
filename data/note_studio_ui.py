@@ -46,13 +46,11 @@ class NotesTab(ttk.Frame):
         tk.Label(self, text=_tr("预设 Note 方案", "Preset Note schemes"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(6, 0))
         self._intro_lbl = tk.Label(self, text=_tr(
-            "配色 + 形状 = 最终效果。① 配色是一套 9 槽颜色 + 描边（Tap / H / L 共用这一套）；② 形状是一套 Tap 形状 + LN 形状。"
-            " 选好配色点「应用配色」，选好形状点「应用形状」；两者会叠加，先应用哪个都不会抹掉另一个。"
-            " 下面列出的只是内置预设，可在本页选、也可到右侧「自定义 Note 方案」自己编辑配色、形状或描边。",
-            "Palette + shape = the final look. ① A palette is one set of 9 colour slots + outline (shared by Tap, H and L); "
-            "② a shape is one Tap silhouette + one LN silhouette. Pick colours and click “Apply palette”, pick shapes and click "
-            "“Apply shape”; the two stack and neither replaces the other. The entries below are built-in presets you can pick here, "
-            "or edit/create your own palette, shape or outline on the right in “Custom Note schemes”."),
+            "先选配色和形状，再分别点「应用配色」「应用形状」。两者叠加成最终效果，互不覆盖；"
+            "要微调、导入或新建，请切到上方「自定义 Note 方案」。",
+            "Pick a palette and a shape, then click Apply palette and Apply shape separately. They stack into the "
+            "final look without replacing each other. To edit, import or create your own, switch to “Custom Note "
+            "schemes” above."),
             fg="#555", justify="left", wraplength=560)
         self._intro_lbl.pack(anchor="w", fill="x", padx=12, pady=(1, 0))
         def _fit_notes_wrap(event):
@@ -65,8 +63,8 @@ class NotesTab(ttk.Frame):
         self.bind("<Configure>", _fit_notes_wrap, add="+")
 
         # ① 配色（一套 9 槽，同时作用于 Tap + LN） #
-        qf = tk.LabelFrame(self, text=_tr("① 配色 — 9 槽颜色 + 描边（Tap 和 LN 共用一套）",
-                                          "① Palette — 9 colour slots + outline (one set shared by Tap and LN)"))
+        qf = tk.LabelFrame(self, text=_tr("① 配色 — 9 槽颜色 + 共享描边",
+                                          "① Palette — 9 colours + shared outline"))
         qf.pack(fill="x", padx=12, pady=(4, 3))
         quick_wrap = tk.Frame(qf)
         quick_wrap.pack(fill="x", padx=6, pady=(3, 1))
@@ -102,26 +100,26 @@ class NotesTab(ttk.Frame):
         self._hint_lbl.pack(fill="x", padx=8, pady=(0, 3))
 
         # ② 形状（同属一个“形状”框：Tap 形状 + LN 形状两半） #
-        shf = tk.LabelFrame(self, text=_tr("② 形状 — 一套 = Tap 形状 + LN 形状（内置预设，可在右侧自定义）",
-                                           "② Shape — one set = Tap silhouette + LN silhouette (presets; edit on the right)"))
+        shf = tk.LabelFrame(self, text=_tr("② 形状 — Tap + LN 各选一个，合成一套",
+                                           "② Shape — pick one Tap and one LN to form a set"))
         shf.pack(fill="x", padx=12, pady=(0, 3))
         shbody = tk.Frame(shf)
         shbody.pack(fill="x", padx=4, pady=(3, 0))
         taphalf = tk.Frame(shbody); taphalf.pack(side="left", fill="both", expand=True, padx=(0, 6))
-        tk.Label(taphalf, text=_tr("Tap 形状（内置预设）", "Tap silhouette (built-in presets)"),
+        tk.Label(taphalf, text=_tr("Tap 形状", "Tap shapes"),
                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
         self.tap_lb = tk.Listbox(taphalf, width=24, height=6, exportselection=False)
         self.tap_lb.pack(fill="x", padx=0, pady=(2, 0))
         self.tap_lb.bind("<<ListboxSelect>>", lambda e: self._on_shape_select("tap"))
         lnhalf = tk.Frame(shbody); lnhalf.pack(side="left", fill="both", expand=True, padx=(6, 0))
-        tk.Label(lnhalf, text=_tr("LN 形状（内置预设）", "LN silhouette (built-in presets)"),
+        tk.Label(lnhalf, text=_tr("LN 形状", "LN shapes"),
                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
         self.ln_lb = tk.Listbox(lnhalf, width=24, height=6, exportselection=False)
         self.ln_lb.pack(fill="x", padx=0, pady=(2, 0))
         self.ln_lb.bind("<<ListboxSelect>>", lambda e: self._on_shape_select("ln"))
         tk.Label(shf, text=_tr(
-            "Tap 形状包含 Note 和 Note H；LN 形状包含 Note H 和 Note L。当二者都包含 Note H 时，优先采用 LN 形状中的 Note H。",
-            "A Tap shape contains Note and Note H; an LN shape contains Note H and Note L. When both contain Note H, the LN shape's Note H takes priority."),
+            "Tap 形状含 Tap 与 H；LN 形状含 H 与 L。两者都有 H 时，用 LN 的 H。",
+            "Tap shapes cover Tap + H; LN shapes cover H + L. If both include H, the LN head wins."),
             fg="#666", font=("Segoe UI", 8), justify="left", wraplength=545).pack(anchor="w", padx=6, pady=(2, 0))
         shrow = tk.Frame(shf); shrow.pack(fill="x", padx=4, pady=(2, 3))
         tk.Button(shrow, text=_tr("应用形状", "Apply shape"), command=self.apply_shape,
@@ -163,19 +161,18 @@ class NotesTab(ttk.Frame):
                   bg="#ef6c00", fg="white").pack(side="left", padx=(4, 0))
         tk.Button(sfrow, text=_tr("导入外部专用方案（选文件夹）…", "Import external special (choose folder)…"),
                   command=self.import_external_special).pack(side="left", padx=(4, 0))
-        tk.Label(sf, text=_tr("🔒 O2jam 等固定美术不参与配色 / 描边 / 形状替换",
-                              "🔒 O2jam etc.: fixed artwork, not recoloured by palettes"),
+        tk.Label(sf, text=_tr("O2jam 等固定美术不参与配色、描边或形状替换。",
+                              "O2jam and other fixed artwork ignore palettes, outlines and shapes."),
                  fg="#666", font=("Segoe UI", 8)).pack(anchor="w", padx=6, pady=(0, 3))
         tk.Label(sf, text=_tr(
-            "导入格式：选一个文件夹（不要子文件夹），直接放入固定命名的 PNG：mania-note1.png、mania-note2.png、mania-noteS.png；"
-            "再加上对应的 mania-note1L.png、mania-note2L.png、mania-noteSL.png"
-            "（或从 mania-note1L-0.png 开始的连续动画帧，1L/2L/SL 各自编号）。"
-            "mania-note1H.png、mania-note2H.png、mania-noteSH.png 可选，缺失时用对应 Tap 图代替。",
-            "Import format: choose ONE flat folder (no subfolders) containing PNGs with these fixed names: "
-            "mania-note1.png, mania-note2.png, mania-noteS.png; plus the matching "
-            "mania-note1L.png, mania-note2L.png, mania-noteSL.png "
-            "(or consecutive animation frames starting at mania-note1L-0.png, numbered separately for 1L/2L/SL). "
-            "mania-note1H.png, mania-note2H.png, mania-noteSH.png are optional and fall back to the matching Tap image when absent."),
+            "导入：选一个扁平文件夹（不要子文件夹），放入 mania-note1.png、mania-note2.png、mania-noteS.png，"
+            "以及 mania-note1L.png、mania-note2L.png、mania-noteSL.png"
+            "（或从 mania-note1L-0.png 起各自连续编号的动画帧）。"
+            "mania-note1H.png、mania-note2H.png、mania-noteSH.png 可选，缺失时用对应 Tap 图。",
+            "Import: choose ONE flat folder (no subfolders). Put mania-note1.png, mania-note2.png, mania-noteS.png, "
+            "plus mania-note1L.png, mania-note2L.png, mania-noteSL.png (or consecutive frames starting at "
+            "mania-note1L-0.png, numbered separately for 1L/2L/SL). Optional: mania-note1H.png, mania-note2H.png, "
+            "mania-noteSH.png; if absent, the matching Tap image is used."),
             fg="#666", font=("Segoe UI", 8), justify="left", wraplength=760).pack(anchor="w", padx=6, pady=(0, 3))
 
         self._busy = False

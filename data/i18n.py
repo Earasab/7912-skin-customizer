@@ -83,13 +83,12 @@ _ZH = {
     "Backup is empty.": "备份为空。",
     "Nothing matched the selected target.": "未找到匹配所选目标的贴图字段。",
     # ---- Preset tab ----
-    "A preset bundles your current choices from the other tabs into one fixed combo.\n"
-    "Set up Notes / skin.ini / Score Percent / Selection Mod / Texture tweaks the way you like, "
-    "then click \"New preset\" to snapshot them. Applying a preset re-applies every "
-    "category it stored; skipped categories are left untouched.":
-        "预设会把你在其他页签里的当前选择打包成一个固定组合。\n"
-        "先按喜好设置 音符 / skin.ini / 百分比 / 选择模组 / 贴图调整，再点“新建预设”把它们快照下来。\n"
-        "应用预设会重新应用它保存的每个类别；未保存的类别保持原样。",
+    "A preset saves a fixed combination of the current choices from the other tabs: "
+    "Note schemes, .ini editor, Score Percent, Selection Mod and Texture tweaks.\n"
+    "Click \"New preset\" to save. Applying a preset restores only the categories it "
+    "contains; the rest stay unchanged.":
+        "预设会保存其他页签当前的固定组合：note 方案、.ini 编辑器、百分比、选择模组、贴图调整。\n"
+        "点「新建预设」保存；应用时只恢复预设包含的类别，其余保持原样。",
     "New preset": "新建预设",
     "full snapshot": "整份快照",
     "— (skip)": "—（跳过）",
@@ -140,17 +139,12 @@ _ZH = {
     "Aspect:": "画面比例：",
     "e.g. 1600x1024": "例如 1600x1024",
     "Where the accuracy / percentage icon is placed.":
-        "准确率 / 百分比数字的显示位置。",
+        "百分比图标的位置：",
     "shown at the top-right corner.": "显示在右上角。",
-    "Dynamically generates a fully transparent score-percent.png so the accuracy "
-    "digits sit at the centre of the mania playfield (not the centre of the screen). "
-    "It reads the active windowed/fullscreen resolution from the osu!stable user config, "
-    "then computes the playfield centreline from the current skin.ini for the target "
-    "key count — Fixed Lane and Fixed Playfield layouts are both supported.":
-        "动态生成全透明的 score-percent.png，让准确率数字落在 mania 打歌面板正中间"
-        "（不是屏幕正中间）。程序读取 osu! stable 用户配置里当前窗口/全屏的实际分辨率，"
-        "再按当前 skin.ini 的目标键数计算打歌面板中轴——固定轨道（Fixed Lane）与"
-        "固定舞台（Fixed Playfield）方案都支持。",
+    "generates a transparent bar so the accuracy digits sit on the mania playfield centre "
+    "(not the screen centre), using osu!stable's current resolution and the skin.ini layout.":
+        "生成透明长条，让准确率数字落在 mania 面板中轴（不是屏幕中轴）；"
+        "按 osu!stable 当前分辨率和 skin.ini 布局计算。",
     "Target keys (middle):": "中间的目标键数：",
     "windowed": "窗口",
     "fullscreen": "全屏",
@@ -170,10 +164,10 @@ _ZH = {
     "Apply Score Percent": "应用百分比",
     # ---- Selection Mod tab ----
     "Which set of mod icons is used on the song-select screen.":
-        "选曲界面使用的模组图标集。",
+        "选曲界面的模组图标集：",
     "every mod icon includes its full mod-name caption.":
-        "每个模组图标都带完整名称文字。",
-    "compact icons without the name caption.": "不带名称文字的紧凑图标。",
+        "每个图标都带名称文字。",
+    "compact icons without the name caption.": "只显示紧凑图标，不带名称。",
     "alternative mod icon set.": "另一套模组图标。",
     "Full version": "完整版",
     "Simple version": "简洁版",
@@ -185,6 +179,7 @@ _ZH = {
     "Color mode:": "颜色模式：",
     "Pick…": "取色…",
     "Opacity:": "透明度：",
+    "Current: %s": "当前：%s",
     "Apply color": "应用颜色",
     "Restore default": "还原默认",
     "Select a tap or long-note style first.": "请先选择单点或长条样式。",
@@ -241,7 +236,6 @@ _ZH = {
     "Line mode": "横线模式",
     "Ring mode": "圆环模式",
     "Apply mode": "应用该模式",
-    "Current: %s": "当前：%s",
     "Pending: %s (click Apply mode)": "待应用：%s（点「应用该模式」生效）",
     "Already in %s.": "当前已是%s。",
     "Switch judgement line mode → %s": "切换判定线模式 → %s",
@@ -351,7 +345,6 @@ _ZH = {
     "Width:": "宽：",
     "Height:": "高：",
     "Corner radius:": "圆角：",
-    "Opacity:": "透明度：",
     "Lock aspect (visible W:H)": "锁定宽高比（可见 W:H）",
     "Hint: cells left at their default values are not customized; they follow the current Notes scheme. Changing a previously customized cell back to its default values and clicking Apply all restores that cell.":
         "提示：参数保持默认值的格子不算自定义，沿用 Notes 当前方案；已自定义的格子改回默认值再点「应用全部」会撤销该格覆盖、恢复其 Notes 基准。",
@@ -364,7 +357,6 @@ _ZH = {
     "Outline judgement line style": "环形判定线样式",
     "Line style: the default horizontal mania-stage-hint. Outline style: a ring/frame around each column's current tap silhouette (per column; LN heads are not followed). Press Apply all to commit.":
         "横线样式：默认的水平 mania-stage-hint 判定线。环形样式：按每列当前生效的 tap 形状生成圆环或圆角方框（逐列独立；不跟随长条头 H）。设置后点「应用全部」生效。",
-    "Current: %s": "当前：%s",
     "Pending: %s (click Apply all)": "待应用：%s（点「应用全部」生效）",
     "With the ring judgement line style, you should tick the current skin.ini. Are you sure you want to leave it unticked?":
         "在使用环形判定线方式的情况下，你应该勾选当前 skin.ini，你确定要不勾选吗？",
@@ -394,7 +386,6 @@ _ZH = {
         "三项：Combo、Hit、判定线样式。右下角的「应用」/「恢复默认」只作用于当前子页签；未应用的改动在切换子页签时留在内存里，关掉程序就丢弃。",
     "Five sections in one page: Score Percent, Selection Mod, Judgement line style, Combo and Hit. Scroll vertically when needed; each section has its own Apply buttons. Unapplied edits stay in memory and are discarded when the app closes.":
         "五个板块同在一页：百分比、选择模组、判定线样式、Combo、Hit。放不下时可上下滚动；每个板块都有自己的「应用」按钮。未应用的改动留在内存里，关掉程序就丢弃。",
-    "Restore Hit": "还原 Hit",
     "Restore Custom Note defaults": "恢复自定义 Note 默认",
     "Restore judgement line style defaults": "恢复判定线样式默认",
     "Already at defaults.": "已经是默认值。",
@@ -459,7 +450,7 @@ _ZH = {
     "This parameter has no line in the current [Mania] section yet. Set its value first.": "当前 [Mania] 段还没有这条参数的行；请先设置它的值，再写备注。",
     "Skin Editor: remark saved for %s": "皮肤编辑器：已保存 %s 的备注",
     "Skin Editor: HitPosition = %s; LightPosition follows to %s (saved)": "皮肤编辑器：HitPosition = %s；LightPosition 同步为 %s（已保存）",
-    "Six sections in one page: Score Percent, Selection Mod, Judgement line style, Stage light, Combo and Hit. Scroll vertically when needed; each section has its own Apply buttons. Unapplied edits stay in memory and are discarded when the app closes.": "六个板块同在一页：百分比、选择模组、判定线样式、舞台灯光、Combo、Hit。放不下时可上下滚动；每个板块都有自己的「应用」按钮。未应用的改动留在内存里，关掉程序就丢弃。",
+    "Six sections on one page: Score Percent, Selection Mod, Judgement line style, Stage light, Combo and Hit. Scroll as needed; each block has its own Apply button and writes only when you click it.": "六个板块同在一页：百分比、选择模组、判定线样式、舞台灯光、Combo、Hit。按需上下滚动；每块点自己的「应用」才会写入皮肤。",
     "Stage light": "舞台灯光",
     "Line judgement line style only. Colour is detected automatically from the currently applied Tap colours (1 / 2 / S; LN H colours are not used). Opacity applies to all columns together. Ring style hides the stage light automatically. Per-column colours stay editable in the .ini editor.": "仅横线判定线样式生效。颜色自动取自当前已应用的 Tap 配色（1 / 2 / S，不取 LN 的 H 颜色）；透明度所有轨道共用。环形样式会自动隐藏舞台灯光。逐列颜色仍可在 .ini 编辑器里改。",
     "Tap colours:": "Tap 颜色：",
