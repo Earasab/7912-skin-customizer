@@ -1159,6 +1159,17 @@ def refresh_ring_after_change(root, dry_run=False):
         return {"ok": True, "auto_line": True, "error": str(e)}
 
 
+def sync_stage_light_after_change(root, dry_run=False):
+    """Apply the remembered stage-light opacity to skin.ini after a preset
+    restored stage_light.opacity (line: saved %, ring: alpha 0)."""
+    if dry_run:
+        return {"ok": True, "mode": current_judge_style(root), "written": []}
+    try:
+        return _sl.sync_for_judge_mode(root, current_judge_style(root))
+    except Exception as e:
+        return {"ok": True, "mode": current_judge_style(root), "written": [], "error": str(e)}
+
+
 def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True,
                   dry_run=False, head_mode="preserve", keep_custom=False):
     """Rewrite NoteImage lines in the ROOT skin.ini to point at the shared
@@ -1518,71 +1529,108 @@ def apply_width_rule(root, mode, four_six=False, dry_run=False,
     return info
 
 
-def _snapshot_preset_tweaks(root, preset_dir):
-    """把当前根目录的 tweaks（参数 + 自定义图）复制进预设目录。返回快照的文件数。"""
+_NOTES_TWEAK_KEYS = ("notes", "note_custom", "note_studio")
+_TEXTURE_TWEAK_KEYS = ("combo", "hit", "stage_light")
+
+
+def _preset_tweak_subset(tdata, include_notes=True, include_textures=True):
+    """Split tweaks.json into the Notes-owned part and the Texture-tweaks part."""
+    out = {}
+    if include_notes:
+        for key in _NOTES_TWEAK_KEYS:
+            if (tdata or {}).get(key):
+                out[key] = tdata[key]
+    if include_textures:
+        for key in _TEXTURE_TWEAK_KEYS:
+            if (tdata or {}).get(key):
+                out[key] = tdata[key]
+    return out
+
+
+def _preset_texture_summary(tdata):
+    """Short description of the texture tweaks stored in a tweaks.json dict."""
+    bits = []
+    if (tdata or {}).get("combo"):
+        bits.append("Combo")
+    hits = (tdata or {}).get("hit") or {}
+    if hits:
+        bits.append("Hit (%d)" % len(hits))
+    stage = (tdata or {}).get("stage_light") or {}
+    if "opacity" in stage:
+        try:
+            pct = int(round(float(stage["opacity"]) * 100.0))
+        except (TypeError, ValueError):
+            pct = 0
+        bits.append("%s %d%%" % (t("Stage light"), pct))
+    return ", ".join(bits) if bits else "—"
+
+
+def _snapshot_preset_tweaks(root, preset_dir, include_notes=True, include_textures=True):
+    """把当前根目录的 tweaks（参数 + 自定义图）按类别复制进预设目录。返回快照的文件数。"""
     dst = os.path.join(preset_dir, "tweaks")
     if os.path.isdir(dst):
         shutil.rmtree(dst)
-    tdata = _tw.load_tweaks(root)
-    ncd = tdata.get("note_custom") or {}
-    if not (tdata.get("notes") or tdata.get("combo") or tdata.get("hit")
-            or ncd.get("applied") or tdata.get("note_studio")):
+    tdata = _preset_tweak_subset(_tw.load_tweaks(root), include_notes, include_textures)
+    if not tdata:
         return 0
     os.makedirs(dst, exist_ok=True)
     n = 0
     with open(os.path.join(dst, "tweaks.json"), "w", encoding="utf-8") as f:
         json.dump(tdata, f, indent=2, ensure_ascii=False)
     # 新 Note 模型的专用方案源位图（设计器导入/外部导入）：随预设打包，保证换皮肤/换机器仍可再应用
-    for fx in (tdata.get("note_studio") or {}).get("fixed_schemes") or []:
-        if not isinstance(fx, dict) or fx.get("builtin") or fx.get("fixed") == "o2jam":
-            continue
-        srcf = os.path.join(root, *((fx.get("dir_rel") or ("%s/fixed/%s" % (_ns.STUDIO_DIR, fx.get("id")))).split("/")))
-        if not os.path.isdir(srcf):
-            continue
-        for dp, _dn, fns in os.walk(srcf):
-            for fn in fns:
-                sf = os.path.join(dp, fn)
-                tf = os.path.join(dst, "note_studio", "fixed", fx["id"], os.path.relpath(sf, srcf))
-                os.makedirs(os.path.dirname(tf), exist_ok=True)
-                shutil.copy2(sf, tf)
-                n += 1
-    notes = tdata.get("notes") or {}
-    sid = notes.get("scheme")
-    if sid:
-        src = os.path.join(root, *_tw.NOTES_DIR.split("/"), sid)
-        if os.path.isdir(src):
-            for dp, _dn, fns in os.walk(src):
+    if include_notes:
+        for fx in (tdata.get("note_studio") or {}).get("fixed_schemes") or []:
+            if not isinstance(fx, dict) or fx.get("builtin") or fx.get("fixed") == "o2jam":
+                continue
+            srcf = os.path.join(root, *((fx.get("dir_rel") or ("%s/fixed/%s" % (_ns.STUDIO_DIR, fx.get("id")))).split("/")))
+            if not os.path.isdir(srcf):
+                continue
+            for dp, _dn, fns in os.walk(srcf):
                 for fn in fns:
                     sf = os.path.join(dp, fn)
-                    tf = os.path.join(dst, "notes", sid, os.path.relpath(sf, src))
+                    tf = os.path.join(dst, "note_studio", "fixed", fx["id"], os.path.relpath(sf, srcf))
                     os.makedirs(os.path.dirname(tf), exist_ok=True)
                     shutil.copy2(sf, tf)
                     n += 1
-    for group in ("combo", "hit"):
-        if tdata.get(group):
-            gdir = os.path.join(dst, group)
-            os.makedirs(gdir, exist_ok=True)
-            for fn in _tw._file_list(root, group):
-                sf = os.path.join(root, fn)
-                if os.path.isfile(sf):
-                    shutil.copy2(sf, os.path.join(gdir, fn))
-                    n += 1
-    # 自定义 Note：打包被覆盖格子的生成图（tap/H 与 LN 身体）
-    for rel in _nc.custom_files(root):
-        src_f = os.path.join(root, *rel.split("/"))
-        if not os.path.isfile(src_f):
-            continue
-        sub = rel
-        if sub.startswith(_nc.CUSTOM_DIR + "/"):
-            sub = sub[len(_nc.CUSTOM_DIR) + 1:]
-        tf = os.path.join(dst, "note_custom", *sub.split("/"))
-        os.makedirs(os.path.dirname(tf), exist_ok=True)
-        shutil.copy2(src_f, tf)
-        n += 1
+        notes = tdata.get("notes") or {}
+        sid = notes.get("scheme")
+        if sid:
+            src = os.path.join(root, *_tw.NOTES_DIR.split("/"), sid)
+            if os.path.isdir(src):
+                for dp, _dn, fns in os.walk(src):
+                    for fn in fns:
+                        sf = os.path.join(dp, fn)
+                        tf = os.path.join(dst, "notes", sid, os.path.relpath(sf, src))
+                        os.makedirs(os.path.dirname(tf), exist_ok=True)
+                        shutil.copy2(sf, tf)
+                        n += 1
+        # 自定义 Note：打包被覆盖格子的生成图（tap/H 与 LN 身体）
+        for rel in _nc.custom_files(root):
+            src_f = os.path.join(root, *rel.split("/"))
+            if not os.path.isfile(src_f):
+                continue
+            sub = rel
+            if sub.startswith(_nc.CUSTOM_DIR + "/"):
+                sub = sub[len(_nc.CUSTOM_DIR) + 1:]
+            tf = os.path.join(dst, "note_custom", *sub.split("/"))
+            os.makedirs(os.path.dirname(tf), exist_ok=True)
+            shutil.copy2(src_f, tf)
+            n += 1
+    if include_textures:
+        for group in ("combo", "hit"):
+            if tdata.get(group):
+                gdir = os.path.join(dst, group)
+                os.makedirs(gdir, exist_ok=True)
+                for fn in _tw._file_list(root, group):
+                    sf = os.path.join(root, fn)
+                    if os.path.isfile(sf):
+                        shutil.copy2(sf, os.path.join(gdir, fn))
+                        n += 1
     return n
 
 
-def _sync_preset_tweaks(root, preset_dir, editing, refresh_tweaks=False):
+def _sync_preset_tweaks(root, preset_dir, editing, refresh_tweaks=False,
+                        include_notes=True, include_textures=True):
     """保存预设后同步 tweaks 快照。
 
     - 新建：把当前非空 tweaks 快照进预设；
@@ -1593,113 +1641,139 @@ def _sync_preset_tweaks(root, preset_dir, editing, refresh_tweaks=False):
     """
     if editing and not refresh_tweaks:
         return 0
-    tdata = _tw.load_tweaks(root)
-    has = bool(tdata.get("notes") or tdata.get("combo") or tdata.get("hit")
-               or (tdata.get("note_custom") or {}).get("applied") or tdata.get("note_studio"))
+    tdata = _preset_tweak_subset(_tw.load_tweaks(root), include_notes, include_textures)
     tw_dir = os.path.join(preset_dir, "tweaks")
-    if editing and not has and os.path.isdir(tw_dir):
+    if not tdata:
+        if refresh_tweaks and os.path.isdir(tw_dir):
+            shutil.rmtree(tw_dir)
         return 0
-    return _snapshot_preset_tweaks(root, preset_dir)
+    return _snapshot_preset_tweaks(root, preset_dir, include_notes, include_textures)
 
 
-def _apply_preset_tweaks(root, preset_dir):
-    """把预设目录里的 tweaks（图 + 参数）复制回根目录。返回写入的文件数。"""
+def _apply_preset_tweaks(root, preset_dir, include_textures=True):
+    """把预设目录里的 tweaks（图 + 参数）按类别复制回根目录。返回写入的文件数。"""
     src = os.path.join(preset_dir, "tweaks")
     if not os.path.isdir(src):
         return 0
-    n = 0
-    nsdir = os.path.join(src, "note_studio", "fixed")
-    if os.path.isdir(nsdir):
-        for dp, _dn, fns in os.walk(nsdir):
-            for fn in fns:
-                sf = os.path.join(dp, fn)
-                tf = os.path.join(root, *_ns.STUDIO_DIR.split("/"), "fixed", os.path.relpath(sf, nsdir))
-                os.makedirs(os.path.dirname(tf), exist_ok=True)
-                shutil.copy2(sf, tf)
-                n += 1
-    ndir = os.path.join(src, "notes")
-    if os.path.isdir(ndir):
-        for dp, _dn, fns in os.walk(ndir):
-            for fn in fns:
-                sf = os.path.join(dp, fn)
-                tf = os.path.join(root, *_tw.NOTES_DIR.split("/"),
-                                  os.path.relpath(sf, ndir))
-                os.makedirs(os.path.dirname(tf), exist_ok=True)
-                shutil.copy2(sf, tf)
-                n += 1
-    ncdir = os.path.join(src, "note_custom")
-    if os.path.isdir(ncdir):
-        for dp, _dn, fns in os.walk(ncdir):
-            for fn in fns:
-                sf = os.path.join(dp, fn)
-                tf = os.path.join(root, *_nc.CUSTOM_DIR.split("/"),
-                                  os.path.relpath(sf, ncdir))
-                os.makedirs(os.path.dirname(tf), exist_ok=True)
-                shutil.copy2(sf, tf)
-                n += 1
-    for group in ("combo", "hit"):
-        gdir = os.path.join(src, group)
-        if os.path.isdir(gdir):
-    # Snapshot factory originals into Custom/orig/<group>/ BEFORE
-            # overwriting root files with preset's tweaked images!
-            _tw.ensure_group_orig(root, group)
-            for fn in os.listdir(gdir):
-                sf = os.path.join(gdir, fn)
-                if os.path.isfile(sf):
-                    shutil.copy2(sf, os.path.join(root, fn))
-                    n += 1
     tp = os.path.join(src, "tweaks.json")
+    tdata = {}
     if os.path.isfile(tp):
         try:
             with open(tp, "r", encoding="utf-8") as f:
                 tdata = json.load(f)
+        except Exception:
+            tdata = {}
+    note_data = _preset_tweak_subset(tdata, include_notes=True, include_textures=False)
+    tex_data = _preset_tweak_subset(tdata, include_notes=False,
+                                    include_textures=include_textures)
+    n = 0
+    if note_data:
+        nsdir = os.path.join(src, "note_studio", "fixed")
+        if os.path.isdir(nsdir):
+            for dp, _dn, fns in os.walk(nsdir):
+                for fn in fns:
+                    sf = os.path.join(dp, fn)
+                    tf = os.path.join(root, *_ns.STUDIO_DIR.split("/"), "fixed", os.path.relpath(sf, nsdir))
+                    os.makedirs(os.path.dirname(tf), exist_ok=True)
+                    shutil.copy2(sf, tf)
+                    n += 1
+        ndir = os.path.join(src, "notes")
+        if os.path.isdir(ndir):
+            for dp, _dn, fns in os.walk(ndir):
+                for fn in fns:
+                    sf = os.path.join(dp, fn)
+                    tf = os.path.join(root, *_tw.NOTES_DIR.split("/"),
+                                      os.path.relpath(sf, ndir))
+                    os.makedirs(os.path.dirname(tf), exist_ok=True)
+                    shutil.copy2(sf, tf)
+                    n += 1
+        ncdir = os.path.join(src, "note_custom")
+        if os.path.isdir(ncdir):
+            for dp, _dn, fns in os.walk(ncdir):
+                for fn in fns:
+                    sf = os.path.join(dp, fn)
+                    tf = os.path.join(root, *_nc.CUSTOM_DIR.split("/"),
+                                      os.path.relpath(sf, ncdir))
+                    os.makedirs(os.path.dirname(tf), exist_ok=True)
+                    shutil.copy2(sf, tf)
+                    n += 1
+    if tex_data:
+        for group in ("combo", "hit"):
+            gdir = os.path.join(src, group)
+            if os.path.isdir(gdir):
+                # Snapshot factory originals into Custom/orig/<group>/ BEFORE
+                # overwriting root files with preset's tweaked images!
+                _tw.ensure_group_orig(root, group)
+                for fn in os.listdir(gdir):
+                    sf = os.path.join(gdir, fn)
+                    if os.path.isfile(sf):
+                        shutil.copy2(sf, os.path.join(root, fn))
+                        n += 1
+    if note_data or tex_data:
+        try:
             cur = _tw.load_tweaks(root)
-            cur.update(tdata)
-            if "note_custom" not in tdata:
-                cur.pop("note_custom", None)
-            if "note_studio" not in tdata and isinstance(cur.get("note_studio"), dict):
-                # 旧预设不含新模型：保留玩家的配色/形状库，但清掉 applied 标记
-                st = cur["note_studio"]
-                st.pop("applied", None)
-                if not any(st.get(k) for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes")):
-                    cur.pop("note_studio", None)
+            if note_data:
+                cur.update(note_data)
+                if "note_custom" not in tdata:
+                    cur.pop("note_custom", None)
+                if "note_studio" not in tdata and isinstance(cur.get("note_studio"), dict):
+                    # 旧预设不含新模型：保留玩家的配色/形状库，但清掉 applied 标记
+                    st = cur["note_studio"]
+                    st.pop("applied", None)
+                    if not any(st.get(k) for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes")):
+                        cur.pop("note_studio", None)
+            if tex_data:
+                cur.update(tex_data)
             _tw.save_tweaks(root, cur)
         except Exception:
             pass
     return n
 
 
-def apply_preset_tweaks(root, preset_dir, dry_run=False):
+def apply_preset_tweaks(root, preset_dir, dry_run=False, include_textures=True):
     """Apply a preset's tweaks snapshot (images + tweaks.json) to the skin root."""
     src = os.path.join(preset_dir, "tweaks")
     info = {"scheme": "tweaks", "deleted": [], "written": [], "dry_run": dry_run}
     if not os.path.isdir(src):
         return info
+    tdata = {}
+    try:
+        tp = os.path.join(src, "tweaks.json")
+        if os.path.isfile(tp):
+            with open(tp, "r", encoding="utf-8") as f:
+                tdata = json.load(f)
+    except Exception:
+        tdata = {}
+    note_data = _preset_tweak_subset(tdata, include_notes=True, include_textures=False)
+    tex_data = _preset_tweak_subset(tdata, include_notes=False,
+                                    include_textures=include_textures)
     targets = set()
-    if os.path.isfile(os.path.join(src, "tweaks.json")):
+    if os.path.isfile(os.path.join(src, "tweaks.json")) and (note_data or tex_data):
         targets.add("tweaks.json")
-    ndir = os.path.join(src, "notes")
-    if os.path.isdir(ndir):
-        for dp, _dn, fns in os.walk(ndir):
-            for fn in fns:
-                rel = os.path.relpath(os.path.join(dp, fn), ndir)
-                targets.add((_tw.NOTES_DIR + "/" + rel).replace("\\", "/"))
-    for group in ("combo", "hit"):
-        gdir = os.path.join(src, group)
-        if os.path.isdir(gdir):
-            for fn in os.listdir(gdir):
-                if os.path.isfile(os.path.join(gdir, fn)):
-                    targets.add(fn)
-    nsdir = os.path.join(src, "note_studio")
-    if os.path.isdir(nsdir):
-        for dp, _dn, fns in os.walk(nsdir):
-            for fn in fns:
-                rel = os.path.relpath(os.path.join(dp, fn), nsdir)
-                targets.add((_ns.STUDIO_DIR + "/" + rel).replace("\\", "/"))
+    if note_data:
+        ndir = os.path.join(src, "notes")
+        if os.path.isdir(ndir):
+            for dp, _dn, fns in os.walk(ndir):
+                for fn in fns:
+                    rel = os.path.relpath(os.path.join(dp, fn), ndir)
+                    targets.add((_tw.NOTES_DIR + "/" + rel).replace("\\", "/"))
+        nsdir = os.path.join(src, "note_studio")
+        if os.path.isdir(nsdir):
+            for dp, _dn, fns in os.walk(nsdir):
+                for fn in fns:
+                    rel = os.path.relpath(os.path.join(dp, fn), nsdir)
+                    targets.add((_ns.STUDIO_DIR + "/" + rel).replace("\\", "/"))
+    if tex_data:
+        for group in ("combo", "hit"):
+            gdir = os.path.join(src, group)
+            if os.path.isdir(gdir):
+                for fn in os.listdir(gdir):
+                    if os.path.isfile(os.path.join(gdir, fn)):
+                        targets.add(fn)
     info["written"] = sorted(targets)
     if dry_run:
         return info
-    _apply_preset_tweaks(root, preset_dir)
+    _apply_preset_tweaks(root, preset_dir, include_textures=include_textures)
     return info
 
 
@@ -2230,7 +2304,7 @@ def _make_layout_apply_fn(method, col, score, combo, hit, variant=None, forced_1
 
 
 def save_preset(presets_dir, name, notes, columnwidth_ini_src,
-                score_percent, selection_mod, cover_src, desc=""):
+                score_percent, selection_mod, cover_src, desc="", texture_tweaks=None):
     """Create a new preset subfolder and return its metadata dict.
 
     * name                 — display name (may repeat; the folder id is unique).
@@ -2240,6 +2314,7 @@ def save_preset(presets_dir, name, notes, columnwidth_ini_src,
      * selection_mod        — variant name str or None.
      * cover_src            — path to a cover image to copy in, or None.
      * desc                 — free-text description / note (optional).
+     * texture_tweaks       — whether the "Texture tweaks" category (Combo/Hit/stage light) is included.
     """
     os.makedirs(presets_dir, exist_ok=True)
     preset_id = "p_" + uuid.uuid4().hex[:12]
@@ -2274,6 +2349,8 @@ def save_preset(presets_dir, name, notes, columnwidth_ini_src,
         "score_percent": score_percent,
         "selection_mod": selection_mod,
     }
+    if texture_tweaks is not None:
+        meta["texture_tweaks"] = bool(texture_tweaks)
     with open(os.path.join(pdir, PRESET_META), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
     meta["dir"] = pdir
@@ -2281,7 +2358,7 @@ def save_preset(presets_dir, name, notes, columnwidth_ini_src,
 
 
 def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
-                score_percent, selection_mod, cover_src):
+                score_percent, selection_mod, cover_src, texture_tweaks=None):
     """Update an EXISTING preset in place, keeping its id and created date.
 
     * cw_mode        — "remove" (drop Column Width) | "keep" (leave stored
@@ -2353,6 +2430,8 @@ def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
     meta["columnwidth"] = cw_ref
     meta["score_percent"] = score_percent
     meta["selection_mod"] = selection_mod
+    if texture_tweaks is not None or meta.get("texture_tweaks") is not None:
+        meta["texture_tweaks"] = bool(texture_tweaks)
     meta.pop("judgment_line", None)   # 已撤掉的第 5 类：旧文件里若残留则清掉
     with open(mpath, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
@@ -2416,6 +2495,30 @@ def preset_summary(meta):
                  if meta.get("score_percent") else "Score Percent: — (skip)")
     lines.append(f"Selection Mod: {meta['selection_mod']}"
                  if meta.get("selection_mod") else "Selection Mod: — (skip)")
+    tt = meta.get("texture_tweaks")
+    if tt is not None:
+        if tt:
+            tdata = {}
+            tp = os.path.join(meta.get("dir", ""), "tweaks", "tweaks.json")
+            if os.path.isfile(tp):
+                try:
+                    with open(tp, "r", encoding="utf-8") as f:
+                        tdata = json.load(f)
+                except Exception:
+                    tdata = {}
+            lines.append("%s: %s" % (t("Texture tweaks"), _preset_texture_summary(tdata)))
+        else:
+            lines.append("%s: — (skip)" % t("Texture tweaks"))
+    elif meta.get("dir"):
+        tp = os.path.join(meta["dir"], "tweaks", "tweaks.json")
+        if os.path.isfile(tp):
+            try:
+                with open(tp, "r", encoding="utf-8") as f:
+                    legacy_tex = _preset_tweak_subset(json.load(f), False, True)
+                if legacy_tex:
+                    lines.append("%s: %s" % (t("Texture tweaks"), _preset_texture_summary(legacy_tex)))
+            except Exception:
+                pass
     return "\n".join(lines)
 
 
@@ -3309,8 +3412,11 @@ class App(tk.Tk):
         # Score percent / selection mod: selected radio value.
         sp = self.tab_sp.var.get() or None
         sm = self.tab_sm.var.get() or None
+        tex = _preset_tweak_subset(_tw.load_tweaks(self.output_root), False, True)
         return {"notes": notes, "columnwidth_ini": cw_ini,
-                "score_percent": sp, "selection_mod": sm}
+                "score_percent": sp, "selection_mod": sm,
+                "texture_tweaks": bool(tex),
+                "texture_tweaks_summary": _preset_texture_summary(tex)}
 
     def run_apply(self, func, *args, tag="apply", label=None, inside=None, **kwargs):
         """所有单步 Apply 的统一入口：整状态快照 → func(root, …, dry_run=False) → 提交快照。
@@ -3431,7 +3537,13 @@ class App(tk.Tk):
         # -- tweaks：自定义 note 方案图 + combo/hit 覆盖图（独立于 ini 快照） --
         preset_dir = meta.get("dir", "")
         if os.path.isdir(os.path.join(preset_dir, "tweaks")):
-            ops.append((apply_preset_tweaks, (self.output_root, preset_dir)))
+            include_textures = meta.get("texture_tweaks") is not False
+
+            def _apply_preset_tweaks_op(r, _inc=include_textures, _pdir=preset_dir, **kw):
+                return apply_preset_tweaks(r, _pdir, include_textures=_inc,
+                                           dry_run=bool(kw.get("dry_run")))
+
+            ops.append((_apply_preset_tweaks_op, (self.output_root,)))
 
         # -- skin.ini：预设以完整文件快照存储，应用时整份覆盖根目录 --
         #    notes 选择在快照之后再重写 NoteImage（快照里是保存时的旧方案）
@@ -3496,6 +3608,19 @@ class App(tk.Tk):
         #   - 快照 ring block 但 notes 换成了非圆球 → 自动切回横线并记入跳过原因；
         #   - 预设没带 skin.ini 快照 → 按当前根目录状态决定（圆环开着就确保环图仍对齐）。
         ops.append((refresh_ring_after_change, (self.output_root,)))
+        # 预设若恢复了舞台灯光的期望透明度，最后按当前判定线模式把它同步到 ini：
+        # 横线按保存值恢复 alpha（例如只含「贴图调整」的预设也能把 80% 改回 50%）；
+        # 环形保持 alpha 0。没有 stage_light 数据的预设不碰舞台灯光。
+        stage_tp = os.path.join(preset_dir, "tweaks", "tweaks.json")
+        has_stage_snapshot = False
+        if os.path.isfile(stage_tp):
+            try:
+                with open(stage_tp, "r", encoding="utf-8") as f:
+                    has_stage_snapshot = bool(json.load(f).get("stage_light"))
+            except Exception:
+                has_stage_snapshot = False
+        if has_stage_snapshot:
+            ops.append((sync_stage_light_after_change, (self.output_root,)))
 
         if not ops:
             messagebox.showinfo(t("Apply preset"),
@@ -3539,7 +3664,7 @@ class App(tk.Tk):
 
 # ---- Preset tab (first tab) ------------------------------------------------- #
 class PresetTab(ttk.Frame):
-    """Bundle the current choices of the other four tabs into one named combo
+    """Bundle the current choices of the other tabs into one named combo
     with an optional cover image. Create / apply / delete presets, and the
     library folder is user-changeable in Settings."""
 
@@ -3553,9 +3678,9 @@ class PresetTab(ttk.Frame):
         tk.Label(self, text=t("Preset"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(10, 2))
         tk.Label(self,
-                 text=t("A preset bundles your current choices from the other four "
+                 text=t("A preset bundles your current choices from the other "
                         "tabs into one fixed combo.\n"
-                        "Set up Notes / skin.ini / Score Percent / Selection Mod the "
+                        "Set up Notes / skin.ini / Score Percent / Selection Mod / Texture tweaks the "
                         "way you like, then click \"New preset\" to snapshot them. "
                         "Applying a preset re-applies every category it stored; skipped "
                         "categories are left untouched."),
@@ -3659,11 +3784,11 @@ class PresetTab(ttk.Frame):
         not stored) grabs the current tab selection."""
         editing = meta is not None
         snap = self.app.snapshot_selection()
-        CATS = ["notes", "columnwidth", "score_percent", "selection_mod"]
+        CATS = ["notes", "columnwidth", "score_percent", "selection_mod", "texture_tweaks"]
 
         dlg = tk.Toplevel(self)
         dlg.title(t("Edit preset") if editing else t("New preset"))
-        dlg.geometry("520x540")
+        dlg.geometry("520x590")
         dlg.transient(self)
         dlg.grab_set()
 
@@ -3697,6 +3822,19 @@ class PresetTab(ttk.Frame):
             if key == "selection_mod":
                 return (bool(meta.get("selection_mod")) if editing
                         else bool(snap["selection_mod"]))
+            if key == "texture_tweaks":
+                if not editing:
+                    return bool(snap.get("texture_tweaks"))
+                if meta.get("texture_tweaks") is not None:
+                    return bool(meta.get("texture_tweaks"))
+                tp = os.path.join(meta.get("dir", ""), "tweaks", "tweaks.json")
+                if os.path.isfile(tp):
+                    try:
+                        with open(tp, "r", encoding="utf-8") as f:
+                            return bool(_preset_tweak_subset(json.load(f), False, True))
+                    except Exception:
+                        return False
+                return False
             return False
 
         pre_enabled = {k: stored_cat(k) for k in CATS}
@@ -3724,6 +3862,8 @@ class PresetTab(ttk.Frame):
                 return s["score_percent"] or "— none"
             elif key == "selection_mod":
                 return s["selection_mod"] or "— none"
+            elif key == "texture_tweaks":
+                return s.get("texture_tweaks_summary") or "— none"
             return "—"
 
         def add_check(key, title, value_text, initial_checked, disabled):
@@ -3766,6 +3906,19 @@ class PresetTab(ttk.Frame):
                       else "— none stored")
             sp_txt = meta.get("score_percent") or "— none stored"
             sm_txt = meta.get("selection_mod") or "— none stored"
+            if meta.get("texture_tweaks") is False:
+                tex_txt = "— none stored"
+            else:
+                tdata = {}
+                tp = os.path.join(meta.get("dir", ""), "tweaks", "tweaks.json")
+                if os.path.isfile(tp):
+                    try:
+                        with open(tp, "r", encoding="utf-8") as f:
+                            tdata = json.load(f)
+                    except Exception:
+                        tdata = {}
+                tex_bits = _preset_tweak_subset(tdata, False, True)
+                tex_txt = _preset_texture_summary(tex_bits) if tex_bits else "— none stored"
         else:
             n = snap["notes"]
             notes_txt = "— nothing selected"
@@ -3780,6 +3933,7 @@ class PresetTab(ttk.Frame):
                       else "— no root skin.ini")
             sp_txt = snap["score_percent"] or "— none"
             sm_txt = snap["selection_mod"] or "— none"
+            tex_txt = snap.get("texture_tweaks_summary") if snap.get("texture_tweaks") else "— none"
 
         # new mode disables a category with nothing to store; edit mode keeps
         # every category enabled so a previously-skipped one can be ticked on.
@@ -3791,6 +3945,8 @@ class PresetTab(ttk.Frame):
                   (not editing) and not pre_enabled["score_percent"])
         add_check("selection_mod", "Selection Mod", sm_txt, pre_enabled["selection_mod"],
                   (not editing) and not pre_enabled["selection_mod"])
+        add_check("texture_tweaks", t("Texture tweaks"), tex_txt, pre_enabled["texture_tweaks"],
+                  (not editing) and not pre_enabled["texture_tweaks"])
 
         # cover chooser.
         # NB: when EDITING, we do NOT pre-load the existing cover path into
@@ -3849,6 +4005,14 @@ class PresetTab(ttk.Frame):
             r_sm = resolve("selection_mod", snap["selection_mod"],
                            (meta.get("selection_mod") if editing else None))
             sm = None if r_sm == "EXCLUDE" else r_sm
+            r_tt = resolve("texture_tweaks", snap.get("texture_tweaks"),
+                           (meta.get("texture_tweaks") if editing else None))
+            if r_tt == "EXCLUDE":
+                tex_toggle = False
+            elif r_tt is None:
+                tex_toggle = bool(snap.get("texture_tweaks"))
+            else:
+                tex_toggle = bool(r_tt)
             # Column width: handle separately because the stored value is a
             # *dict* {"skin_ini": ...} — NOT a file path.  Passing it to
             # edit_preset's cw_ini_src would crash on os.path.isfile(dict).
@@ -3885,19 +4049,20 @@ class PresetTab(ttk.Frame):
                     return
                 try:
                     saved = edit_preset(self.app.presets_dir, meta["id"], name, desc,
-                                        notes, cw_mode, cw_ini, sp, sm, cover_state["path"])
+                                        notes, cw_mode, cw_ini, sp, sm, cover_state["path"],
+                                        texture_tweaks=tex_toggle)
                 except Exception as e:
                     messagebox.showerror(title, t("Could not save preset:\n%s") % e)
                     return
                 self.app.set_status(t("Preset '%s' updated.") % name)
             else:
-                if not (notes or cw_ini or sp or sm):
+                if not (notes or cw_ini or sp or sm or tex_toggle):
                     messagebox.showwarning(title,
                                            t("Select at least one category to store."))
                     return
                 try:
                     saved = save_preset(self.app.presets_dir, name, notes, cw_ini, sp, sm,
-                                        cover_state["path"], desc=desc)
+                                        cover_state["path"], desc=desc, texture_tweaks=tex_toggle)
                 except Exception as e:
                     messagebox.showerror(title, t("Could not save preset:\n%s") % e)
                     return
@@ -3910,9 +4075,11 @@ class PresetTab(ttk.Frame):
             # no tweaks right now — see _sync_preset_tweaks.
             if saved is not None:
                 try:
-                    refresh_tw = (not editing) or ("notes" in toggled) or ("columnwidth" in toggled)
+                    refresh_tw = (not editing) or bool(toggled & {"notes", "columnwidth", "texture_tweaks"})
                     _sync_preset_tweaks(self.app.output_root, saved["dir"], editing,
-                                        refresh_tweaks=refresh_tw)
+                                        refresh_tweaks=refresh_tw,
+                                        include_notes=(notes is not None),
+                                        include_textures=tex_toggle)
                 except Exception:
                     pass
             # Re-select the preset we just edited/created so its details panel

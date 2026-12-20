@@ -64,9 +64,17 @@
 
 ### 怎么用
 
+预设页顶部说明：
+
+> 预设会把你在其他页签里的当前选择打包成一个固定组合。
+>
+> 先按喜好设置 音符 / skin.ini / 百分比 / 选择模组 / 贴图调整，再点“新建预设”把它们快照下来。
+>
+> 应用预设会重新应用它保存的每个类别；未保存的类别保持原样。
+
 1. 打开程序，进入最左边的 **预设** 标签页。
 2. 在左侧列表里点选一套预设（可点 `刷新` 重新读取预设文件夹）。
-3. 点 **应用**。预设**实际保存的类别**会一次性还原到皮肤（外观、布局、百分比、选择模组等）；没保存的类别保持当前状态不变。
+3. 点 **应用**。预设**实际保存的类别**会一次性还原到皮肤（外观、布局、百分比、选择模组、贴图调整等）；没保存的类别保持当前状态不变。
 4. 进游戏（或让 osu! 重新载入皮肤）即可。
 
 | 按钮 | 作用 |
@@ -101,24 +109,30 @@
 - **Circle 两套**属于总轨定宽家族，但用的是 **480 基准**：总宽 = `480 × 0.618 ≈ 296.6`（1–9K）/ 双倍（10–18K），所以 4K = 74 宽 / 起点 178，HitPosition 475。
 - **For Mapper** 属于单轨定宽家族，但用的是 **33 窄轨**：每轨恒 33 宽，1–16K 居中、17/18K 贴右，避免超出 5:4 舞台；HitPosition 475。
 - 上面两种是**预设自带的特殊几何**；`.ini 编辑器` 的 `Apply Layout` 与列宽生成器的通用基准仍是 Fixed Lane 57 与 Fixed Playfield 456×0.618（详见第三档）。
-- **预设里的 LightPosition 已统一：** 9 套预设共 162 个 `[Mania]` 段现均满足 `LightPosition` == 同段 `HitPosition`。本次只改有差异的 `Default - Circle`、`For LN WALL player - Circle`、`test` 三个预设各 18 段、共 54 处，把 `LightPosition` 从 480 改为 475；其余 6 套原本相等、未改；`HitPosition`、`preset.json` 和其它值/文件均未改。这只统一预设：当前皮肤的 `skin.ini` 仍以当前值为准，打开编辑器不会自动改它的值，改 `HitPosition` 时才会把 `LightPosition` 同步。
+- **预设里的 LightPosition 已统一：** 9 套预设共 162 个 `[Mania]` 段现均满足 `LightPosition` == 同段 `HitPosition`。该次迁移只改有差异的 `Default - Circle`、`For LN WALL player - Circle`、`test` 三个预设各 18 段、共 54 处，把 `LightPosition` 从 480 改为 475；其余 6 套原本相等、未改；该次未改动 `HitPosition`。舞台灯光的单独迁移见下一条。这只统一预设：当前皮肤的 `skin.ini` 仍以当前值为准，打开编辑器不会自动改它的值，改 `HitPosition` 时才会把 `LightPosition` 同步。
+- **9 套随包旧预设已迁移到舞台灯光 50%：** `For LN WALL player - Bar`、`For LN WALL player - Circle`、`For Mapper`、`Default - Bar`、`Default - Circle`、`For NEW players`、`test`、`O2jam style`、`For Percy Players`。每套新增 `tweaks/tweaks.json`，内容只有 `{"stage_light": {"opacity": 0.5}}`；`preset.json` 新增 `"texture_tweaks": true`；名称、旧 `notes` 的配色 / Tap / LN、百分比、选择模组与封面未改。每套 `skin.ini` 的全部 `[Mania]` 段（1–18K）中，`ColourLight1..N` 的 RGB 取自该预设的旧 Tap 配色并保留本皮肤列映射 `_column_colors(k)`（4K `[1,1,2,2]`、3K `[1,S,2]`、7K `[1,2,1,S,1,2,1]` 等），alpha 全为 **128（50%）**，`StageLight` 设为 `mania-stage-light-full`；`LightPosition` / `HitPosition` 未改（每套两者仍相等，保持各预设原来的 456 或 475），旧 Notes 选择与图片未改。旧配色映射：Monochrome Palette→monochrome（Tap 1/2/S 全白 `#ffffff`）；Pastel Palette→pastel（`#ffffff/#80bfff/#ffdf80`）；Vivid Palette 与 O2jam style→vivid（`#ffffff/#40cfff/#ffcf40`）。这是已完成的一次性迁移，不会每次启动重迁。应用任意一套旧预设时，舞台灯光恢复为该预设 Tap 配色 + alpha 128（50%）+ 满 alpha 基准图，旧 Notes 流程仍正常，根目录 `tweaks.json` 的 `stage_light.opacity` 收到 `0.5`。
 - 随包的 8 套默认预设保存的都是**横线判定线**。想要环形判定线：先套用预设，再到第三档「贴图调整」页的「判定线样式」板块选 **环形判定线样式** 点该板块的「应用」；想以后一键复用，按下面「保存自己的搭配」另存预设（记得勾 `skin.ini`）。
 - 这 8 套是**旧格式随包预设**，仍能一键应用，内部走旧的 `palette / tap / ln` 路径与兼容素材。表中的 Tap/LN 组合名是它们保存的旧组合（如 `LN&Tap- circle`、`Tap- o2jam`），不是新版形状库的通用形状清单。`O2jam style` 也可作为固定彩色位图的**专用方案**使用：不参与配色、描边或形状替换。
 
 ### 新建 / 编辑预设
 
-预设 = 一整套搭配，默认保存以下四类（至少勾一类才能保存）：
+新建或编辑预设时，对话框列出 **5 个类别**，顺序固定：`Notes`、`skin.ini`、`Score Percent`、`Selection Mod`、**`贴图调整`（Texture tweaks）**；至少勾选一类才能保存。编辑对话框尺寸为 **520×590**（高度不再是旧的 540）。
 
-- **Notes**：当前 Notes 配色与形状
-- **skin.ini**：整份 `skin.ini` 快照（列宽、ColumnStart、HitPosition、`[Colours]`、判定线模式等）
-- **百分比**：所选百分比样式
-- **选择模组**：所选 mod 图标版本
+- **Notes**：当前 Notes 配色与形状；`note_studio`、`note_custom`、旧 `notes` 等 Notes 所属状态仍由这一类保存与恢复。
+- **skin.ini**：整份 `skin.ini` 快照（列宽、ColumnStart、HitPosition、`LightPosition`、`[Colours]`、`ColourLight#` 的颜色 / 当前 alpha、`StageLight`、判定线模式等全部 ini 行）。
+- **Score Percent**：所选百分比样式。
+- **Selection Mod**：所选 mod 图标版本。
+- **贴图调整（Texture tweaks）**：负责 `tweaks.json` 里的 `combo`、`hit`（含 `tweaks/combo`、`tweaks/hit` 自定义图）以及 `stage_light`（舞台灯光期望透明度）；**不包含** Notes 所属的 `note_studio` / `note_custom` / 旧 `notes` 状态。
 
-另外，**改过的贴图与状态会自动一起存**：Combo / Hit 调整图、Notes 的配色 / 形状库与已应用状态（`tweaks/` 中的 `note_studio`）；旧版自定义 Note 的兼容数据如有需要也一并保存。没改过的只留路径不复制。你还可以给预设起名、写备注、选一张封面图。
+新预设的 `tweaks/tweaks.json` 按勾选类别过滤：只勾 `Notes` → 只存 `notes` / `note_custom` / `note_studio` 等 Notes 键；只勾 `贴图调整` → 只存 `combo` / `hit` / `stage_light`；两者都勾 → 两类都存。未勾 `贴图调整` 时，快照不含 Combo / Hit / 舞台灯光数据；未勾 `Notes` 时也不含 Notes 数据。`preset.json` 用 `"texture_tweaks": true|false` 记录这一类别（只有保存时显式选择该类别才会写此字段）；旧文件缺该字段时按旧版“整套自动 tweaks”的兼容规则处理。快照完全按勾选类别决定，不再有额外的自动打包。
 
-- 保存后想改：选中预设 → `编辑` → 改名称/备注/封面，或取消/重新勾选类别。让某类改用“现在各标签页里的选择”：先取消勾选、再重新勾上 → `保存`。
-- 应用预设是「整套还原」：`[General]`、`[Colours]`、判定线位置、判定线样式都会回到保存时的值；只想改列宽不要用整套预设，去第三档 `.ini 编辑器`。
-- **Combo / Hit 的自定义不会被默认预设自动清掉**：随包 8 套预设没有打包 Combo/Hit 调整图，所以套用它们只还原 Notes/布局/百分比/选择模组（以及随预设保存的已应用 Notes 配色 / 形状状态；旧格式的自定义 Note 快照仍兼容）；你之前应用的 Combo/Hit 调整会保留。想把 Combo/Hit 恢复出厂，请到「贴图调整」页的 `Combo` / `Hit` 各自框内点「恢复默认」。
+新建预设时，`贴图调整` 默认是否勾选取决于当前 `tweaks.json` 是否含 `combo` / `hit` / `stage_light` 透明度；本皮肤启动后已有舞台灯光 50% 记录，所以默认勾上。没有可存数据或未勾选时，类别值会显示 `— none` / `— will be skipped`，详情里为 `— (skip)`；有记录时显示摘要，例如 `贴图调整: 舞台灯光 50%`，若另有 Combo / Hit 则类似 `Combo, Hit (N), 舞台灯光 50%`。
+
+**完整还原舞台灯光需要同时勾 `skin.ini` 和 `贴图调整`：** `skin.ini` 快照保存 `StageLight`、`ColourLight#` 的颜色 / 当前 alpha、`LightPosition` 等全部 ini 行；`贴图调整` 保存 `stage_light.opacity`、Combo/Hit 图与参数。应用含舞台灯光数据的预设后，会根据当前判定线模式把恢复的 `stage_light.opacity` 同步进根目录 `skin.ini`：横线→该透明度（如 50%→alpha 128），环形→alpha 0。所以只勾 `贴图调整` 也能把透明度恢复并把当前 ini alpha 改回保存的期望值，但不会改 `StageLight` 文件名或 `ColourLight` 的颜色（它们属于 `skin.ini`）；只勾 `skin.ini` 则恢复完整 ini 快照但不会动 `stage_light.opacity` / Combo/Hit 图。
+
+- 保存后想改：选中预设 → `编辑` → 改名称/备注/封面，或取消/重新勾选类别（包括 `贴图调整`）。让某类改用“现在各标签页里的选择”：先取消勾选、再重新勾上 → `保存`；取消/重新勾选会按当前根目录重新快照，只改名称/备注/封面不会静默改写快照。
+- 应用预设是「整套还原」：`[General]`、`[Colours]`、判定线位置、判定线样式等实际保存的类别会回到保存时的值；只想改列宽不要用整套预设，去第三档 `.ini 编辑器`。
+- **随包旧预设的「贴图调整」只含舞台灯光 50%，不含 Combo/Hit 图**：所以套用它们不会清掉你已应用的 Combo/Hit 自定义图（仍保留）；它们已迁移，会把舞台灯光恢复为对应 Tap 配色的 50%。新预设若勾「贴图调整」且当前有 Combo/Hit，则会包含并恢复对应的图片与参数。想把 Combo/Hit 恢复出厂，请到「贴图调整」页的 `Combo` / `Hit` 各自框内点「恢复默认」。
 - 新 Notes 配色 / 形状状态随预设保存：`notes.studio` 记录当前已应用配色 / 形状对应的内部半快照 ids；有未应用草稿时记录 `studio_draft`。应用预设时恢复已应用的配色 / 形状（或应用草稿）并重新生成、链接生成图。旧格式自定义 Note 若有快照仍兼容；旧预设不含新 Notes 数据时，只清掉 Notes 的 `applied` 标记，保留玩家的配色与形状库。环形判定线不单设类别，它写在 `skin.ini` 里随快照保存/还原；**保存环形样式但没勾 `skin.ini`** 时会弹确认框（详见第三档「预设里的 Notes 配色 / 形状、旧自定义 Note 与环形判定线」）。
 - **预设名建议用英文/数字或确认输入法已上屏**：中文输入法未上屏时可能只存进拼音或旧名字，保存后到 `编辑` 里改名即可。
 
@@ -194,11 +208,11 @@
 
 **同色轨道的提示：** 若 Tap 1/2/S 同色（如 Monochrome）却选了不带留边的形状（例如 `Tap- bold`），提示会建议改用留缝形状（如 `Tap- bold (Separated)`）；只是提示，不阻断，也不会自动改形状。
 
-**新旧流程与兼容：** 旧版按配色过滤形状的下拉和分开的 Tap / LN 应用按钮已由上面的界面取代；旧 8 套随包预设仍在预设库，可一键应用，内部通过旧路径 / 兼容层工作，旧素材仍随皮。当前已应用的配色 / 形状在底层以 Tap / LN 两条内部半快照记录，仅用于实现、撤销和旧状态兼容；旧的半方案状态 / 旧预设仍可读取、预览、应用（兼容），但界面不提供半方案入口，也不展示旧记录。旧 `schemes` 数据里不再展示的记录不影响新的“应用配色 / 应用形状”流程。若之前用旧自定义 Note 流程应用过临时覆盖，应用新的配色 / 形状或在 `自定义 Note 方案` 保存素材（配色 / 形状）时，这些临时覆盖会清掉；环形判定线也会按新的 Tap 形状重画，**Combo / Hit 不受影响**。要设计 Note 请切到本页的 `自定义 Note 方案` 子标签；`贴图调整` 现在是一页六个板块（百分比、选择模组、判定线样式、舞台灯光、Combo、Hit），没有子页签。
+**新旧流程与兼容：** 旧版按配色过滤形状的下拉和分开的 Tap / LN 应用按钮已由上面的界面取代；9 套随包旧预设（含 test）仍在预设库，可一键应用，内部通过旧路径 / 兼容层工作，旧素材仍随皮。当前已应用的配色 / 形状在底层以 Tap / LN 两条内部半快照记录，仅用于实现、撤销和旧状态兼容；旧的半方案状态 / 旧预设仍可读取、预览、应用（兼容），但界面不提供半方案入口，也不展示旧记录。旧 `schemes` 数据里不再展示的记录不影响新的“应用配色 / 应用形状”流程。若之前用旧自定义 Note 流程应用过临时覆盖，应用新的配色 / 形状或在 `自定义 Note 方案` 保存素材（配色 / 形状）时，这些临时覆盖会清掉；环形判定线也会按新的 Tap 形状重画，**Combo / Hit 不受影响**。要设计 Note 请切到本页的 `自定义 Note 方案` 子标签；`贴图调整` 现在是一页六个板块（百分比、选择模组、判定线样式、舞台灯光、Combo、Hit），没有子页签。
 
 ### 保存你这档的搭配
 
-调好 note 方案里的配色 / 形状，或在「贴图调整」页调好百分比 / 选择模组后，想以后一键恢复：回到第一档的 **预设** → `新建预设` → 勾上 **音符 / 百分比 / 选择模组**（需要保存布局/判定线就再勾 `skin.ini`）→ 保存。以后应用这套预设即可整套还原。
+调好 note 方案里的配色 / 形状，或在「贴图调整」页调好百分比 / 选择模组 / Combo / Hit / 舞台灯光后，想以后一键恢复：回到第一档的 **预设** → `新建预设` → 勾上 **音符 / 百分比 / 选择模组**，需要的话再勾 `skin.ini`（布局、判定线、完整 ini 快照）和 / 或 **贴图调整**（Combo/Hit 图与参数、舞台灯光期望透明度；完整还原舞台灯光两类都要勾）→ 保存。以后应用这套预设即可按保存类别还原。
 
 ---
 
@@ -214,7 +228,7 @@
 ```
 7912 v1.5/
   skin.ini                    # 全部配置（列宽、判定线位置、颜色、NoteImage 路径…）
-  tweaks.json                 # 已应用的参数（含舞台灯光透明度等）与 Notes 配色 / 形状库
+  tweaks.json                 # 已应用状态：Notes 所属（notes / note_custom / note_studio）与贴图调整所属（combo / hit / stage_light.opacity）
   Assets/                     # 只读素材；程序永远不改这里
     Notes/<palette>/<scheme>/ # 旧预设/旧皮肤兼容素材；LN 身体 L 已归一
       mania-note1.png / 2.png / S.png       # tap 本体
@@ -475,16 +489,17 @@
 - 点 Hit 框内右下角的 **恢复默认**：把全部 Hit 图从 orig 拷回出厂、清空本板块所有 hit 草稿并回默认控件。
 - 透明度 100% = 不透明实色；原 Combo 数字约 20% 不透明、Hit 约 75%，拉到 100% 会完全不透明。
 
-#### 预设里的 Notes 配色 / 形状、旧自定义 Note 与环形判定线
+#### 预设里的 Notes 配色 / 形状、贴图调整、旧自定义 Note 与环形判定线
 
-- 预设仍是 **4 个类别**（Notes / skin.ini / Score Percent / Selection Mod），不新增第 5 类。
+- 预设现在有 **5 个类别**：Notes / skin.ini / Score Percent / Selection Mod / **贴图调整（Texture tweaks）**；至少勾选一类才能保存。
+- **贴图调整**只负责 `combo` / `hit` / `stage_light`；`note_studio` / `note_custom` / 旧 `notes` 仍归 `Notes`。新预设的 `tweaks/tweaks.json` 按勾选类别过滤（只勾 Notes → 仅 Notes 键；只勾贴图调整 → 仅 `combo/hit/stage_light`；两者都勾 → 两类都存），`preset.json` 的 `"texture_tweaks": true|false` 记录该类别；缺字段旧文件走旧版整套自动 tweaks 兼容。具体与舞台灯光的关系见第一档「新建 / 编辑预设」。
 - **Notes 配色 / 形状状态随预设保存**：`notes.studio` 记录当前已应用配色 / 形状对应的内部半快照 ids；有未应用草稿时记录 `studio_draft`。`tweaks/` 快照里的 `note_studio` 保存配色库、形状库、专用方案与已应用状态（`custom_palettes / custom_shapes / schemes / fixed_schemes / applied`）。应用预设时恢复已应用的配色 / 形状（或应用草稿）并重新生成、链接生成图。环/框生成图不打包，应用时按最终 Tap 形状与 W/HIT 重新生成，避免旧尺寸/旧形状残留。
-- **旧格式依然兼容**：随包 8 套旧预设（旧 `palette / tap / ln` 形式）保持可应用，旧 `Assets/Notes` 素材也继续随皮（其中细线/dash/classic 的 L 仍与 H 同色，见「形状规格与方案」）；旧预设不含 `note_studio` 时，只清掉 `applied` 标记，保留玩家自己的配色、形状与专用方案库。旧预设若带有 `tweaks/note_custom/`，仍按旧流程恢复其生成图与参数；在 Notes 基准下保存的旧预设（无自定义快照）仍可清掉当前旧式自定义 Note。新的 `自定义 Note 方案` 流程不直接产生这种旧式覆盖，主流程用上面的 `note_studio` 状态。
+- **旧格式依然兼容**：随包 9 套旧预设（含 `test`；旧 `palette / tap / ln` 形式）保持可应用，且舞台灯光已统一迁移到 50%（见第一档）；旧 `Assets/Notes` 素材也继续随皮（其中细线/dash/classic 的 L 仍与 H 同色，见「形状规格与方案」）；旧预设不含 `note_studio` 时，只清掉 `applied` 标记，保留玩家自己的配色、形状与专用方案库。旧预设若带有 `tweaks/note_custom/`，仍按旧流程恢复其生成图与参数；在 Notes 基准下保存的旧预设（无自定义快照）仍可清掉当前旧式自定义 Note。新的 `自定义 Note 方案` 流程不直接产生这种旧式覆盖，主流程用上面的 `note_studio` 状态。
 - **确认框**：新建预设时当前为环形样式，或编辑预设时该预设保存的样式为环形，但 `skin.ini` 未勾选 → 点保存弹 `askokcancel`：
 
   > 在使用环形判定线方式的情况下，你应该勾选当前 skin.ini，你确定要不勾选吗？
 
-  取消 → 留在弹窗；确定 → 保存，但预设**不包含**判定线样式与布局相关的环/框生成图/快照（不存 `skin.ini`）；应用该预设不会改当前判定线样式，只保存/应用大小、已应用的 Notes 配色 / 形状（或旧式自定义 Note）、Combo/Hit 等纯图片内容。横线样式不弹。旧预设（无 tweaks 图/旧自定义 Note 状态）照常兼容。
+  取消 → 留在弹窗；确定 → 保存，但预设**不包含**判定线样式与布局相关的环/框生成图/快照（不存 `skin.ini`）；应用该预设不会改当前判定线样式，其他已勾选的类别（如 Notes、贴图调整）仍按各自快照应用。横线样式不弹。旧预设（缺少 `texture_tweaks` 字段）按旧版兼容规则照常兼容。
 
 ---
 
@@ -524,9 +539,9 @@
 5. **套用后切换皮肤或重启 osu!**：osu! 会缓存贴图。stable 直接读 `Skins` 文件夹，改完在游戏里重载皮肤即可；lazer 是**导入时复制一份**的（不实时读 skins 目录），所以更新后记得删掉旧条目/重新导入新皮肤，否则看到的还是导入时的旧外观。
 6. **画面比例（Aspect）** 在 `.ini 编辑器` 顶部工具行（只影响预览，不改变百分比贴图大小）。
 7. **可写区只有 `Custom/`**；`Assets/` 只读。不要手动删 `Custom/orig/`（出厂快照）或 `Custom/JudgementLine/` 里的缓存索引；「恢复默认」或应用新的 Notes 配色 / 形状会清理不再需要的生成图，原图都在只读 `Assets/` 从未被改。
-8. **预设会变大**：Combo/Hit 等改过的图会复制进预设目录（只存改过的）；新预设保存的是 Notes 配色 / 形状的已应用状态（或未应用草稿），应用时重新生成。
+8. **预设会按类别变大**：新预设只有勾「贴图调整」且当前有 Combo/Hit 数据时，才会把对应自定义图复制进预设目录；只勾 Notes 时保存 Notes 所属的已应用配色 / 形状状态（或草稿），应用时重新生成；`skin.ini` 存整份 ini 快照。随包旧预设的「贴图调整」只含舞台灯光 50% 记录、不含 Combo/Hit 图。
 9. **移动程序**：`presets/`、`settings.json`、`state.json` 在程序目录里；只拷 exe 不会带预设。独立运行时皮肤路径存的是绝对路径，osu! 搬家请用 `设置…` 的 `重新检测全部路径`。
-10. **旧预设 / 旧备份**：旧 8 套随包预设和没有新 `note_studio` 数据的旧预设仍可应用；旧预设不含 `note_studio` 时只清 Notes 的 `applied` 标记，保留玩家的配色/形状/专用方案库。特殊情况下预设名被输入法截断：选中预设按 `编辑` 改名即可。
+10. **旧预设 / 旧备份**：9 套随包旧预设（含 `test`）和没有新 `note_studio` 数据的旧预设仍可应用；这 9 套的舞台灯光已一次性迁移到 50%（`texture_tweaks: true`，快照只含 `stage_light.opacity: 0.5`，且 `skin.ini` 的 `ColourLight#` alpha 为 128、`StageLight` 为满 alpha 基准），不会每次启动重迁；旧预设不含 `note_studio` 时只清 Notes 的 `applied` 标记，保留玩家的配色/形状/专用方案库。特殊情况下预设名被输入法截断：选中预设按 `编辑` 改名即可。
 11. **形状的改名与 JSON 导入导出在哪里？** 在 `预设 Note 方案` 的 ② 形状工具行：`当前形状… ▾` → `重命名当前形状…` / `删除选中形状…` 都针对最近点选那列（Tap 形状 / LN 形状）的当前项，内置形状不能改名 / 删除，会提示只能操作自己保存 / 导入的形状；重命名保留 id、几何 / 底型 / H 配方，重名自动加 `(2)` 后缀，当前 Tap / LN 选择跟着改名。`导入导出 ▾` → `导出当前形状 JSON…` 导出当前自定义 / 导入形状（kind=tap / ln 或旧 both，含 kind/name 与几何配方，不含内部 id / builtin；内置形状不导出，内置蒙版不能反序列化成配方）；`导入形状 JSON…` 接受裸 descriptor 或 `{"shape": descriptor}`，校验 kind、数字字段与 LN 底型，成功后作为新的自定义形状加入（新 id、重名后缀、按 kind 选中对应 Tap / LN 侧和最近选中的形状列）；旧 both 仍可导入并显示两列，设计器保存不会新增 both。这不是底部专用方案的 PNG 文件夹导入。形状没有“新建形状”按钮，创建入口和配色一样是自定义页的保存区：`保存形状 ▾` → `仅保存Tap形状` / `仅保存LN形状`。JSON 的 `has_head` / `heads` 字段照常决定是否带 H；通过保存 UI 保存时，H 只由保存区复选框决定。
 
 ---
@@ -553,7 +568,7 @@
 
 ```
 skin.ini                # 根目录配置（.ini 编辑器写这里）
-  tweaks.json             # 已应用的参数与 Notes 配色 / 形状库及已应用状态（Combo/Hit、note_studio、stage_light…）
+  tweaks.json             # 已应用状态：Notes 所属（notes / note_custom / note_studio）与贴图调整所属（combo / hit / stage_light.opacity）
 Custom/                 # 唯一可写派生区（首次应用配色 / 形状 / 导入 / 调整 Combo、Hit / 环形判定线时创建；在快照作用域内）
   NoteStudio/
     rendered/<scheme-id>/ # 配色 / 形状应用生成 PNG；专用方案应用时的副本（Tap/H/L；动画帧）

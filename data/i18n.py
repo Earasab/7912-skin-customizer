@@ -83,12 +83,12 @@ _ZH = {
     "Backup is empty.": "备份为空。",
     "Nothing matched the selected target.": "未找到匹配所选目标的贴图字段。",
     # ---- Preset tab ----
-    "A preset bundles your current choices from the other four tabs into one fixed combo.\n"
-    "Set up Notes / skin.ini / Score Percent / Selection Mod the way you like, "
+    "A preset bundles your current choices from the other tabs into one fixed combo.\n"
+    "Set up Notes / skin.ini / Score Percent / Selection Mod / Texture tweaks the way you like, "
     "then click \"New preset\" to snapshot them. Applying a preset re-applies every "
     "category it stored; skipped categories are left untouched.":
-        "预设会把你在其他四个页签里的当前选择打包成一个固定组合。\n"
-        "先按喜好设置 音符 / skin.ini / 百分比 / 选择模组，再点“新建预设”把它们快照下来。\n"
+        "预设会把你在其他页签里的当前选择打包成一个固定组合。\n"
+        "先按喜好设置 音符 / skin.ini / 百分比 / 选择模组 / 贴图调整，再点“新建预设”把它们快照下来。\n"
         "应用预设会重新应用它保存的每个类别；未保存的类别保持原样。",
     "New preset": "新建预设",
     "Delete": "删除",
