@@ -17,16 +17,10 @@ def _tr(zh, en):
     return zh if get_lang() == "zh" else en
 
 
-def _contrast_fg(hex_rgb):
-    h = ns.norm_hex_rgb(hex_rgb)
-    r, g, b = int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)
-    return "#111111" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#ffffff"
-
-
 class NotesTab(ttk.Frame):
     """Notes：① 配色（应用配色 / 重命名）+ ② 形状（应用形状）+ 专用方案 + 共用 7K 大预览。"""
 
-    def __init__(self, parent, model, app, preview_canvas=None, swatch_labels=None):
+    def __init__(self, parent, model, app, preview_canvas=None):
         super().__init__(parent)
         self.model = model
         self.app = app
@@ -48,7 +42,6 @@ class NotesTab(ttk.Frame):
         self._ln_shapes = []
         self._palettes = []
         self._fixed = []
-        self._swatch_labels = {}
 
         tk.Label(self, text=_tr("音符 Notes（Tap + Long）", "Notes (Tap + Long)"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(6, 0))
@@ -133,15 +126,7 @@ class NotesTab(ttk.Frame):
             rf.pack(side="right", fill="both", expand=True)
             preview_canvas = tk.Canvas(rf, bg="#16181f", highlightthickness=0, width=520, height=430)
             preview_canvas.pack(fill="both", expand=True, padx=4, pady=(4, 0))
-            swatch_frame = tk.Frame(rf)
-            swatch_frame.pack(fill="x", padx=4, pady=(3, 4))
-            swatch_labels = {}
-            for k in ns.COLOR_KEYS:
-                lab = tk.Label(swatch_frame, text=k, width=5, font=("Segoe UI", 8, "bold"), relief="ridge", bd=1)
-                lab.pack(side="left", padx=1)
-                swatch_labels[k] = lab
         self.preview_canvas = preview_canvas
-        self._swatch_labels = swatch_labels if swatch_labels is not None else {}
         self.preview_canvas.bind("<Configure>", lambda e: self._schedule_preview())
 
         # -- 专用方案（不可改配色） -- #
@@ -246,13 +231,10 @@ class NotesTab(ttk.Frame):
             self._rebuild_palette_cards()
             self._fill_shapes()
             self._fill_fixed()
-            self.tap_lb.selection_clear(0, tk.END)
-            self.ln_lb.selection_clear(0, tk.END)
-            for lb, shapes, choice in ((self.tap_lb, self._tap_shapes, self.tap_choice),
-                                       (self.ln_lb, self._ln_shapes, self.ln_choice)):
-                for i, s in enumerate(shapes):
-                    if s["name"] == choice[1]:
-                        lb.selection_set(i); break
+            if self.fixed_id:
+                self._clear_shape_selection()
+            else:
+                self._restore_shape_selection()
             self._initialized = True
             self._prev_applied = dict(applied)
         finally:
@@ -329,13 +311,7 @@ class NotesTab(ttk.Frame):
         self._busy = True
         try:
             self._rebuild_palette_cards()
-            self.tap_lb.selection_clear(0, tk.END); self.ln_lb.selection_clear(0, tk.END)
-            for i, s in enumerate(self._tap_shapes):
-                if s["name"] == self.tap_choice[1]:
-                    self.tap_lb.selection_set(i); break
-            for i, s in enumerate(self._ln_shapes):
-                if s["name"] == self.ln_choice[1]:
-                    self.ln_lb.selection_set(i); break
+            self._restore_shape_selection()
             self.fixed_var.set("")
         finally:
             self._busy = False
@@ -344,6 +320,7 @@ class NotesTab(ttk.Frame):
     def _on_shape_select(self, which):
         if self._busy:
             return
+        was_fixed = bool(self.fixed_id)
         self._rebuild_palette_cards()
         self._notes_dirty = True
         self._active_shape = which
@@ -359,7 +336,29 @@ class NotesTab(ttk.Frame):
             self.ln_choice = ("shape", name)
         self.fixed_id = None
         self.fixed_var.set("")
+        if was_fixed:
+            prev = self._busy
+            self._busy = True
+            try:
+                self._restore_shape_selection()
+            finally:
+                self._busy = prev
         self.refresh_preview()
+
+    def _clear_shape_selection(self):
+        try:
+            self.tap_lb.selection_clear(0, tk.END)
+            self.ln_lb.selection_clear(0, tk.END)
+        except Exception:
+            pass
+
+    def _restore_shape_selection(self):
+        self._clear_shape_selection()
+        for lb, shapes, choice in ((self.tap_lb, self._tap_shapes, self.tap_choice),
+                                   (self.ln_lb, self._ln_shapes, self.ln_choice)):
+            for i, s in enumerate(shapes):
+                if s["name"] == choice[1]:
+                    lb.selection_set(i); break
 
     def _on_fixed_select(self):
         if self._busy:
@@ -368,6 +367,8 @@ class NotesTab(ttk.Frame):
         name = self.fixed_var.get()
         f = next((x for x in self._fixed if x["name"] == name), None)
         self.fixed_id = f["id"] if f else None
+        if f:
+            self._clear_shape_selection()
         self.refresh_preview()
 
     def preview_fixed(self):
@@ -378,6 +379,7 @@ class NotesTab(ttk.Frame):
             return
         self._notes_dirty = True
         self.fixed_id = f["id"]
+        self._clear_shape_selection()
         self.refresh_preview()
 
     # ------------------------------------------------------------------ #
@@ -461,7 +463,6 @@ class NotesTab(ttk.Frame):
             self._preview.clear_img_cache()
         self._preview_keys = 7 if self._preview_ini.mania_for(7) is not None else 4
         self._preview.draw(keys=self._preview_keys)
-        self._update_swatches(cand)
 
     def _preview_error(self, e):
         try:
@@ -508,22 +509,6 @@ class NotesTab(ttk.Frame):
         except Exception:
             pass
         self._preview_after_id = self.after(120, self.refresh_preview)
-
-    def _update_swatches(self, cand):
-        tap_pal = None; ln_pal = None
-        if cand.get("fixed"):
-            # show builtin palette that matches fixed artwork (Vivid), fallback pastel
-            st = self._state()
-            tap_pal = ns.palette_by_id(st, "vivid"); ln_pal = tap_pal
-        else:
-            t = cand.get("tap"); l = cand.get("ln")
-            tap_pal = (t or {}).get("palette") or cand.get("palette")
-            ln_pal = (l or {}).get("palette") or cand.get("palette")
-        for k, lab in self._swatch_labels.items():
-            pal = ln_pal if k.endswith("L") else tap_pal
-            rgba = ns.parse_rgba(((pal or {}).get("colors") or {}).get(k, "#ffffffff"))
-            rgb = "#%02x%02x%02x" % rgba[:3]
-            lab.configure(bg=rgb, fg=_contrast_fg(rgb))
 
     def _update_hint(self, cand):
         if cand.get("fixed"):
@@ -941,15 +926,8 @@ class NotesWorkspace(ttk.Frame):
         self.preview_canvas = tk.Canvas(pf, bg="#16181f", highlightthickness=0, width=470, height=500)
         self.preview_canvas.pack(fill="both", expand=True, padx=4, pady=(4, 0))
         self.preview_canvas.bind("<Configure>", lambda e: self._schedule_sub_refresh(), add="+")
-        self.swatch_frame = tk.Frame(pf)
-        self.swatch_frame.pack(fill="x", padx=4, pady=(3, 4))
-        self._swatch_labels = {}
-        for k in ns.COLOR_KEYS:
-            lab = tk.Label(self.swatch_frame, text=k, width=5, font=("Segoe UI", 8, "bold"), relief="ridge", bd=1)
-            lab.pack(side="left", padx=1)
-            self._swatch_labels[k] = lab
         self.nb = ttk.Notebook(self.paned)
-        self.notes = NotesTab(self.nb, model, app, preview_canvas=self.preview_canvas, swatch_labels=self._swatch_labels)
+        self.notes = NotesTab(self.nb, model, app, preview_canvas=self.preview_canvas)
         self.nb.add(self.notes, text="预设 Note 方案" if get_lang() == "zh" else "Preset Note schemes")
         self.designer = None
         self.tweaks = None
