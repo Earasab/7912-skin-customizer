@@ -422,6 +422,7 @@ _ZH = {
     "Outline": "描边",
     "Opacity": "透明度",
     "0 = off": "0=关",
+    "LN base:": "LN 底型：",
     "Default: Note H is saved to the Tap shape. Tick the box to include H when saving an LN shape.": "默认：Note H 存入 Tap 形状；勾选复选框后保存 LN 形状，Note H 一并存入 LN。",
 }
 

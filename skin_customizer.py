@@ -4814,6 +4814,12 @@ class TweaksTab(ttk.Frame):
                               command=lambda tg=target: self._note_select_cell(tg))
                 b.grid(row=ri + 1, column=ci + 1, padx=2, pady=2, sticky="ew")
                 self._note_btns[target] = b
+        lnbase_cell = tk.Frame(grid)
+        lnbase_cell.grid(row=3, column=4, sticky="w", padx=(16, 0))
+        tk.Label(lnbase_cell, text=t("LN base:")).pack(side="left")
+        self._n_ln_base_cb = ttk.Combobox(lnbase_cell, textvariable=d.ln_base, values=_ns.LN_BASE_CHOICES,
+                                          width=14, state="readonly")
+        self._n_ln_base_cb.pack(side="left", padx=(4, 0))
         self._n_hint = tk.Label(mat, text="", anchor="w", fg="#555", justify="left", wraplength=540)
         self._n_hint.pack(anchor="w", padx=8, pady=(2, 3))
 
@@ -4870,13 +4876,6 @@ class TweaksTab(ttk.Frame):
         self._n_lock_cb = tk.Checkbutton(self._n_lock_frame, text=t("Lock aspect (visible W:H)"),
                                          variable=self._n_lock, command=self._note_on_lock)
         self._n_lock_cb.pack(side="left")
-        lnrow = tk.Frame(shape_lf)
-        lnrow.pack(fill="x", padx=8, pady=(2, 4))
-        tk.Label(lnrow, text=t("LN base (L silhouette master; not outline):")).pack(side="left")
-        self._n_ln_base_cb = ttk.Combobox(lnrow, textvariable=d.ln_base, values=_ns.LN_BASE_CHOICES,
-                                          width=14, state="readonly")
-        self._n_ln_base_cb.pack(side="left", padx=(4, 0))
-
         # ---------------- 保存：保存配色 / 保存形状 ----------------
         save_lf = tk.LabelFrame(parent, text=t("Save"))
         save_lf.pack(fill="x", padx=8, pady=(1, 6))

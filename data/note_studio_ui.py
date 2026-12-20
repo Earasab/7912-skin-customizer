@@ -77,7 +77,6 @@ class NotesTab(ttk.Frame):
                   bg="#2e7d32", fg="white", font=("Segoe UI", 9, "bold"), padx=12).pack(side="left", padx=(0, 4))
         current = tk.Menubutton(tools, text=_tr("当前配色… ▾", "Current palette… ▾"), relief="raised")
         cm = tk.Menu(current, tearoff=0)
-        cm.add_command(label=_tr("编辑当前配色…", "Edit current palette…"), command=self.edit_current_palette)
         cm.add_command(label=_tr("重命名当前配色…", "Rename current palette…"), command=self.rename_current_palette)
         cm.add_command(label=_tr("删除当前配色…", "Delete current palette…"), command=self.delete_current_palette)
         current.configure(menu=cm)
@@ -808,8 +807,8 @@ class NotesTab(ttk.Frame):
             return
         if pal.get("builtin"):
             messagebox.showinfo(_tr("删除配色", "Delete palette"),
-                                _tr("内置配色不能删除；可以先用「编辑当前配色…」另存为自定义配色。",
-                                    "Built-in palettes cannot be deleted; use Edit current palette… to save a custom copy."))
+                                _tr("内置配色不能删除；只能删除自己保存或导入的配色。",
+                                    "Built-in palettes cannot be deleted; only your saved or imported palettes can."))
             return
         if not messagebox.askyesno(_tr("删除配色", "Delete palette"),
                                    _tr("删除当前配色「%s」？", "Delete the current palette “%s”?") % pal["name"]):
@@ -836,8 +835,8 @@ class NotesTab(ttk.Frame):
             return
         if pal.get("builtin"):
             messagebox.showinfo(_tr("重命名配色", "Rename palette"),
-                                _tr("内置配色不能重命名。可以先「编辑当前配色…」另存为自定义配色，再给它改名。",
-                                    "Built-in palettes cannot be renamed. Save a custom copy first, then rename it."))
+                                _tr("内置配色不能重命名；只能重命名自己保存或导入的配色。",
+                                    "Built-in palettes cannot be renamed; only your saved or imported palettes can."))
             return
         name = simpledialog.askstring(_tr("重命名配色", "Rename palette"),
                                       _tr("给当前配色起个新名字：", "New name for this palette:"),
@@ -852,21 +851,6 @@ class NotesTab(ttk.Frame):
         self.palette_id = newp["id"]
         self.refresh_all()
         self.app.set_status(_tr("配色已重命名为：%s", "Palette renamed to: %s") % newp["name"])
-
-    def edit_current_palette(self):
-        pal = ns.palette_by_id(self._state(), self.palette_id)
-        if not pal:
-            return
-        ws = getattr(self.app, "tab_notes", None)
-        designer = getattr(ws, "designer", None)
-        if designer is None or not hasattr(designer, "load_palette"):
-            return
-        designer.load_palette(pal)
-        ws.show_designer()
-        self.app.set_status(_tr(
-            "已把配色「%s」载入「自定义 Note 方案」的九格；改颜色/不透明度/描边后，用「保存配色」保存为新配色。",
-            "Loaded palette “%s” into the nine-grid in Custom Note schemes; edit colours, opacity or outline, then save it "
-            "with “Save palette” as a new palette.") % pal["name"])
 
     def import_palette(self):
         p = filedialog.askopenfilename(title=_tr("导入配色 JSON", "Import palette JSON"),
