@@ -368,6 +368,8 @@ _ZH = {
     # ---- Tweaks v2.2: shared bottom Apply / Restore defaults act on current sub-tab only ----
     "Four items: Combo, Hit, Custom Note and Judgement line style. The Apply / Restore defaults buttons at the bottom right act only on the current sub-tab. Unapplied edits stay in memory while you switch tabs and are discarded when the app closes.":
         "四项：Combo、Hit、自定义 Note、判定线样式。右下角的「应用」/「恢复默认」只作用于当前子页签；未应用的改动在切换子页签时留在内存里，关掉程序就丢弃。",
+    "Three items: Combo, Hit and Judgement line style. The Apply / Restore defaults buttons at the bottom right act only on the current sub-tab. Unapplied edits stay in memory while you switch tabs and are discarded when the app closes.":
+        "三项：Combo、Hit、判定线样式。右下角的「应用」/「恢复默认」只作用于当前子页签；未应用的改动在切换子页签时留在内存里，关掉程序就丢弃。",
     "Restore Hit": "还原 Hit",
     "Restore Custom Note defaults": "恢复自定义 Note 默认",
     "Restore judgement line style defaults": "恢复判定线样式默认",
@@ -389,6 +391,8 @@ _ZH = {
         "自定义 Note 编辑器已搬到「Note 设计」页。在那里可以把设计导入为 Tap 形状、LN 形状、配色或整体方案。",
     "Hint: the nine cells are a draft for import. Use the import buttons above to save them as a Tap shape, LN shape, palette or whole scheme; importing also clears any old temporary Custom Note override.":
         "提示：九格是导入用的草稿；用上方「导入为…」保存为 Tap 形状、LN 形状、配色或整体方案；导入会同时清掉旧的临时自定义 Note 覆盖。",
+    "Hint: the nine cells are a draft. Use the “Save current design as…” menu above to save them as a Tap shape, LN shape, palette or whole scheme; saving also clears any old temporary Custom Note override.":
+        "提示：九格是设计草稿；用上方「保存当前设计为…」菜单保存为 Tap 形状、LN 形状、配色或整体方案；保存时会同时清掉旧的临时自定义 Note 覆盖。",
     "Could not generate ring textures: invalid or missing ColumnWidth in the %dK section": "无法生成环/框贴图：%dK 段的 ColumnWidth 无效或缺失",
     "Could not generate ring textures: ColumnWidth %s in the %dK section is out of range (must be 1-480)": "无法生成环/框贴图：%dK 段的 ColumnWidth = %s 超出范围（需在 1–480）",
     "ColumnWidth generator — Fixed Lane (per-lane width)": "列宽一键生成 — Fixed Lane（每轨宽度）",

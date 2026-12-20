@@ -82,7 +82,6 @@ try:
     from data import note_custom as _nc
     from data import note_studio as _ns
     from data import note_studio_ui as _ns_ui
-    from data import note_designer_ui as _nd_ui
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
     from data.catalog import Catalog
     from render.mania_skin_preview import SkinPreview
@@ -2894,7 +2893,19 @@ class App(tk.Tk):
         self._build_global_bar()
         self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
 
-        self.tab_notes = _ns_ui.NotesTab(self.notebook, self.model, self) if _HAS_SKIN_EDITOR else NotesTab(self.notebook, self.model, self)
+        if _HAS_SKIN_EDITOR:
+            # 「音符」一级页内含「音符」+「Note 设计」两个子标签，编辑器与 Notes 放在一起
+            self.tab_notes = _ns_ui.NotesWorkspace(self.notebook, self.model, self)
+            self.tab_design = self.tab_notes          # 代理到子标签 NoteDesignerTab
+            self.tab_tweaks = TweaksTab(self.notebook, self.model, self,
+                                        note_parent=self.tab_notes.designer.note_host)
+            self.tab_notes.tweaks = self.tab_tweaks
+            self.tab_notes.designer.attach(self.tab_tweaks)
+            self.tab_tweaks._designer = self.tab_notes.designer
+        else:
+            self.tab_notes = NotesTab(self.notebook, self.model, self)
+            self.tab_design = None
+            self.tab_tweaks = TweaksTab(self.notebook, self.model, self)
         self.tab_sp = ScorePercentTab(self.notebook, self.model, self)
         self.tab_sm = SelectionModTab(self.notebook, self.model, self)
         # Preset tab is built LAST (it reads the other tabs when snapshotting)
@@ -2908,15 +2919,6 @@ class App(tk.Tk):
         if _HAS_SKIN_EDITOR:
             self.tab_skin = SkinEditorTab(self.notebook, self.model, self)
             self.notebook.add(self.tab_skin, text=t(".ini editor"))
-        if _HAS_SKIN_EDITOR:
-            self.tab_design = _nd_ui.NoteDesignerTab(self.notebook, self.model, self)
-            self.notebook.add(self.tab_design, text="Note 设计" if get_lang() == "zh" else "Note designer")
-            self.tab_tweaks = TweaksTab(self.notebook, self.model, self, note_parent=self.tab_design.note_host)
-            self.tab_design.attach(self.tab_tweaks)
-            self.tab_tweaks._designer = self.tab_design
-        else:
-            self.tab_design = None
-            self.tab_tweaks = TweaksTab(self.notebook, self.model, self)
         self.notebook.add(self.tab_tweaks, text=t("Tweaks"))
         # 调试日志风格的「操作日志」常驻在最右侧标签页（Tweaks 之后）
         self.tab_log = OperationLogTab(self.notebook, self)
@@ -2933,12 +2935,10 @@ class App(tk.Tk):
         try:
             tab_notes = getattr(self, "tab_notes", None)
             if tab_notes is not None and str(self.notebook.select()) == str(tab_notes):
-                tab_notes.after(60, tab_notes.refresh_preview)
-            tab_design = getattr(self, "tab_design", None)
-            if tab_design is not None and str(self.notebook.select()) == str(tab_design):
-                tw = getattr(self, "tab_tweaks", None)
-                if tw is not None:
-                    tw.after(60, tw._note_preview_refresh)
+                if hasattr(tab_notes, "on_shown"):
+                    tab_notes.on_shown()
+                else:
+                    tab_notes.after(60, tab_notes.refresh_preview)
         except Exception:
             pass
 
@@ -4652,7 +4652,7 @@ class TweaksTab(ttk.Frame):
 
         tk.Label(self, text=t("Texture tweaks"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(8, 2))
-        tk.Label(self, text=t("Four items: Combo, Hit, Custom Note and Judgement line style. "
+        tk.Label(self, text=t("Three items: Combo, Hit and Judgement line style. "
                               "The Apply / Restore defaults buttons at the bottom right act only on the current sub-tab. "
                               "Unapplied edits stay in memory while you switch tabs and are discarded when the app closes."),
                  justify="left", wraplength=940, fg="#555").pack(anchor="w", padx=12)
@@ -4661,11 +4661,9 @@ class TweaksTab(ttk.Frame):
         self._sub.pack(fill="both", expand=True, padx=12, pady=(4, 4))
         t_combo = tk.Frame(self._sub)
         t_hit = tk.Frame(self._sub)
-        t_note = tk.Frame(self._sub)
         t_judge = tk.Frame(self._sub)
         self._sub.add(t_combo, text=t("Combo"))
         self._sub.add(t_hit, text=t("Hit"))
-        self._sub.add(t_note, text=t("Custom Note"))
         self._sub.add(t_judge, text=t("Judgement line style"))
 
         # ---------------- Combo ----------------
@@ -4725,16 +4723,10 @@ class TweaksTab(ttk.Frame):
         self._h_status.pack(side="left", padx=(10, 0))
 
         if note_parent is None:
-            self._build_note_ui(t_note)
+            # 非编辑器兜底环境：逻辑仍可用但不占 UI 子页（自定义 Note 已并入「音符」页的 Note 设计子标签）
+            self._note_hidden = tk.Frame(self)
+            self._build_note_ui(self._note_hidden)
         else:
-            # 自定义 Note 编辑器已搬到一级页「Note 设计」；这里保留同名子页作说明/跳转，
-            # 旧测试与旧调用仍可找到第 4 个子页签与原 _note_* 方法。
-            lf = tk.LabelFrame(t_note, text=t("Custom Note"))
-            lf.pack(fill="both", expand=True, padx=10, pady=10)
-            tk.Label(lf, text=t("The Custom Note editor has moved to the Note designer tab. "
-                                "There you can import your design as a Tap shape, LN shape, palette or whole scheme."),
-                     justify="left", wraplength=860, fg="#555").pack(anchor="w", padx=8, pady=8)
-            tk.Button(lf, text=t("Open Note designer"), command=self._goto_note_design).pack(anchor="w", padx=8, pady=(0, 8))
             self._build_note_ui(note_parent)
         self._build_judge_ui(t_judge)
 
@@ -4756,14 +4748,6 @@ class TweaksTab(ttk.Frame):
         self._refresh("hit")
         self._load_note_controls()
         self._load_judge()
-
-    def _goto_note_design(self):
-        tab = getattr(self.app, "tab_design", None)
-        if tab is not None:
-            try:
-                self.app.notebook.select(tab)
-            except Exception:
-                pass
 
     # -- 自定义 Note 九宫格 / 判定线样式（Tweaks 页） ----------------------- #
     def _build_note_ui(self, parent):
@@ -4824,8 +4808,8 @@ class TweaksTab(ttk.Frame):
         tk.Label(row2, text=t("Opacity:")).pack(side="left")
         self._n_opacity_sc = self._pct_scale(row2, self._n_opacity,
                                              lambda: self._note_on_scale("opacity"), 0, 100, 130)
-        tk.Label(row2, text=t("Hint: the nine cells are a draft for import. Use the import buttons above to save them as a Tap shape, "
-                              "LN shape, palette or whole scheme; importing also clears any old temporary Custom Note override."),
+        tk.Label(row2, text=t("Hint: the nine cells are a draft. Use the “Save current design as…” menu above to save them as a Tap shape, "
+                              "LN shape, palette or whole scheme; saving also clears any old temporary Custom Note override."),
                  fg="#555", font=("Segoe UI", 8), wraplength=520, justify="left").pack(side="left", padx=(12, 0))
 
     def _build_judge_ui(self, parent):
@@ -5040,42 +5024,40 @@ class TweaksTab(ttk.Frame):
                 rpct = max(0.0, min(100.0, float(p.get("radius", 0.0))))
                 rad = rpct / 100.0 * min(vis_w, vis_h) / 2.0
                 t_px = max(1.0, 1.6 * lw / 74.0)
-                for i in range(lanes):
-                    cx = pad + i * lw + lw / 2.0
-                    x0 = cx - vis_w / 2.0
-                    y0 = base_y - vis_h
-                    if vis_w > 0 and vis_h > 0:
-                        dr.rounded_rectangle([x0, y0, x0 + vis_w, base_y], radius=rad, fill=colr)
-                        # Note 设计器：内描边预览（最短边百分比；仅 Tap/H）
-                        try:
-                            dsg = getattr(self, "_designer", None)
-                            ow_pct = float(dsg.outline_pct.get()) if dsg is not None else 0.0
-                            ow = max(0.0, min(45.0, ow_pct)) / 100.0 * min(vis_w, vis_h)
-                            if ow > 0.3:
-                                oc2 = _tw.hex_to_rgb(getattr(dsg, "outline_color", "#ffffff") if dsg is not None else "#ffffff")
-                                dr.rounded_rectangle([x0 + ow, y0 + ow, x0 + vis_w - ow, base_y - ow],
-                                                     radius=max(0.0, rad - ow),
-                                                     outline=(oc2[0], oc2[1], oc2[2], colr[3]),
-                                                     width=max(1, int(round(ow))))
-                        except Exception:
-                            pass
-                    if judge_mode == "ring":
-                        m = (lw - vis_w) / 2.0
-                        oc = (210, 225, 255, 210)
-                        if m >= t_px:
-                            dr.rounded_rectangle([x0 - t_px, y0 - t_px, x0 + vis_w + t_px, base_y + t_px],
-                                                 radius=rad + t_px, outline=oc, width=max(1, int(round(t_px))))
-                        elif m > 0:
-                            ww = max(1, int(round(m)))
-                            if m >= 0.5:
-                                dr.rounded_rectangle([x0 - m, y0 - m, x0 + vis_w + m, base_y + m],
-                                                     radius=rad + m, outline=oc, width=ww)
-                            iw = max(1, int(round(t_px - m)))
-                            dr.rounded_rectangle([x0 + (t_px - m), y0 + (t_px - m), x0 + vis_w - (t_px - m), base_y - (t_px - m)],
-                                                 radius=max(0.0, rad - (t_px - m)), outline=oc, width=iw)
-                        else:
-                            dr.rounded_rectangle([x0 + t_px, y0 + t_px, x0 + vis_w - t_px, base_y - t_px],
-                                                 radius=max(0.0, rad - t_px), outline=oc, width=max(1, int(round(t_px))))
+                # 预览直接复用正式渲染器 render_recipe：几何 → 单层 RGBA（外轮廓 alpha 向内
+                # 腐蚀出本体，剩余边带染描边色），不再在设计器里用 PIL 另画 fill + outline 两层。
+                try:
+                    dsg = getattr(self, "_designer", None)
+                    ow_pct = float(dsg.outline_pct.get()) if dsg is not None else 0.0
+                    ocol = _tw.hex_to_rgb(getattr(dsg, "outline_color", "#ffffff") if dsg is not None else "#ffffff")
+                except Exception:
+                    ow_pct = 0.0; ocol = (255, 255, 255)
+                src_note = _ns.render_recipe({"width": wpct, "height": hpct, "radius": rpct},
+                                             rgb, ocol, int(round(255 * op)), ow_pct)
+                if src_note.width > 1 and vis_w > 0 and vis_h > 0:
+                    tile = src_note.resize((max(1, int(round(vis_w))), max(1, int(round(vis_h)))), Image.LANCZOS)
+                    for i in range(lanes):
+                        cx = pad + i * lw + lw / 2.0
+                        x0 = cx - vis_w / 2.0
+                        y0 = base_y - vis_h
+                        im.alpha_composite(tile, (max(0, int(round(x0))), max(0, int(round(y0)))))
+                        if judge_mode == "ring":
+                            m = (lw - vis_w) / 2.0
+                            oc = (210, 225, 255, 210)
+                            if m >= t_px:
+                                dr.rounded_rectangle([x0 - t_px, y0 - t_px, x0 + vis_w + t_px, base_y + t_px],
+                                                     radius=rad + t_px, outline=oc, width=max(1, int(round(t_px))))
+                            elif m > 0:
+                                ww = max(1, int(round(m)))
+                                if m >= 0.5:
+                                    dr.rounded_rectangle([x0 - m, y0 - m, x0 + vis_w + m, base_y + m],
+                                                         radius=rad + m, outline=oc, width=ww)
+                                iw = max(1, int(round(t_px - m)))
+                                dr.rounded_rectangle([x0 + (t_px - m), y0 + (t_px - m), x0 + vis_w - (t_px - m), base_y - (t_px - m)],
+                                                     radius=max(0.0, rad - (t_px - m)), outline=oc, width=iw)
+                            else:
+                                dr.rounded_rectangle([x0 + t_px, y0 + t_px, x0 + vis_w - t_px, base_y - t_px],
+                                                     radius=max(0.0, rad - t_px), outline=oc, width=max(1, int(round(t_px))))
         except Exception:
             pass
         photo = ImageTk.PhotoImage(im)
@@ -5096,12 +5078,12 @@ class TweaksTab(ttk.Frame):
             return 0
 
     def apply_current(self):
-        """右下角「应用」：只应用当前子页签的草稿（Combo / Hit / 自定义 Note / 判定线样式）。"""
-        return (self.apply_combo, self.apply_hit, self.apply_note, self.apply_judge)[self._current_tab()]()
+        """右下角「应用」：只应用当前子页签的草稿（Combo / Hit / 判定线样式）。"""
+        return (self.apply_combo, self.apply_hit, self.apply_judge)[self._current_tab()]()
 
     def restore_current(self):
         """右下角「恢复默认」：只把当前子页签恢复默认，不影响其他子页签及其草稿。"""
-        return (self.restore_combo, self.restore_hit, self.restore_note, self.restore_judge)[self._current_tab()]()
+        return (self.restore_combo, self.restore_hit, self.restore_judge)[self._current_tab()]()
 
     @staticmethod
     def _default_combo_params():

@@ -28,14 +28,16 @@ class NoteDesignerTab(ttk.Frame):
         self.ln_base = tk.StringVar(value="LN- square")
         self.include_head = tk.BooleanVar(value=False)
 
-        tk.Label(self, text=_tr("Note 设计（自定义 Note）", "Note designer (custom notes)"),
+        tk.Label(self, text=_tr("Note 设计（「音符」页的子标签）", "Note designer (a sub-tab of Notes)"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 2))
         tk.Label(self, text=_tr(
-            "九格参数沿用原来的贴图调整；区别是现在不直接写进当前皮肤，而是可以导入为：Tap 形状、LN 形状、配色、或整体方案。"
-            " Tap / H 支持内描边（最短边百分比，仅 Tap 与 H；L 不描边）；描边颜色由配色的共享描边色决定。",
-            "Nine-cell editor as before. Instead of writing directly to the skin, import the design as a Tap shape, "
-            "LN shape, palette, or a whole scheme. Inner outline applies only to Tap and H (percentage of the shortest "
-            "side); the outline colour comes from the palette's shared outline colour."),
+            "这里用来捏新形状/描边，或把当前九格设计保存为形状、配色或方案。"
+            " 日常换色请回到「音符」子标签，点「编辑当前配色…（9 色 + 描边）」直接改，不必来这里。"
+            " Tap / H 的描边从最外缘向内腐蚀（最短边百分比，仅 Tap 与 H；L 不描边），颜色跟随配色的共享描边色。",
+            "Shape and outline workshop — or save this nine-cell design as a shape, palette or scheme. "
+            "For everyday recolouring, stay in the Notes sub-tab and click “Edit current palette… (9 colours + outline)”; "
+            "you do not need to come here. The outline erodes inward from the outermost edge (percentage of the shortest "
+            "side, Tap/H only; L has none) and uses the palette's shared outline colour."),
             justify="left", wraplength=1120, fg="#555").pack(anchor="w", padx=12)
 
         bar = tk.Frame(self)
@@ -56,20 +58,34 @@ class NoteDesignerTab(ttk.Frame):
 
         imp = tk.Frame(self)
         imp.pack(fill="x", padx=12, pady=(2, 4))
-        tk.Label(imp, text=_tr("导入：", "Import:")).pack(side="left")
-        tk.Button(imp, text=_tr("导入为 Tap 形状…", "Import as Tap shape…"),
-                  command=self.import_tap_shape).pack(side="left", padx=(4, 0))
-        tk.Button(imp, text=_tr("导入为 LN 形状…", "Import as LN shape…"),
-                  command=self.import_ln_shape).pack(side="left", padx=(4, 0))
-        tk.Button(imp, text=_tr("导入为配色…", "Import as palette…"),
-                  command=self.import_palette, bg="#2e7d32", fg="white").pack(side="left", padx=(4, 0))
-        tk.Button(imp, text=_tr("导入为通用方案…", "Import as general scheme…"),
-                  command=self.import_common_scheme, bg="#1565c0", fg="white").pack(side="left", padx=(4, 0))
-        tk.Button(imp, text=_tr("导入为专用方案…", "Import as special scheme…"),
-                  command=self.import_fixed_scheme, bg="#ef6c00", fg="white").pack(side="left", padx=(4, 0))
-        tk.Label(imp, text=_tr("（导入后清除旧的自定义 Note 临时覆盖；设计参数仍保留）",
-                               "(old temporary Custom Note override is cleared; draft values stay)"),
-                 fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(10, 0))
+        save = tk.Menubutton(imp, text=_tr("保存当前设计为… ▾", "Save current design as… ▾"),
+                             relief="raised", bg="#2e7d32", fg="white", activebackground="#1b5e20",
+                             activeforeground="white", padx=8, pady=2)
+        sm = tk.Menu(save, tearoff=0)
+        sm.add_command(label=_tr("保存为配色…（9 色 + 描边，可复用在任意形状上）",
+                                 "Save as palette… (9 colours + outline, reusable with any shape)"),
+                       command=self.import_palette)
+        sm.add_command(label=_tr("保存为 Tap 形状…（只保存轮廓/几何）",
+                                 "Save as Tap shape… (silhouette/geometry only)"),
+                       command=self.import_tap_shape)
+        sm.add_command(label=_tr("保存为 LN 形状…（只保存轮廓/几何）",
+                                 "Save as LN shape… (silhouette/geometry only)"),
+                       command=self.import_ln_shape)
+        sm.add_separator()
+        sm.add_command(label=_tr("保存为方案…（直用：固定当前形状 + 配色）",
+                                 "Save as scheme… (ready to use: fixes current shape + palette)"),
+                       command=self.import_common_scheme)
+        sm.add_command(label=_tr("保存为专用方案…（固定彩色位图，不能被配色改）",
+                                 "Save as special scheme… (fixed bitmap artwork, palette cannot recolour it)"),
+                       command=self.import_fixed_scheme)
+        save.configure(menu=sm)
+        save.pack(side="left")
+        tk.Label(imp, text=_tr(
+            "形状与配色可分别保存、以后自由搭配；方案 = 当前形状 + 当前配色的快照。"
+            " 只保存形状/配色时，记得回「音符」子标签点「生成并应用」。",
+            "Shape and palette can be saved separately and mixed later; a scheme = snapshot of the current shape + "
+            "palette. After saving only a shape or palette, go back to the Notes sub-tab and click Generate & apply."),
+                 fg="#666", font=("Segoe UI", 8), justify="left", wraplength=900).pack(side="left", padx=(10, 0))
 
         self.note_host = tk.Frame(self)
         self.note_host.pack(fill="both", expand=True, padx=2, pady=(0, 4))

@@ -158,22 +158,34 @@ class NotesTab(ttk.Frame):
         self._fixed = []
         self._swatch_labels = {}
 
-        tk.Label(self, text=_tr("Notes（Tap + Long）", "Notes (tap + long)"),
+        tk.Label(self, text=_tr("音符 Notes（Tap + Long）", "Notes (Tap + Long)"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(6, 0))
+        tk.Label(self, text=_tr(
+            "配色管颜色（9 格 RGBA + 描边色）；形状管轮廓；方案 = 当前形状 + 当前配色的快照。"
+            " 保存成方案后，再改配色或形状都不会影响已有方案。",
+            "Palette = colours (9 RGBA slots + outline); shape = silhouette; a scheme = a snapshot of the current "
+            "shape + palette. Later palette or shape edits never change an existing scheme."),
+            fg="#555", justify="left", wraplength=1150).pack(anchor="w", padx=12, pady=(1, 0))
 
         # -- 快捷配色（同时作用于 Tap + LN） -- #
-        qf = tk.LabelFrame(self, text=_tr("快捷配色（同时作用于 Tap + LN）", "Quick palettes (apply to both Tap + LN)"))
+        qf = tk.LabelFrame(self, text=_tr("快捷配色（同时作用于 Tap + LN；点卡片只换颜色，不改形状）",
+                                          "Quick palettes (for Tap + LN; clicking a card changes colour only, not shape)"))
         qf.pack(fill="x", padx=12, pady=(4, 4))
         self._quick_row = tk.Frame(qf)
         self._quick_row.pack(fill="x", padx=6, pady=(4, 2))
         self._quick_btns = []
         tools = tk.Frame(qf)
         tools.pack(fill="x", padx=6, pady=(0, 4))
-        tk.Button(tools, text=_tr("新建配色…", "New palette…"), command=self.new_palette).pack(side="left")
-        tk.Button(tools, text=_tr("编辑当前配色…", "Edit current palette…"), command=self.edit_current_palette).pack(side="left", padx=(4, 0))
-        tk.Button(tools, text=_tr("导入配色…", "Import palette…"), command=self.import_palette).pack(side="left", padx=(4, 0))
-        tk.Button(tools, text=_tr("导出当前配色…", "Export current palette…"), command=self.export_current_palette).pack(side="left", padx=(4, 0))
-        tk.Button(tools, text=_tr("删除当前配色…", "Delete current palette…"), command=self.delete_current_palette).pack(side="left", padx=(4, 0))
+        tk.Button(tools, text=_tr("编辑当前配色…（9 色 + 描边）", "Edit current palette… (9 colours + outline)"),
+                  command=self.edit_current_palette, bg="#1565c0", fg="white").pack(side="left")
+        tk.Button(tools, text=_tr("新建配色…", "New palette…"), command=self.new_palette).pack(side="left", padx=(4, 0))
+        more = tk.Menubutton(tools, text=_tr("更多配色… ▾", "More palette actions… ▾"), relief="raised")
+        mm = tk.Menu(more, tearoff=0)
+        mm.add_command(label=_tr("导入配色 JSON…", "Import palette JSON…"), command=self.import_palette)
+        mm.add_command(label=_tr("导出当前配色 JSON…", "Export current palette JSON…"), command=self.export_current_palette)
+        mm.add_command(label=_tr("删除当前配色…", "Delete current palette…"), command=self.delete_current_palette)
+        more.configure(menu=mm)
+        more.pack(side="left", padx=(4, 0))
         self.hint_var = tk.StringVar(value="")
         tk.Label(tools, textvariable=self.hint_var, fg="#a15c00").pack(side="left", padx=(10, 0))
 
@@ -181,7 +193,7 @@ class NotesTab(ttk.Frame):
         body.pack(fill="both", expand=True, padx=12, pady=(2, 2))
 
         # -- Tap 形状 / Tap 方案 -- #
-        lf_tap = tk.LabelFrame(body, text=_tr("Tap 形状", "Tap shapes"))
+        lf_tap = tk.LabelFrame(body, text=_tr("Tap 形状（只含轮廓）", "Tap shapes (silhouette only)"))
         lf_tap.pack(side="left", fill="y", padx=(0, 6))
         self.tap_lb = tk.Listbox(lf_tap, width=25, height=7, exportselection=False)
         self.tap_lb.pack(fill="x", padx=4, pady=(4, 0))
@@ -190,14 +202,14 @@ class NotesTab(ttk.Frame):
         tk.Button(row, text=_tr("保存为 Tap 方案", "Save Tap scheme"), command=self.save_tap_scheme).pack(side="left")
         tk.Button(row, text=_tr("应用 Tap 方案", "Apply Tap scheme"), command=self.apply_tap_scheme,
                   bg="#1565c0", fg="white").pack(side="right")
-        tk.Label(lf_tap, text=_tr("我的 Tap 方案（快照）", "My Tap schemes (snapshots)"),
+        tk.Label(lf_tap, text=_tr("我的 Tap 方案（形状 + 配色快照）", "My Tap schemes (shape + palette snapshot)"),
                  font=("Segoe UI", 8), fg="#555").pack(anchor="w", padx=4, pady=(4, 0))
         self.tap_schemes_lb = tk.Listbox(lf_tap, width=25, height=4, exportselection=False)
         self.tap_schemes_lb.pack(fill="x", padx=4)
         self.tap_schemes_lb.bind("<<ListboxSelect>>", lambda e: self._on_scheme_select("tap"))
 
         # -- LN 形状 / LN 方案 -- #
-        lf_ln = tk.LabelFrame(body, text=_tr("LN 形状", "LN shapes"))
+        lf_ln = tk.LabelFrame(body, text=_tr("LN 形状（只含轮廓）", "LN shapes (silhouette only)"))
         lf_ln.pack(side="left", fill="y", padx=(0, 6))
         self.ln_lb = tk.Listbox(lf_ln, width=25, height=7, exportselection=False)
         self.ln_lb.pack(fill="x", padx=4, pady=(4, 0))
@@ -206,7 +218,7 @@ class NotesTab(ttk.Frame):
         tk.Button(row, text=_tr("保存为 LN 方案", "Save LN scheme"), command=self.save_ln_scheme).pack(side="left")
         tk.Button(row, text=_tr("应用 LN 方案", "Apply LN scheme"), command=self.apply_ln_scheme,
                   bg="#6a1b9a", fg="white").pack(side="right")
-        tk.Label(lf_ln, text=_tr("我的 LN 方案（快照）", "My LN schemes (snapshots)"),
+        tk.Label(lf_ln, text=_tr("我的 LN 方案（形状 + 配色快照）", "My LN schemes (shape + palette snapshot)"),
                  font=("Segoe UI", 8), fg="#555").pack(anchor="w", padx=4, pady=(4, 0))
         self.ln_schemes_lb = tk.Listbox(lf_ln, width=25, height=4, exportselection=False)
         self.ln_schemes_lb.pack(fill="x", padx=4)
@@ -349,15 +361,29 @@ class NotesTab(ttk.Frame):
         self._quick_btns = []
         for p in self._palettes:
             sel = (p["id"] == self.palette_id)
-            first_rgb = ns.parse_rgba(p["colors"].get("1", "#ffffffff"))[:3]
-            bg = "#1565c0" if sel else "#%02x%02x%02x" % first_rgb
-            fg = "#ffffff" if sel else _contrast_fg("#%02x%02x%02x" % first_rgb)
-            b = tk.Button(self._quick_row, text=p["name"], bg=bg, fg=fg,
-                          activebackground="#1565c0", activeforeground="#ffffff",
-                          relief="sunken" if sel else "raised", padx=8,
-                          command=lambda pid=p["id"]: self._select_palette(pid))
-            b.pack(side="left", padx=(0, 5), pady=1)
-            self._quick_btns.append(b)
+            edge = "#1565c0" if sel else "#c4c4c4"
+            fill = "#1565c0" if sel else "#f2f2f2"
+            fg = "#ffffff" if sel else "#111111"
+            card = tk.Frame(self._quick_row, bg=edge, padx=2, pady=2)
+            inner = tk.Frame(card, bg=fill)
+            inner.pack(fill="both", expand=True)
+            cv = tk.Canvas(inner, width=39, height=19, highlightthickness=0, bg=fill)
+            cv.pack(side="left", padx=(4, 3), pady=3)
+            # 色块直接从配色文件的 9 个槽读取并合成（不是硬编码卡片）
+            for ri, row in enumerate((("1", "2", "S"), ("1H", "2H", "SH"), ("1L", "2L", "SL"))):
+                for ci, k in enumerate(row):
+                    r, g, b, a = ns.parse_rgba((p.get("colors") or {}).get(k, "#ffffffff"))
+                    u = a / 255.0
+                    rr = int(round(r * u + 242 * (1 - u))); gg = int(round(g * u + 242 * (1 - u))); bb = int(round(b * u + 242 * (1 - u)))
+                    x = 1 + ci * 12; y = 1 + ri * 6
+                    cv.create_rectangle(x, y, x + 12, y + 5, fill="#%02x%02x%02x" % (rr, gg, bb), outline="")
+            lab = tk.Label(inner, text=p["name"], bg=fill, fg=fg,
+                           font=("Segoe UI", 10, "bold" if sel else "normal"))
+            lab.pack(side="left", padx=(0, 7), pady=3)
+            for w in (card, inner, cv, lab):
+                w.bind("<Button-1>", lambda e, pid=p["id"]: self._select_palette(pid))
+            card.pack(side="left", padx=(0, 6), pady=1)
+            self._quick_btns.append(card)
         if not self._palettes:
             tk.Label(self._quick_row, text=_tr("（暂无配色）", "(no palettes)")).pack(side="left")
 
@@ -407,7 +433,6 @@ class NotesTab(ttk.Frame):
         self._notes_dirty = True
         self.palette_id = pid
         self.fixed_id = None
-        pal = ns.palette_by_id(self._state(), pid)
         # 若当前选的是已保存方案，先回到其形状，再用新配色预览
         if self.tap_choice[0] == "scheme":
             nm = self._scheme_shape_name(self.tap_choice[1], "tap")
@@ -417,11 +442,6 @@ class NotesTab(ttk.Frame):
             nm = self._scheme_shape_name(self.ln_choice[1], "ln")
             if nm and ns.shape_by_name(self._state(), nm, "ln"):
                 self.ln_choice = ("shape", nm)
-        rec = (pal or {}).get("recommended") or {}
-        if rec.get("tap") and ns.shape_by_name(self._state(), rec["tap"], "tap"):
-            self.tap_choice = ("shape", rec["tap"])
-        if rec.get("ln") and ns.shape_by_name(self._state(), rec["ln"], "ln"):
-            self.ln_choice = ("shape", rec["ln"])
         self._busy = True
         try:
             self._rebuild_palette_cards()
@@ -719,7 +739,9 @@ class NotesTab(ttk.Frame):
         self.fixed_var.set(entry["name"])
         self._notes_dirty = True
         self.refresh_all()
-        self.app.set_status(_tr("已导入外部专用方案：%s（固定彩色位图，不可改配色）", "Imported external special: %s (fixed artwork)") % entry["name"])
+        self.app.set_status(_tr(
+            "已导入外部专用方案：%s（已复制到 Custom/NoteStudio/fixed/%s/，不依赖原文件夹；不可改配色）",
+            "Imported external special: %s (copied to Custom/NoteStudio/fixed/%s/; original folder no longer needed; artwork is fixed)") % (entry["name"], entry["id"]))
 
     def _apply_studio(self, tap_id, ln_id, label):
         root = self.app.output_root
@@ -1048,3 +1070,64 @@ class NotesTab(ttk.Frame):
         except Exception:
             pass
         super().destroy()
+
+
+class NotesWorkspace(ttk.Frame):
+    """「音符」一级页：子标签「音符」+「Note 设计」，共用同一页签，颜色/形状/方案在一处完成。"""
+
+    def __init__(self, parent, model, app, with_designer=True):
+        super().__init__(parent)
+        self.model = model
+        self.app = app
+        self.nb = ttk.Notebook(self)
+        self.nb.pack(fill="both", expand=True)
+        self.notes = NotesTab(self.nb, model, app)
+        self.nb.add(self.notes, text="音符" if get_lang() == "zh" else "Notes")
+        self.designer = None
+        self.tweaks = None
+        if with_designer:
+            from data.note_designer_ui import NoteDesignerTab
+            self.designer = NoteDesignerTab(self.nb, model, app)
+            self.nb.add(self.designer, text="Note 设计" if get_lang() == "zh" else "Note designer")
+        self.nb.bind("<<NotebookTabChanged>>", lambda e: self._schedule_sub_refresh())
+
+    def _schedule_sub_refresh(self):
+        try:
+            if self.designer is not None and str(self.nb.select()) == str(self.designer):
+                if self.tweaks is not None:
+                    self.tweaks.after(60, self.tweaks._note_preview_refresh)
+            else:
+                self.notes.after(60, self.notes.refresh_preview)
+        except Exception:
+            pass
+
+    def on_shown(self):
+        self._schedule_sub_refresh()
+
+    def show_notes(self):
+        self.nb.select(self.notes)
+        self._schedule_sub_refresh()
+
+    def show_designer(self):
+        if self.designer is not None:
+            self.nb.select(self.designer)
+            self._schedule_sub_refresh()
+
+    def __getattr__(self, name):
+        if name in ("notes", "designer", "tweaks", "nb", "model", "app"):
+            raise AttributeError(name)
+        notes = self.__dict__.get("notes")
+        designer = self.__dict__.get("designer")
+        nb = self.__dict__.get("nb")
+        selected = notes
+        try:
+            if designer is not None and nb is not None and str(nb.select()) == str(designer):
+                selected = designer
+        except Exception:
+            selected = notes
+        if selected is not None and hasattr(selected, name):
+            return getattr(selected, name)
+        other = designer if selected is notes else notes
+        if other is not None and hasattr(other, name):
+            return getattr(other, name)
+        raise AttributeError(name)

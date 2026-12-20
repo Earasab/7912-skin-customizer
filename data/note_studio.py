@@ -61,7 +61,6 @@ def _type_key(c):
 BUILTIN_PALETTES = {
     "pastel": {
         "id": "pastel", "name": "Pastel", "builtin": True, "outline": "#ffffff",
-        "recommended": {"tap": "Tap- bold", "ln": "LN- nail"},
         "colors": {
             "1": "#ffffffcc", "2": "#80bfffcc", "S": "#ffdf80cc",
             "1H": "#ffffffff", "2H": "#80bfffff", "SH": "#ffdf80ff",
@@ -70,7 +69,6 @@ BUILTIN_PALETTES = {
     },
     "vivid": {
         "id": "vivid", "name": "Vivid", "builtin": True, "outline": "#ffffff",
-        "recommended": {"tap": "Tap- bold", "ln": "LN- square"},
         "colors": {
             "1": "#ffffffff", "2": "#40cfffff", "S": "#ffcf40ff",
             "1H": "#ffffffff", "2H": "#00bfffff", "SH": "#ffbf00ff",
@@ -79,7 +77,6 @@ BUILTIN_PALETTES = {
     },
     "monochrome": {
         "id": "monochrome", "name": "Monochrome", "builtin": True, "outline": "#ffffff",
-        "recommended": {"tap": "Tap- bold (Mono)", "ln": "LN- line"},
         "colors": {
             "1": "#ffffffff", "2": "#ffffffff", "S": "#ffffffff",
             "1H": "#99ccffff", "2H": "#99ccffff", "SH": "#99ccffff",
@@ -260,8 +257,6 @@ def _palette_desc(pal, builtin=False):
            "outline": norm_hex_rgb(pal.get("outline"), OUTLINE_DEFAULT),
            "colors": {k: norm_hex_rgba((pal.get("colors") or {}).get(k), "#ffffffff")
                       for k in COLOR_KEYS}}
-    if pal.get("recommended"):
-        out["recommended"] = dict(pal["recommended"])
     return out
 
 
@@ -653,8 +648,29 @@ def _recolor_mask(mask, rgb, alpha):
     return Image.fromarray(arr, "RGBA")
 
 
+def _compose_alpha_masks(outer, body, rgb, outline_rgb, alpha):
+    """把外轮廓 alpha 与向内腐蚀后的本体 alpha 合成为一张 RGBA（不是两层叠图）。
+
+    outer: 形状最外缘覆盖 0..1；body: 从外缘向内腐蚀 stroke 后的本体覆盖 0..1。
+    两者的差值区域着描边色，body 区域着本体色；整张图 alpha 始终等于 outer × 配色 alpha。
+    """
+    safe = np.where(outer > 1e-6, outer, 1.0)
+    border = np.clip(outer - body, 0.0, outer)
+    wb = border / safe
+    wf = np.clip(body, 0.0, outer) / safe
+    arr = np.zeros(outer.shape + (4,), dtype=np.uint8)
+    for c in range(3):
+        arr[:, :, c] = np.clip(np.round(outline_rgb[c] * wb + rgb[c] * wf), 0, 255).astype(np.uint8)
+    arr[:, :, 3] = np.clip(np.round(np.clip(outer, 0.0, 1.0) * alpha), 0, 255).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA")
+
+
 def render_recipe(recipe, rgb, outline_rgb, alpha, outline_pct=0.0):
-    """圆角矩形配方 → RGBA（高分辨率 237 基准宽；内描边 = 最短边百分比）。"""
+    """圆角矩形配方 → 单张 RGBA（高分辨率 237 基准宽）。
+
+    先得到最外缘 alpha 覆盖 outer，再把同一几何向内缩进 stroke 得到 body alpha；
+    outer 与 body 之间的边带着描边色，最终写入同一张图片（不另叠图层）。
+    """
     p = recipe or {}
     w_pct = max(0.0, min(100.0, float(p.get("width", 100.0))))
     h_pct = max(0.0, min(100.0, float(p.get("height", 50.0))))
@@ -678,17 +694,9 @@ def render_recipe(recipe, rgb, outline_rgb, alpha, outline_pct=0.0):
     dist = outside + np.minimum(np.maximum(dx, dy), 0.0) - rad
     outer = np.clip(0.5 - dist, 0.0, 1.0)
     stroke_px = max(0.0, min(45.0, float(outline_pct or 0.0))) / 100.0 * min(content_w, ch)
-    inner = np.clip(0.5 - (dist + stroke_px), 0.0, 1.0) if stroke_px > 0 else outer
-    inner = np.minimum(inner, outer)
-    border = np.maximum(outer - inner, 0.0)
-    safe = np.where(outer > 1e-6, outer, 1.0)
-    wb = border / safe
-    wf = inner / safe
-    arr = np.zeros((ch, cw, 4), dtype=np.uint8)
-    for c in range(3):
-        arr[:, :, c] = np.clip(np.round(outline_rgb[c] * wb + rgb[c] * wf), 0, 255).astype(np.uint8)
-    arr[:, :, 3] = np.clip(np.round(outer * op), 0, 255).astype(np.uint8)
-    return Image.fromarray(arr, "RGBA")
+    body = np.clip(0.5 - (dist + stroke_px), 0.0, 1.0) if stroke_px > 0 else outer
+    body = np.minimum(body, outer)
+    return _compose_alpha_masks(outer, body, rgb, outline_rgb, op)
 
 
 def _fill_rgb(palette, key):
@@ -728,8 +736,19 @@ def _ln_base_mask(shape):
     return base.get("ln_mask")
 
 
+_HEAD_COLOURED_BODY_MASKS = {"ln_line.png", "ln_dash.png", "ln_classic_L.png"}
+
+
+def _ln_body_colour_key(shape, typ):
+    """细线 / dash / classic 的 L 历来与 H 面条头同色同透明度，取配色 H 槽；
+    其余实心 LN 身体取 L 槽。"""
+    if _ln_base_mask(shape) in _HEAD_COLOURED_BODY_MASKS:
+        return typ + "H"
+    return typ + "L"
+
+
 def render_ln_body(shape, palette, typ):
-    """渲染 LN 身体（typ: 1/2/S）；alpha 来自配色 L 槽。"""
+    """渲染 LN 身体（typ: 1/2/S）；实心身体取配色 L 槽，细线形取 H 槽。"""
     mask_name = _ln_base_mask(shape)
     if not mask_name:
         return None
@@ -738,7 +757,7 @@ def render_ln_body(shape, palette, typ):
         width_pct = float(shape.get("width", 95.24))
     else:
         width_pct = float((shape.get("widths") or {}).get(typ, 95.24))
-    key = typ + "L"
+    key = _ln_body_colour_key(shape, typ)
     target_alpha = _fill_alpha(palette, key)
     h = mask.shape[0]
     content_w = max(1, int(round(CANVAS_W * max(0.0, min(100.0, width_pct)) / 100.0)))
