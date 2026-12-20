@@ -1,10 +1,12 @@
-"""skin.ini 参数的中文说明。
+"""skin.ini [Mania] 参数说明（仅依据 osu! 官方 wiki）。
 
-来源：osu! 官方 wiki（Skinning / skin.ini）与 osu-skin-skills 的元素数据库，
-按本皮肤的实际用法改写。键名不带列号（如 NoteImage 覆盖 NoteImage0/1/…），
-列号由调用方在显示时补上。
+官方页面：
+https://osu.ppy.sh/wiki/en/Skinning/skin.ini#mania
+源文件（2026-12）：ppy/osu-wiki ``wiki/Skinning/skin.ini/en.md`` 的 [Mania] 小节。
+这里的中文是对官方英文原文的翻译，英文是原文的整理（Value / Default / Notes）；
+不再写按本皮肤用法推测或自行补充的说法。
 
-每个条目：(一句话摘要, 补充说明)
+每个条目：(官方问题摘要, 值 / 官方默认值 / 官方备注)
 """
 
 from __future__ import annotations
@@ -12,379 +14,305 @@ from __future__ import annotations
 PARAM_HELP = {
     # ---- 轨道 ----
     "ColumnStart": (
-        "第一列左缘到舞台左缘的距离",
-        "单位是 480 高坐标系。数值越小，整个面板越靠左。\n"
-        "本皮肤的公式：ColumnStart = 326 − 面板总宽 ÷ 2，让面板在 16:9 下居中。",
+        "左列从哪里开始？",
+        "值：数字。\n默认：136。",
     ),
     "ColumnWidth": (
-        "每列的宽度",
-        "逗号分隔，可以每列不同（如 70,70,70,70）。所有列加起来就是面板总宽。\n"
-        "改这个会同时影响长条身贴图（L）该用哪个宽度档。",
+        "每一列各自的宽度是多少？",
+        "值：逗号分隔的数字列表。\n默认：30。\n高键数或使用宽键时，官方建议保持较窄。",
     ),
     "ColumnSpacing": (
-        "列与列之间的空隙",
-        "逗号分隔，数量比列数少一个。0 表示列紧挨着。\n"
-        "4+6K 的特殊 10K 布局会用负值制造重叠。",
+        "各列之间的间距分别是多少？",
+        "值：逗号分隔的数字列表。\n默认：0。\n这是列与列之间的间距，空隙是透明的。",
     ),
     "ColumnLineWidth": (
-        "列分隔线的宽度",
-        "数量是列数 + 1（左右边缘各一条）。0 表示不画分隔线。",
+        "各列分隔线各自有多粗？",
+        "值：逗号分隔的数字列表。\n默认：2。",
     ),
     "SplitStages": (
-        "是否把键位拆成左右两个舞台",
-        "1 = 拆成两个独立舞台（中间留 StageSeparation 的间距），常用于 10K+ 双人谱。",
+        "是否把舞台拆成 2 个？",
+        "值：0 或 1。\n0 = 不拆分 / 强制 SP。\n只要定义了这个值，它就是强制执行的值。\n"
+        "每个大于 1 的键数都可以拆分（键数大于 9 时也可以合并）。",
     ),
     "StageSeparation": (
-        "两个舞台之间的间距",
-        "只在 SplitStages = 1 时生效，单位同 ColumnStart。",
+        "拆分时，两个舞台之间的距离是多少？",
+        "值：数字。\n默认：40。\n拆分时两个舞台之间的距离。",
     ),
     # ---- 判定线 ----
     "HitPosition": (
-        "判定线的垂直位置",
-        "0 = 舞台顶部，480 = 底部。音符落到这条线时判定。\n"
-        "osu 官方默认 402；本皮肤用 456（砖皮/条皮）或 480（圆皮）。",
+        "判定线绘制在哪个高度？",
+        "值：整数。\n默认：402。\nStageHint、LightingN 和 LightingL 绘制在这个高度。",
     ),
     "LightPosition": (
-        "打击光效的垂直位置",
-        "通常比 HitPosition 稍大（更靠下），让光效从判定线下方亮起。",
+        "舞台灯光绘制在哪个高度？",
+        "值：整数。\n默认：413。\n只对 StageLight 生效。",
     ),
     "JudgementLine": (
-        "是否绘制判定线贴图",
-        "1 = 显示 mania-stage-hint；0 = 隐藏。\n"
-        "隐藏后玩家仍能看到 ColourLight 的光效，只是没有那条线。",
+        "是否在 StageHint 上方额外绘制一条线？",
+        "值：0 或 1。\n这是提示按键应在何时按下的线。",
     ),
     "ColourJudgementLine": (
-        "判定线的颜色",
-        "RGB 格式（如 255,255,255）。只影响判定线本身，不影响光效。",
+        "计时线使用什么颜色？",
+        "值：RGB。\n默认：255,255,255。",
     ),
     "StageHint": (
-        "判定线贴图文件名",
-        "默认 mania-stage-hint。可以指向 Assets 里的自定义贴图。",
+        "舞台提示图的文件名是什么？",
+        "值：文本（图片路径 / 文件名）。\n这是图形化的判定线。",
     ),
     # ---- 光效 ----
     "StageLight": (
-        "舞台灯光贴图",
-        "mania-stage-light：整条轨道背后的常亮灯光，通常用 Additive 混合。",
+        "舞台灯光图的文件名是什么？",
+        "值：文本（图片路径 / 文件名）。\n这是列的灯光。",
     ),
     "LightingN": (
-        "单点打击光效贴图",
-        "音符被判定时在判定线附近闪一下的图（lightingN）。",
+        "音符打击光效图的文件名是什么？",
+        "值：文本（图片路径 / 文件名）。",
     ),
     "LightingL": (
-        "长条打击光效贴图",
-        "长按音符被判定时使用的光效（lightingL）。",
+        "长条音符打击光效图的文件名是什么？",
+        "值：文本（图片路径 / 文件名）。",
     ),
     "LightingNWidth": (
-        "单点光效的宽度",
-        "相对列宽的缩放比例；留空表示使用贴图原始尺寸。",
+        "LightingN 对每一列分别使用什么宽度？",
+        "值：逗号分隔的数字列表。\n默认：空。",
     ),
     "LightingLWidth": (
-        "长条光效的宽度",
-        "相对列宽的缩放比例；留空表示使用贴图原始尺寸。",
+        "LightingL 对每一列分别使用什么宽度？",
+        "值：逗号分隔的数字列表。\n默认：空。",
     ),
     "ColourLight": (
-        "打击光效的着色",
-        "与光效贴图相乘。留空 = 不染色；白色 = 完全按贴图原色。",
+        "该列的光效使用什么颜色？",
+        "值：RGB。\n默认：55,255,255。\n仅用于具体列（StageLight）；# 从 1 开始。",
     ),
     # ---- 小节线 ----
     "BarlineHeight": (
-        "小节线的厚度",
-        "480 坐标系下的高度。0 表示不显示小节线。",
+        "小节线有多粗？",
+        "值：数字。\n默认：1.2。",
     ),
     "ColourBarline": (
-        "小节线的颜色",
-        "RGBA 格式。最后一个数是透明度（0-255）。",
+        "小节分隔线使用什么颜色？",
+        "值：RGB(a)。\n默认：255,255,255,255。\n一条 bar 就是一个完整小节。",
     ),
     # ---- 位置 ----
     "ScorePosition": (
-        "判定提示的垂直位置",
-        "打出 300/100/miss 时跳出的判定图（hitburst）的高度。",
+        "hitbursts 在哪个高度出现？",
+        "值：整数。\nhitbursts 会在舞台上垂直居中。",
     ),
     "ComboPosition": (
-        "连击数字的垂直位置",
-        "屏幕上的 combo 计数出现的高度。",
+        "连击计数器在哪个高度出现？",
+        "值：整数。\n连击计数器会在舞台上垂直居中。",
     ),
     # ---- 其他 ----
     "NoteBodyStyle": (
-        "长条身体的绘制方式",
-        "0 = 拉伸填满；1 = 按头部贴图高度从上往下平铺；2 = 从下往上。\n"
-        "lazer 与 stable 对它的解释略有差异。",
+        "所有长条音符的身体使用什么样式？",
+        "值：0、1 或 2。\n默认：1。\n需要皮肤版本 2.5 或更高；作用于所有列。\n"
+        "官方版本 2.5 的说明：0 = 拉伸；1 = 从顶部向下平铺；2 = 从底部向上平铺。",
     ),
     "UpsideDown": (
-        "舞台上下翻转",
-        "1 = 判定线在顶部、音符从上往下落（脚本/4K 反向玩法）。",
+        "舞台是否始终上下颠倒？",
+        "值：0 或 1。\n默认：0。\n像 DDR / StepMania 那样？",
     ),
     "KeysUnderNotes": (
-        "按键图是否被音符覆盖",
-        "0 = 按键画在音符之上；1 = 音符盖住按键。",
+        "按键经过音符时，是否会被音符遮挡？",
+        "值：0 或 1。\n默认：0。\n应视音符和按键的设计决定是否使用。",
     ),
     "WidthForNoteHeightScale": (
-        "音符高度缩放基准宽度",
-        "列宽不一致时，用它指定参考列宽，让所有音符高度一致。",
+        "各列宽度不同时，所有音符应使用什么高度？",
+        "值：数字。\n如果未定义，就使用最小列宽的高度比例。",
     ),
     "SpecialStyle": (
-        "特殊样式",
-        "0 = 无；1/2 = 左右特殊排列（视键数而定）。",
+        "这个键数使用什么 SpecialStyle（如果适用）？",
+        "值：0、1 或 2。\n默认：0。\n"
+        "0 = 无；1 = 左侧（SP）或外侧（DP）轨道；2 = 右侧（SP）或内侧（DP）轨道。\n"
+        "适用于大于 4 的偶数键数。\nDP 时以两个舞台之间的中心来判定位置。",
     ),
     "ComboBurstStyle": (
-        "连击图的出现位置",
-        "0 = 左，1 = 右，2 = 两侧。",
+        "连击爆图应在哪一侧出现？",
+        "值：0、1 或 2。\n默认：1。\n"
+        "0 = 左，1 = 右，2 = 两侧（随机）。\n单词和数字都接受。\n"
+        "在右侧半场时，连击爆图会翻转。",
     ),
     # ---- 每列字段 ----
     "Colour": (
-        "第 N 列轨道的背景色",
-        "RGBA 格式，如 0,0,0,204。轨道底色的透明度会影响背景图可见度。",
+        "该列轨道使用什么颜色？",
+        "值：RGB(a)。\n默认：0,0,0,255。\n用于指定列的背景。\n# 从 1 开始。",
     ),
     "KeyImage": (
-        "第 N 列按键图（未按下）",
-        "默认 mania-key{1,2,S}。按下状态用 KeyImage{n}D。",
+        "该列未按下的按键图文件名是什么？",
+        "值：文本（图片路径）。\n用于指定列的未按下按键图。",
     ),
     "KeyImageD": (
-        "第 N 列按键图（按下）",
-        "默认 mania-key{1,2,S}D。",
+        "该列按下的按键图文件名是什么？",
+        "值：文本（图片路径）。\n用于指定列的按下按键图。",
     ),
     "NoteImage": (
-        "第 N 列音符图",
-        "支持相对路径（本皮肤用 Assets/Notes/… 指向共享贴图库）。\n"
-        "note1/2/S 分别对应白/蓝/特殊色。",
+        "该列的音符图文件名是什么？",
+        "值：文本（图片路径）。\n用于指定列的音符图。",
     ),
     "NoteImageH": (
-        "第 N 列长条头部图",
-        "同理支持相对路径。缺失时回退到同列普通音符。",
+        "该列长条音符的头部图文件名是什么？",
+        "值：文本（图片路径）。\n用于指定列的长条音符头部图。",
     ),
     "NoteImageL": (
-        "第 N 列长条身体图",
-        "贴图会按列宽 ×1.6 缩放；本皮肤为每个宽度档预生成了 L/<宽>/ 目录。",
+        "该列长条音符的身体图文件名是什么？",
+        "值：文本（图片路径）。\n用于指定列的长条音符身体图。",
     ),
     "NoteImageT": (
-        "第 N 列长条尾部图",
-        "缺失时回退到长条头部。",
+        "该列长条音符的尾部图文件名是什么？",
+        "值：文本（图片路径）。\n用于指定列的长条音符尾部图。",
     ),
 }
 
-WIKI_URL = "https://osu.ppy.sh/wiki/en/Skinning/skin.ini/Mania"
+WIKI_URL = "https://osu.ppy.sh/wiki/en/Skinning/skin.ini#mania"
 
-# English descriptions (same keys / structure as PARAM_HELP).
+# English descriptions: official wiki wording for Questions / Value / Default / Notes.
 PARAM_HELP_EN = {
     "ColumnStart": (
-        "Distance from the left edge of the stage to the first column",
-        "Measured in the 480-high coordinate system. Smaller values push the whole playfield left.\n"
-        "This skin's formula: ColumnStart = 326 − total width ÷ 2, putting the playfield at the 16:9 golden-ratio axis.",
+        "Where does the left column start?",
+        "Value: number.\nDefault: 136.",
     ),
     "ColumnWidth": (
-        "Width of each column",
-        "Comma separated; each column may differ (e.g. 70,70,70,70). The sum is the playfield width.\n"
-        "Changing this also changes which long-note body drawer (L/<width>/) is used.",
+        "What widths do all columns have individually?",
+        "Value: comma-split list with numbers.\nDefault: 30.\n"
+        "It is suggested to keep this thin if high keycounts or wide keys are used.",
     ),
     "ColumnSpacing": (
-        "Gap between columns",
-        "Comma separated, one fewer than the column count. 0 means touching columns.\n"
-        "The 4+6K 10K layout uses negative values to overlap columns.",
+        "What is the distance between all columns individually?",
+        "Value: comma-split list with numbers.\nDefault: 0.\n"
+        "This is the spacing between the columns. The gap will be transparent.",
     ),
     "ColumnLineWidth": (
-        "Width of column separator lines",
-        "Count is columns + 1 (one at each outer edge). 0 = no separators.",
+        "How thick are the column separators individually?",
+        "Value: comma-split list with numbers.\nDefault: 2.",
     ),
     "SplitStages": (
-        "Whether to split the keys into left/right stages",
-        "1 = two separate stages with StageSeparation between them, common for 10K+ co-op charts.",
+        "Should the stage be split into 2 stages?",
+        "Value: 0 or 1.\n0 = no splitting / forced SP.\nThis value is forced, if defined.\n"
+        "Each keycount higher than 1 can be split (or merged, if count is higher than 9).",
     ),
     "StageSeparation": (
-        "Gap between the two stages",
-        "Only applies when SplitStages = 1; same unit as ColumnStart.",
+        "What distance apart should the 2 stages be when split?",
+        "Value: number.\nDefault: 40.\nThe distance between the two stages, if split.",
     ),
     "HitPosition": (
-        "Vertical position of the judgement line",
-        "0 = top of the stage, 480 = bottom. Notes are judged where they reach this line.\n"
-        "osu default is 402; this skin uses 456 (Bar) or 480 (Circle).",
+        "On which height should the judgement line be drawn at?",
+        "Value: integer.\nDefault: 402.\n"
+        "StageHint, LightingN, and LightingL are drawn at this position.",
     ),
     "LightPosition": (
-        "Vertical position of the hit light",
-        "Usually slightly larger than HitPosition (lower) so the light starts below the judgement line.",
+        "On which height should the stage lights be drawn at?",
+        "Value: integer.\nDefault: 413.\nThis is only for StageLight.",
     ),
     "JudgementLine": (
-        "Whether to draw the judgement line texture",
-        "1 = show mania-stage-hint; 0 = hide.\n"
-        "Even when hidden, the ColourLight hit light still shows.",
+        "Should an additional line be drawn above the StageHint?",
+        "Value: 0 or 1.\nThis is the hint for when the keys should be pressed.",
     ),
     "ColourJudgementLine": (
-        "Colour of the judgement line",
-        "RGB format (e.g. 255,255,255). Affects only the line itself, not the hit light.",
+        "What colour should be used for the timing line?",
+        "Value: RGB.\nDefault: 255,255,255.",
     ),
     "StageHint": (
-        "Judgement line texture path",
-        "Defaults to mania-stage-hint. Can point to a custom texture under Assets.",
+        "What is the name of the stage hint image?",
+        "Value: text (path to image).\nThis is the graphical judgement line.",
     ),
     "StageLight": (
-        "Stage light texture",
-        "mania-stage-light: the always-on glow behind each lane, usually Additive blended.",
+        "What is the name of the stage light image?",
+        "Value: text (path to image).\nThis is the column lighting.",
     ),
     "LightingN": (
-        "Single-note hit light texture",
-        "The flash shown near the judgement line when a tap note is hit (lightingN).",
+        "What is the name of the note lighting image?",
+        "Value: text (path to image).",
     ),
     "LightingL": (
-        "Hold-note hit light texture",
-        "The light used when a hold note is hit (lightingL).",
+        "What is the name of the hold note lighting image?",
+        "Value: text (path to image).",
     ),
     "LightingNWidth": (
-        "Width of the single-note hit light",
-        "Scale relative to the column width; empty means the texture's native size.",
+        "Which widths should LightingN use for all columns individually?",
+        "Value: comma-split list with numbers.\nDefault: (empty).",
     ),
     "LightingLWidth": (
-        "Width of the hold-note hit light",
-        "Scale relative to the column width; empty means the texture's native size.",
+        "Which widths should LightingL use for all columns individually?",
+        "Value: comma-split list with numbers.\nDefault: (empty).",
     ),
     "ColourLight": (
-        "Tint of the hit light",
-        "Multiplied with the light texture. Empty = no tint; white = texture colours unchanged.",
+        "What colour should be used for the column's lighting?",
+        "Value: RGB.\nDefault: 55,255,255.\nColumn specific (StageLight). # starts at 1.",
     ),
     "BarlineHeight": (
-        "Thickness of barlines",
-        "Height in the 480 coordinate system. 0 = no barlines.",
+        "How thick is the barline?",
+        "Value: number.\nDefault: 1.2.",
     ),
     "ColourBarline": (
-        "Colour of barlines",
-        "RGBA format. The last number is alpha (0-255).",
+        "What colour should be used for the bar separator?",
+        "Value: RGB(a).\nDefault: 255,255,255,255.\nA bar is one full measure.",
     ),
     "ScorePosition": (
-        "Vertical position of the judgement popup",
-        "Where the hitburst (300/100/miss image) appears.",
+        "On which height should the hitbursts appear at?",
+        "Value: integer.\nThe hitbursts will be vertically centred on the stage.",
     ),
     "ComboPosition": (
-        "Vertical position of the combo counter",
-        "Where the on-screen combo number appears.",
+        "On which height should the combo counter appear at?",
+        "Value: integer.\nThe combo counter will be vertically centred on the stage.",
     ),
     "NoteBodyStyle": (
-        "How the hold body is drawn",
-        "0 = stretch; 1 = tile from the top using the head height; 2 = tile from the bottom.\n"
-        "lazer and stable interpret this slightly differently.",
+        "What style should be used for all hold note bodies?",
+        "Value: 0, 1, or 2.\nDefault: 1.\nRequires skin version 2.5 or higher. All columns.\n"
+        "From the official 2.5 notes: 0 = stretch, 1 = cascade from top, 2 = cascade from bottom.",
     ),
     "UpsideDown": (
-        "Flip the stage vertically",
-        "1 = judgement line on top, notes fall downward (reverse / gimmick charts).",
+        "Should the stage always be upside down?",
+        "Value: 0 or 1.\nDefault: 0.\nAct like DDR/StepMania?",
     ),
     "KeysUnderNotes": (
-        "Whether notes cover the key images",
-        "0 = keys drawn above notes; 1 = notes cover keys.",
+        "Should the keys be covered by notes when passing them?",
+        "Value: 0 or 1.\nDefault: 0.\nShould be used depending on note and key designs.",
     ),
     "WidthForNoteHeightScale": (
-        "Reference width for note height scaling",
-        "When column widths differ, this width is used so all notes share the same height.",
+        "Which height should all notes have if columns have individual widths?",
+        "Value: number.\nIf not defined, the height scale of the smallest column width is used.",
     ),
     "SpecialStyle": (
-        "Special layout style",
-        "0 = none; 1/2 = left/right special column (depends on key count).",
+        "What SpecialStyle is used for this keycount if available?",
+        "Value: 0, 1, or 2.\nDefault: 0.\n"
+        "0 = none; 1 = left (SP) or outer (DP) lane; 2 = right (SP) or inner (DP) lane.\n"
+        "For even keycounts, more than 4.\nFor DP, the centre between the stages is used for determining positions.",
     ),
     "ComboBurstStyle": (
-        "Where combo bursts appear",
-        "0 = left, 1 = right, 2 = both sides.",
+        "On what side should the comboburst appear?",
+        "Value: 0, 1, or 2.\nDefault: 1.\n"
+        "0 = Left; 1 = Right; 2 = Both (random).\nYou can use the words or values, both are accepted.\n"
+        "Combobursts will be flipped on the right stage half.",
     ),
     "Colour": (
-        "Background colour of column N",
-        "RGBA format, e.g. 0,0,0,204. Its alpha affects how visible the background image is.",
+        "What colour should be used for the column's lane?",
+        "Value: RGB(a).\nDefault: 0,0,0,255.\nFor the specific column's background. # starts at 1.",
     ),
     "KeyImage": (
-        "Key image for column N (released)",
-        "Defaults to mania-key{1,2,S}. The pressed state uses KeyImage{n}D.",
+        "What is the name of the column's unpressed key image?",
+        "Value: text (path to image).\nThis is for the specific column's idle key image.",
     ),
     "KeyImageD": (
-        "Key image for column N (pressed)",
-        "Defaults to mania-key{1,2,S}D.",
+        "What is the name of the column's pressed key image?",
+        "Value: text (path to image).\nThis is for the specific column's pressed key image.",
     ),
     "NoteImage": (
-        "Note image for column N",
-        "Relative paths are supported (this skin points at Assets/Notes/…).\n"
-        "note1/2/S are the white/blue/special colours.",
+        "What is the name of the column's note image?",
+        "Value: text (path to image).\nThis is for the specific column's note image.",
     ),
     "NoteImageH": (
-        "Hold-note head image for column N",
-        "Relative paths supported. Falls back to the regular note image when missing.",
+        "What is the name of the column's hold note head image?",
+        "Value: text (path to image).\nThis is for the specific column's hold note head image.",
     ),
     "NoteImageL": (
-        "Hold-note body image for column N",
-        "The texture is scaled by column width ×1.6; this skin pre-generates L/<width>/ drawers.",
+        "What is the name of the column's hold note body image?",
+        "Value: text (path to image).\nThis is for the specific column's hold note body image.",
     ),
     "NoteImageT": (
-        "Hold-note tail image for column N",
-        "Falls back to the head image when missing.",
+        "What is the name of the column's hold note tail image?",
+        "Value: text (path to image).\nThis is for the specific column's hold note tail image.",
     ),
 }
-
-# stable 与 lazer 行为不同的字段（来源：osu-skin-skills 的 stable-vs-lazer.md）
-CLIENT_DIFF = {
-    "NoteBodyStyle": (
-        "stable：0 = 拉伸，1 = 从顶平铺，2 = 从底平铺（默认 1）。\n"
-        "lazer：0 = 拉伸；其它值一律按从顶平铺处理（独立实现）。\n"
-        "未配置时 lazer 在 Version < 2.5 用拉伸，>= 2.5 用非 0 分支。"
-    ),
-    "JudgementLine": (
-        "lazer 未配置时默认显示判定线；stable 未配置时不显示。\n"
-        "想两个客户端一致，就显式写 1 或 0。"
-    ),
-    "LightFramePerSecond": (
-        "lazer 未配置时按 60 处理；配置 <= 0 时按 24 处理。stable 无此默认。"
-    ),
-    "ScorePosition": (
-        "stable 未配置默认 325；lazer 未配置默认 300。\n"
-        "lazer 的判定图片实际读取这个值。"
-    ),
-    "ColourHold": (
-        "lazer 能解析并保留这个字段，但当前渲染不使用它——按 stable 专属处理。"
-    ),
-    "SpecialStyle": (
-        "lazer 只为导入/导出稳定性保存这个字段，当前不实现对应的 mania 渲染。"
-    ),
-    "ColumnStart": (
-        "lazer 对部分 stable 专属布局字段（ColumnStart / ColumnRight / "
-        "SplitStages / SpecialStyle）没有等价实现，切到 lazer 可能看到位置差异。"
-    ),
-}
-
-
-# English versions of the stable/lazer differences.
-CLIENT_DIFF_EN = {
-    "NoteBodyStyle": (
-        "stable: 0 = stretch, 1 = tile from top, 2 = tile from bottom (default 1).\n"
-        "lazer: 0 = stretch; any other value tiles from the top (separate implementation).\n"
-        "When unset, lazer stretches for Version < 2.5 and uses the non-zero branch for >= 2.5."
-    ),
-    "JudgementLine": (
-        "lazer shows the judgement line by default when unset; stable hides it.\n"
-        "Write 1 or 0 explicitly to make both clients agree."
-    ),
-    "LightFramePerSecond": (
-        "lazer treats unset as 60 and <= 0 as 24. stable has no such default."
-    ),
-    "ScorePosition": (
-        "stable default is 325 when unset; lazer default is 300.\n"
-        "lazer actually reads this value for the hitburst."
-    ),
-    "ColourHold": (
-        "lazer parses and preserves this field but does not render it — treat it as stable-only."
-    ),
-    "SpecialStyle": (
-        "lazer stores this field for import/export stability and does not implement the mania layout."
-    ),
-    "ColumnStart": (
-        "lazer has no equivalent for some stable-only layout fields (ColumnStart / ColumnRight / "
-        "SplitStages / SpecialStyle), so positions may differ in lazer."
-    ),
-}
-
-
-def client_diff_for(key: str, lang=None):
-    """返回字段的 stable/lazer 差异说明（没有则 None）。"""
-    from data.i18n import get_lang
-    lang = lang or get_lang()
-    table = CLIENT_DIFF if lang == "zh" else CLIENT_DIFF_EN
-    if key in table:
-        return table[key]
-    import re
-    base = re.sub(r"\d+", "", key)
-    if base in table:
-        return table[base]
-    return None
 
 
 def help_for(key: str, lang=None):

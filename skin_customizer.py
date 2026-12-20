@@ -75,7 +75,7 @@ if _HERE not in sys.path:
 try:
     from data.ini_model import SkinIni
     from data.commands import NOTE_LAYOUT
-    from data.param_help import WIKI_URL, help_for, client_diff_for
+    from data.param_help import WIKI_URL, help_for
     from data import tweaks as _tw
     from data import judge_rings as _jr
     from data import judge_outline as _jo
@@ -83,7 +83,6 @@ try:
     from data import note_studio as _ns
     from data import note_studio_ui as _ns_ui
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
-    from data.catalog import Catalog
     from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
 except ImportError:
@@ -5748,6 +5747,14 @@ class SkinEditorTab(ttk.Frame):
         self.edit_entry.pack(side="left", fill="x", expand=True)
         self.edit_entry.bind("<Return>", lambda e: self.apply_edit())
         tk.Button(row, text=t("Apply"), command=self.apply_edit).pack(side="left", padx=(4, 0))
+        nrow = tk.Frame(edit)
+        nrow.pack(fill="x", pady=(3, 0))
+        tk.Label(nrow, text=t("Remark:")).pack(side="left")
+        self.note_var = tk.StringVar()
+        self.note_entry = tk.Entry(nrow, textvariable=self.note_var)
+        self.note_entry.pack(side="left", fill="x", expand=True, padx=(4, 0))
+        self.note_entry.bind("<Return>", lambda e: self.apply_note())
+        tk.Button(nrow, text=t("Save remark"), command=self.apply_note).pack(side="left", padx=(4, 0))
 
         # ColumnWidth 一键生成器：仅在选中 ColumnWidth 行时显示在编辑框下方
         self._cw_gen_frame = tk.Frame(edit)
@@ -5768,29 +5775,21 @@ class SkinEditorTab(ttk.Frame):
                                      wraplength=540)
         self._cw_gen_hint.pack(fill="x", pady=(2, 0))
 
-        table_area = tk.Frame(tree_frame)
-        table_area.pack(fill="both", expand=True)
-        notes_box = tk.LabelFrame(table_area, text=t("Remark"))
-        notes_box.pack(side="right", fill="y", padx=(8, 0))
-        tk.Label(notes_box, text=t("HitPosition / LightPosition: equal by default. Changing HitPosition also changes "
-                                   "LightPosition to the same value; changing LightPosition leaves HitPosition unchanged."),
-                 fg="#333333", font=("Segoe UI", 9), justify="left", anchor="nw",
-                 wraplength=170).pack(fill="x", padx=6, pady=(4, 6))
-        tree_holder = tk.Frame(table_area)
-        tree_holder.pack(side="left", fill="both", expand=True)
-        self.tree = ttk.Treeview(tree_holder, columns=("value",), show="tree headings",
+        self.tree = ttk.Treeview(tree_frame, columns=("value", "remark"), show="tree headings",
                                  height=20)
         self.tree.heading("#0", text=t("Field"))
         self.tree.heading("value", text=t("Value"))
+        self.tree.heading("remark", text=t("Remark"))
         self.tree.column("#0", width=180)
-        self.tree.column("value", width=140)
-        sb = ttk.Scrollbar(tree_holder, orient="vertical", command=self.tree.yview)
+        self.tree.column("value", width=100)
+        self.tree.column("remark", width=270, stretch=True)
+        sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.tag_configure("missing", foreground="#c62828")
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_select())
-        self.tree.bind("<Double-1>", lambda e: self._edit_dialog())
+        self.tree.bind("<Double-1>", self._on_tree_double_click)
         self._item_keys = {}
         self._edit_key = None
 
@@ -5847,14 +5846,6 @@ class SkinEditorTab(ttk.Frame):
             except Exception:
                 pass
             self._aspect_trace = None
-        cat = getattr(self, "_catalog", None)
-        if cat is not None:
-            try:
-                cat.close()
-            except Exception:
-                pass
-            self._catalog = None
-
     def _schedule_sash(self, delay):
         if getattr(self, "_destroyed", False):
             return
@@ -5922,6 +5913,7 @@ class SkinEditorTab(ttk.Frame):
         self._pending.clear()
         self._edit_key = None
         self.edit_var.set("")
+        self.note_var.set("")
         self.edit_label.configure(text=t("Edit the selected parameter above"), fg="#666")
         self.render()
         self.fill_params()
@@ -5937,6 +5929,7 @@ class SkinEditorTab(ttk.Frame):
         self._pending.clear()
         p = self.ini_path()
         self._ini = SkinIni.load(p) if os.path.isfile(p) else None
+        self._seed_rule_remarks()
         if self.preview is not None:
             self.preview.files.root = self.app.output_root
             self.preview.files.scan()
@@ -5950,7 +5943,45 @@ class SkinEditorTab(ttk.Frame):
             self._syncing_layout = False
         self.render()
         self.fill_params()
+        self.note_var.set("")
         self._update_cw_generator_visibility()
+
+    def _rule_remarks(self):
+        return {
+            "HitPosition": t("Same as LightPosition; editing this updates both."),
+            "LightPosition": t("Changing this leaves HitPosition unchanged."),
+        }
+
+    def _seed_rule_remarks(self):
+        """把 HitPosition/LightPosition 的行尾规则备注补进还没有行尾 // 的 [Mania] 段。"""
+        ini = self._ini
+        if ini is None:
+            return
+        remarks = self._rule_remarks()
+        old_hit_texts = {
+            "默认与 LightPosition 相同；改这里，LightPosition 同步。",
+            "Same as LightPosition by default; changing this also updates LightPosition.",
+        }
+        changed = False
+        for sec in ini.mania_sections():
+            for key, note in remarks.items():
+                for e in sec.entries:
+                    if e.is_comment or e.key.lower() != key.lower():
+                        continue
+                    if not e.has_comment:
+                        sec.set_comment(key, note)
+                        changed = True
+                    elif key == "HitPosition" and e.comment in old_hit_texts and e.comment != note:
+                        sec.set_comment(key, note)
+                        changed = True
+                    break
+        if not changed:
+            return
+        try:
+            with self.app.change("ini.remarks.default", t("Add HitPosition/LightPosition rule remarks")):
+                ini.save(self.ini_path())
+        except Exception:
+            pass
 
     def _sync_four_six_from_ini(self):
         sec10 = self._ini.mania_for(10) if self._ini is not None else None
@@ -6175,11 +6206,11 @@ class SkinEditorTab(ttk.Frame):
                     return True
         return False
 
-    def _insert_param(self, parent, key, value):
+    def _insert_param(self, parent, key, value, remark=""):
         exists = self._value_exists(key, value)
         text = value if value is not None else "—"
         tags = () if exists else ("missing",)
-        iid = self.tree.insert(parent, "end", text=key, values=(text,), tags=tags)
+        iid = self.tree.insert(parent, "end", text=key, values=(text, remark), tags=tags)
         self._item_keys[iid] = key
         return iid
 
@@ -6194,29 +6225,31 @@ class SkinEditorTab(ttk.Frame):
             if k in self._pending:
                 return self._pending[k]
             return sec.get(k)
+        def _remark(k):
+            return sec.get_comment(k)
 
         for group, fields in self.PARAM_GROUPS:
-            parent = self.tree.insert("", "end", text=t(group), open=True, values=("",))
+            parent = self.tree.insert("", "end", text=t(group), open=True, values=("", ""))
             for key in fields:
-                self._insert_param(parent, key, _val(key))
+                self._insert_param(parent, key, _val(key), _remark(key))
             if group == "Tracks":
                 for i in range(self._keys()):
                     key = "Colour%d" % (i + 1)
-                    self._insert_param(parent, key, _val(key))
+                    self._insert_param(parent, key, _val(key), _remark(key))
             if group == "Light":
                 for i in range(self._keys()):
                     key = "ColourLight%d" % (i + 1)
-                    self._insert_param(parent, key, _val(key))
+                    self._insert_param(parent, key, _val(key), _remark(key))
             if group == "Note images":
                 for i in range(self._keys()):
                     for suffix in ("", "H", "L", "T"):
                         key = "NoteImage%d%s" % (i, suffix)
-                        self._insert_param(parent, key, _val(key))
+                        self._insert_param(parent, key, _val(key), _remark(key))
             if group == "Key images":
                 for i in range(self._keys()):
                     for suffix in ("", "D"):
                         key = "KeyImage%d%s" % (i, suffix)
-                        self._insert_param(parent, key, _val(key))
+                        self._insert_param(parent, key, _val(key), _remark(key))
 
     # -- 参数编辑 ----------------------------------------------------------
     def _edit_dialog(self):
@@ -6238,6 +6271,38 @@ class SkinEditorTab(ttk.Frame):
         self.edit_var.set(val)
         self.apply_edit()
 
+    def _on_tree_double_click(self, event):
+        if self.tree.identify("region", event.x, event.y) != "cell":
+            return "break"
+        iid = self.tree.identify_row(event.y)
+        if not iid or iid not in self._item_keys:
+            return "break"
+        self.tree.selection_set(iid)
+        self._on_select()
+        if self.tree.identify_column(event.x) == "#2":
+            self._edit_note_dialog()
+        else:
+            self._edit_dialog()
+        return "break"
+
+    def _edit_note_dialog(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        key = self._item_keys.get(sel[0])
+        if not key:
+            return
+        sec = self._section()
+        cur = sec.get_comment(key) if sec is not None else ""
+        note = simpledialog.askstring(
+            t("Edit remark for %s") % key,
+            t("Remark (saved after // in skin.ini; empty clears it)"),
+            initialvalue=cur, parent=self)
+        if note is None:
+            return
+        self.note_var.set(note)
+        self.apply_note()
+
     def _on_select(self):
         sel = self.tree.selection()
         if not sel:
@@ -6257,6 +6322,7 @@ class SkinEditorTab(ttk.Frame):
             self.edit_var.set(val if val is not None else "")
         finally:
             self._suppress_edit = False
+        self.note_var.set(sec.get_comment(key) if sec is not None else "")
         self.edit_entry.focus_set()
         self._show_help(key)
         self._update_cw_generator_visibility()
@@ -6268,15 +6334,6 @@ class SkinEditorTab(ttk.Frame):
             self.doc_title.configure(text=key)
             self.doc_sub.configure(text=summary)
             parts = [body]
-            default = self._catalog_default(key)
-            if default:
-                parts.append("")
-                parts.append(t("osu official default: %s") % default)
-            diff = client_diff_for(key)
-            if diff:
-                parts.append("")
-                parts.append(t("【stable / lazer differences】"))
-                parts.append(diff)
             parts.append("")
             parts.append(t("Reference: %s") % WIKI_URL)
             content = "\n".join(parts)
@@ -6288,14 +6345,6 @@ class SkinEditorTab(ttk.Frame):
         self.doc_text.delete("1.0", "end")
         self.doc_text.insert("1.0", content)
         self.doc_text.configure(state="disabled")
-
-    def _catalog_default(self, key):
-        try:
-            if not hasattr(self, "_catalog"):
-                self._catalog = Catalog()
-            return self._catalog.default_for(key)
-        except Exception:
-            return None
 
     def _on_edit_text(self, *a):
         """编辑框内容变化：暂存到 pending 并立即反映到预览（不写 ini）。"""
@@ -6313,6 +6362,25 @@ class SkinEditorTab(ttk.Frame):
             if k == key:
                 self.tree.set(iid, "value", value or "—")
                 break
+
+    def apply_note(self):
+        key = self._edit_key
+        if not key or self._ini is None:
+            return
+        sec = self._section()
+        if sec is None:
+            return
+        try:
+            with self.app.change("ini.remark", t_pair_lang("Edit skin.ini remark: %s", (key,), (key,))):
+                if not sec.set_comment(key, self.note_var.get()):
+                    messagebox.showinfo(t("Remark"), t("This parameter has no line in the current [Mania] section yet. Set its value first."), parent=self)
+                    return
+                self._ini.save(self.ini_path())
+        except Exception as e:
+            messagebox.showerror(t("Apply failed"), str(e))
+            return
+        self.reload_ini()
+        self.app.set_status(t("Skin Editor: remark saved for %s") % key)
 
     def apply_edit(self):
         key = self._edit_key

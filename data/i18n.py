@@ -67,8 +67,6 @@ _ZH = {
     "Edit %s": "编辑 %s",
     "New value (empty = remove the line, back to osu default)":
         "新值（留空 = 删除该行，回到 osu 默认）",
-    "osu official default: %s": "osu 官方默认值：%s",
-    "【stable / lazer differences】": "【stable / lazer 差异】",
     "(no help yet)": "（暂无说明）",
     "This field has no notes yet.\n\nosu official wiki:\n%s":
         "这个字段还没有整理说明。\n\nosu 官方 wiki：\n%s",
@@ -426,7 +424,15 @@ _ZH = {
     "Existing palette": "已有配色",
     "Edit from an existing palette:": "在已有配色基础上编辑：",
     "Remark": "备注",
-    "HitPosition / LightPosition: equal by default. Changing HitPosition also changes LightPosition to the same value; changing LightPosition leaves HitPosition unchanged.": "HitPosition / LightPosition：默认相同。改 HitPosition 时，LightPosition 同步为相同值；改 LightPosition 时，HitPosition 不变。",
+    "Remark:": "备注：",
+    "Save remark": "保存备注",
+    "Same as LightPosition; editing this updates both.": "默认同 LightPosition；改这里它也同步。",
+    "Changing this leaves HitPosition unchanged.": "改这里不会改 HitPosition。",
+    "Add HitPosition/LightPosition rule remarks": "补充 HitPosition/LightPosition 规则备注",
+    "Edit remark for %s": "编辑 %s 的备注",
+    "Remark (saved after // in skin.ini; empty clears it)": "备注（写在 skin.ini 的 // 后面；留空即清除）",
+    "This parameter has no line in the current [Mania] section yet. Set its value first.": "当前 [Mania] 段还没有这条参数的行；请先设置它的值，再写备注。",
+    "Skin Editor: remark saved for %s": "皮肤编辑器：已保存 %s 的备注",
     "Skin Editor: HitPosition = %s; LightPosition follows to %s (saved)": "皮肤编辑器：HitPosition = %s；LightPosition 同步为 %s（已保存）",
     "Default: Note H is saved to the Tap shape. Tick the box to include H when saving an LN shape.": "默认：Note H 存入 Tap 形状；勾选复选框后保存 LN 形状，Note H 一并存入 LN。",
 }

@@ -101,6 +101,7 @@
 - **Circle 两套**属于总轨定宽家族，但用的是 **480 基准**：总宽 = `480 × 0.618 ≈ 296.6`（1–9K）/ 双倍（10–18K），所以 4K = 74 宽 / 起点 178，HitPosition 475。
 - **For Mapper** 属于单轨定宽家族，但用的是 **33 窄轨**：每轨恒 33 宽，1–16K 居中、17/18K 贴右，避免超出 5:4 舞台；HitPosition 475。
 - 上面两种是**预设自带的特殊几何**；`.ini 编辑器` 的 `Apply Layout` 与列宽生成器的通用基准仍是 Fixed Lane 57 与 Fixed Playfield 456×0.618（详见第三档）。
+- **预设里的 LightPosition 已统一：** 9 套预设共 162 个 `[Mania]` 段现均满足 `LightPosition` == 同段 `HitPosition`。本次只改有差异的 `Default - Circle`、`For LN WALL player - Circle`、`test` 三个预设各 18 段、共 54 处，把 `LightPosition` 从 480 改为 475；其余 6 套原本相等、未改；`HitPosition`、`preset.json` 和其它值/文件均未改。这只统一预设：当前皮肤的 `skin.ini` 仍以当前值为准，打开编辑器不会自动改它的值，改 `HitPosition` 时才会把 `LightPosition` 同步。
 - 随包的 8 套默认预设保存的都是**横线判定线**。想要环形判定线：先套用预设，再到第三档「贴图调整」页的「判定线样式」板块选 **环形判定线样式** 点该板块的「应用」；想以后一键复用，按下面「保存自己的搭配」另存预设（记得勾 `skin.ini`）。
 - 这 8 套是**旧格式随包预设**，仍能一键应用，内部走旧的 `palette / tap / ln` 路径与兼容素材。表中的 Tap/LN 组合名是它们保存的旧组合（如 `LN&Tap- circle`、`Tap- o2jam`），不是新版形状库的通用形状清单。`O2jam style` 也可作为固定彩色位图的**专用方案**使用：不参与配色、描边或形状替换。
 
@@ -276,18 +277,14 @@
 
 ### .ini 编辑器（.ini editor）
 
-左边是**实时预览**；右边上方是**参数表区域**，下方是**参数说明**。参数表区域左侧是带滚动条的**参数树**，右侧固定着一个 `备注` 小框；选中参数后的编辑框在参数树下方。
-
-**备注栏：** `备注` LabelFrame 在参数树右侧（不是预览左侧，也不是底部参数说明区）；它始终显示下面这条规则，不依赖当前选中的行。顶部工具行、预览与底部参数说明保持不变。
-
-> HitPosition / LightPosition：默认相同。改 HitPosition 时，LightPosition 同步为相同值；改 LightPosition 时，HitPosition 不变。
+左边是**实时预览**；右边上方是**参数表区域**，下方是**参数说明**。参数表区域的参数树是 Treeview 三列：左侧树列 `字段`（Field）、中间 `值`（Value）、右侧 `备注`（Remark）；备注与参数行绑定、每行显示该行自己的备注。选中参数后的值/备注编辑区在参数树下方，底部参数说明保持不变。
 
 **顶部控件：**
 
 | 控件/按钮 | 作用 |
 |---|---|
 | **键数（Keys）** | 1–18K；切换后预览与右侧参数表都切到该键数的 `[Mania]` 段 |
-| **客户端（Client）** | `stable` / `lazer`（影响部分参数说明与提示） |
+| **客户端（Client）** | `stable` / `lazer` 下拉；参数说明只按官方 wiki，不随此选择区分 |
 | **画面比例（Aspect）** | 预览屏幕宽高比：`16:9` `16:10` `4:3` `5:4` `5:3` `25:16`，也可手输 `1600x1024` / `1.5625` |
 | **布局（Layout）** | 选择 **应用布局** / **列宽一键生成器** 使用的基准：`Fixed Lane` / `Fixed Playfield`（见下表）；不识别当前 ini，也不自动改预览或文件 |
 | **4+6K** | 配合上述按钮：仅 10K 使用 4+6 特殊布局（10 轨 100 宽 + 负间距重叠）。打开/刷新 ini 时会反映文件里 10K 是否已有负 `ColumnSpacing`；Layout 下拉不自动同步 |
@@ -311,7 +308,7 @@
 
 **参数表操作：**
 
-- **点一行**：下方出现该参数的编辑框 + 参数说明（含 osu 官方默认值、stable/lazer 差异）。
+- **点一行**：下方出现该参数的编辑框 + 官方 wiki 参数说明。说明覆盖 34 个字段，只基于 osu! 官方 wiki 的 `Skinning/skin.ini` 的 `[Mania]` 小节（ppy/osu-wiki `wiki/Skinning/skin.ini/en.md`；中文为官方英文原文的翻译）：字段名 + 官方问题摘要 + 官方 Value / Default / Notes（有哪项写哪项，默认值只在 wiki 明示时写入正文）+ 末尾 `参考：https://osu.ppy.sh/wiki/en/Skinning/skin.ini#mania`。不再自动追加额外的默认值行，也没有单独的客户端差异段。
 - **改值**：预览立即变化（暂存），**但不写文件**；其中改 `HitPosition` 时，暂存/预览还会即时镜像 `LightPosition`（见下方联动）。
 - **按 `应用`（参数区）或回车**：把该值写入根目录 `skin.ini` 的当前键数段（通常只改这一行，其余格式保留；`HitPosition` 例外，会同时写 `LightPosition`，见下方联动）。
 - **切换键数 / 刷新**：未应用的暂存会被清空（切换 Layout / 4+6K 只更新生成器提示，不清暂存）。
@@ -324,12 +321,20 @@
 
 > 改完参数记得按 `应用`，否则只是预览；切换键数或刷新会清空暂存（切换 Layout / 4+6K 不会）。
 
+**备注列与行尾 `//` 备注：**
+
+- **编辑方式：** 选中一行会同时载入该行的值编辑框和 `备注：` 输入框（备注输入在值输入框和 `应用` 下方，旁边是 `保存备注` 按钮）。在 `备注：` 里输入后按回车或点 `保存备注`，即写入该行备注并刷新；双击参数行的 `备注` 列会弹出预填当前备注的编辑框（双击 `值` 列仍然是改值）。底部输入和弹窗最终都走同一保存逻辑。
+- **保存在行尾 `//`：** 备注写入 `skin.ini` 对应参数行的行尾 `//` 后，例如 `   HitPosition: 475 // ...`、`   ColumnWidth: 74,74,74,74 // ...`；解析器把行尾 `//` 后的文字作为该行备注保留（不是丢掉）。未改动的行保持原文；改值后重写该行也会保留它原有的 `//` 备注。备注文字里再出现 `//` 时，只有第一个 `//` 是分隔符，后面的都保留；备注不允许换行（输入框/弹窗为单行，换行会变成空格）。
+- **每行可写，但仅限当前 `[Mania]` 段已有该参数行的参数：** 备注按当前 Keys 对应的 `[Mania]` 段读写，切换 Keys / 刷新后只显示该段自己的行尾备注。若该行显示 `—`（这一段还没写这个参数行），点保存备注会提示先设置该行的值，不会凭空造出新行。
+- **空备注：** 保存空备注后，该行保留一个空的 ` //` 标记，备注列显示空白；这用来区分“用户明确清空过”与“从未有过备注”，也避免默认规则备注以后被自动补回来。之后再写备注可正常覆盖。
+- **默认规则备注（首次打开编辑器自动写入）：** 第一次打开 `.ini 编辑器`（`reload_ini`）时，会对现有每个 `[Mania]` 段里的 `HitPosition` 与 `LightPosition` 行，在该行还没有行尾 `//` 时补上默认规则备注并写入 `skin.ini`（一次迁移）。已有自定义行尾备注的行不覆盖，也不会改任何参数的值；但旧版自动写入的较长默认 HitPosition 备注若仍在，会在下次 `reload_ini` 时迁移为上面的短句，用户自己改过的备注不动。中文默认：HitPosition 行 `默认同 LightPosition；改这里它也同步。`、LightPosition 行 `改这里不会改 HitPosition。`；English defaults：HitPosition 行 `Same as LightPosition; editing this updates both.`、LightPosition 行 `Changing this leaves HitPosition unchanged.`。它们就是实际写入的行尾 `//` 备注。
+
 **HitPosition / LightPosition 联动（仅 .ini 编辑器手动编辑）：**
 
-- **改 HitPosition：** 在编辑框输入时（普通文本编辑与双击弹窗编辑最终都走同一 `_on_edit_text` / `apply_edit`），暂存（pending）与预览立即把 `LightPosition` 镜像为同一个值，参数树里两行也即时显示这个新值，但尚未写入 `skin.ini`。点 `应用` 后，同时把 `[Mania]` 的 `HitPosition` 与 `LightPosition` 写成新值；状态栏为 `皮肤编辑器：HitPosition = %s；LightPosition 同步为 %s（已保存）`（English: `Skin Editor: HitPosition = %s; LightPosition follows to %s (saved)`）。
+- **改 HitPosition：** 在编辑框输入时（普通文本编辑与双击弹窗编辑最终都走同一 `_on_edit_text` / `apply_edit`），暂存（pending）与预览立即把 `LightPosition` 镜像为同一个值，参数树里两行也即时显示这个新值，但尚未写入 `skin.ini`。点 `应用` 后，同时把 `[Mania]` 的 `HitPosition` 与 `LightPosition` 写成新值；状态栏为 `皮肤编辑器：HitPosition = %s；LightPosition 同步为 %s（已保存）`（English: `Skin Editor: HitPosition = %s; LightPosition follows to %s (saved)`）。改值后两行各自原有的行尾 `//` 备注都会保留（例如 `HitPosition` 改成 470 后，仍带各自的默认规则备注）。
 - **清空 HitPosition：** 把 `HitPosition` 清空再应用（空值 = 删除该行）时，`LightPosition` 行也一起移除，两行一起回到默认缺失状态；之后再设置 `HitPosition` 会再次同时写入两者。
 - **改 LightPosition：** 只改 `LightPosition` 自己，**不反向改 `HitPosition`**；实时暂存（pending）与参数树里 `HitPosition` 保持原值，写盘只写 `LightPosition`；状态栏仍是普通提示，例如 `皮肤编辑器：LightPosition = 460（已保存）`（English: `Skin Editor: LightPosition = 460 (saved)`）。
-- **“默认相同”不等于强制改旧值：** 打开编辑器时不会自动改写已有 `skin.ini` 中的不同值（例如已有的 475 / 480 差值会原样保留）；只有实际编辑 `HitPosition` 并应用时，才把两者同步为相同值。之后仍可单独改 `LightPosition`，让两者再次不同。
+- **“默认相同”不等于强制改旧值：** 打开编辑器时不会自动把已有 `skin.ini` 里的不同值改成相同（例如已有的 475 / 480 差值会原样保留）；首次补默认规则备注只写行尾 `//` 注释，不改任何参数值；只有实际编辑 `HitPosition` 并应用时，才把两者同步为相同值。之后仍可单独改 `LightPosition`，让两者再次不同。
 - 只有 `.ini 编辑器` 的手动编辑新增这条联动；常规参数仍只写当前行，其它模块（`应用布局`、环形判定线、ColumnWidth 生成器等）不变。
 
 **ColumnWidth 一键生成器：**

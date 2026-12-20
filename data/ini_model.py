@@ -23,11 +23,16 @@ class Entry:
     raw: str = ""            # 原始行文本；未修改时原样回写
     indent: str = ""         # 原行前导空白，改字段时保留缩进
     is_comment: bool = False
-    dirty: bool = False      # set() 改过 -> 序列化时按 key/value 重新生成
+    dirty: bool = False      # set()/set_comment() 改过 -> 序列化时按 key/value/comment 重新生成
+    comment: str = ""        # 行尾 // 后面的备注文字（不含 //）
+    has_comment: bool = False  # 原行/已写行是否有行尾 //；空备注写成 " //"
 
     def text(self) -> str:
         if self.dirty:
-            return "%s%s: %s" % (self.indent, self.key, self.value) if self.key else self.value
+            line = "%s%s: %s" % (self.indent, self.key, self.value) if self.key else self.value
+            if self.has_comment:
+                line += " //" + ((" " + self.comment) if self.comment else "")
+            return line
         return self.raw
 
 
@@ -51,6 +56,26 @@ class Section:
                 e.dirty = True
                 return
         self.entries.append(Entry(key=key, value=str(value), dirty=True))
+
+    def get_comment(self, key: str) -> str:
+        low = key.lower()
+        for e in self.entries:
+            if not e.is_comment and e.key.lower() == low:
+                return e.comment
+        return ""
+
+    def set_comment(self, key: str, comment: str) -> bool:
+        """设置一行末尾的 // 备注；即使备注为空也保留 // 标记（表示用户明确清空过）。"""
+        low = key.lower()
+        for e in self.entries:
+            if not e.is_comment and e.key.lower() == low:
+                cm = str(comment or "").replace("\r", " ").replace("\n", " ").strip()
+                if e.comment != cm or not e.has_comment:
+                    e.comment = cm
+                    e.has_comment = True
+                    e.dirty = True
+                return True
+        return False
 
     def keys(self) -> list:
         return [e.key for e in self.entries if not e.is_comment]
@@ -93,12 +118,14 @@ class SkinIni:
                 else:
                     ini.preamble.append(raw)
             elif ":" in line:
-                key, _, value = line.partition(":")
-                value = value.split("//", 1)[0].strip()
+                key, _, rest = line.partition(":")
+                value_part, sep, comment = rest.partition("//")
+                value = value_part.strip()
                 if current is not None:
                     indent = raw[:len(raw) - len(raw.lstrip())]
                     current.entries.append(
-                        Entry(key=key.strip(), value=value, raw=raw, indent=indent))
+                        Entry(key=key.strip(), value=value, raw=raw, indent=indent,
+                              comment=comment.strip() if sep else "", has_comment=bool(sep)))
                 else:
                     ini.preamble.append(raw)
             else:
