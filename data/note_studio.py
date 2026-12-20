@@ -36,6 +36,11 @@ PXU = _nc.PXU                 # 3.2 px / 逻辑单位
 BASE_W = _nc.BASE_W           # 74.0
 CANVAS_W = _nc.CANVAS_W       # 237
 LN_HEIGHT = 32800
+PERCY_MASK_NAME = "ln_percy.png"
+PERCY_DEFAULT_THROW = 95
+PERCY_MIN_THROW = 0
+PERCY_MAX_THROW = 200
+PERCY_PREVIEW_ROWS = 260
 
 TAP_TYPES = ("1", "2", "S")
 HEAD_TARGETS = ("1H", "2H", "SH")
@@ -212,12 +217,69 @@ def load_mask(name):
     return arr
 
 
+def _percy_throw_rows(mask, throw_px, rows=None):
+    """Move Percy's tapered tail cap so ``throw_px`` transparent rows precede it.
+
+    ``rows`` limits the copy for the small preview; the full render keeps all 32800
+    rows.  At throw=0 the cap starts at row 0; at the legacy value 95 it is the
+    original mask. Rows uncovered at the bottom are filled with the solid body
+    (Percy's last rows are uniform), so the image height never changes.
+    """
+    px = norm_percy_throw(throw_px)
+    h, w = mask.shape
+    out_h = h if rows is None else max(1, min(int(rows), h))
+    out = np.zeros((out_h, w), dtype=mask.dtype)
+    if px >= out_h:
+        return out
+    base_top = PERCY_DEFAULT_THROW
+    content_len = h - base_top
+    take = min(content_len, out_h - px)
+    if take > 0:
+        out[px:px + take] = mask[base_top:base_top + take]
+    if px + take < out_h:
+        out[px + take:] = mask[h - 1]
+    return out
+
+
+def percy_tail_preview(palette, throw_px, rows=PERCY_PREVIEW_ROWS,
+                       width=32, height=86, gap=10):
+    """Small RGBA preview of Percy's 1L/2L/SL tail caps for the designer panel."""
+    mask = load_mask(PERCY_MASK_NAME)
+    small = _percy_throw_rows(mask, throw_px, rows=rows)
+    lanes = []
+    for typ in TAP_TYPES:
+        key = typ + "L"
+        rgb = _fill_rgb(palette, key)
+        alpha = _fill_alpha(palette, key)
+        a = np.clip(np.round(small / 255.0 * alpha), 0, 255).astype(np.uint8)
+        arr = np.empty((small.shape[0], small.shape[1], 4), dtype=np.uint8)
+        arr[:, :, 0] = rgb[0]
+        arr[:, :, 1] = rgb[1]
+        arr[:, :, 2] = rgb[2]
+        arr[:, :, 3] = a
+        lanes.append(Image.fromarray(arr, "RGBA").resize((width, height), Image.LANCZOS))
+    out = Image.new("RGBA", (len(lanes) * width + (len(lanes) - 1) * gap, height),
+                    (0, 0, 0, 0))
+    for i, lane in enumerate(lanes):
+        out.alpha_composite(lane, (i * (width + gap), 0))
+    return out
+
+
 # --------------------------------------------------------------------------- #
 # 状态读写
 # --------------------------------------------------------------------------- #
 def _empty_state():
     return {"custom_palettes": {}, "custom_shapes": {}, "schemes": [],
             "fixed_schemes": [], "applied": {}}
+
+
+def norm_percy_throw(value, default=PERCY_DEFAULT_THROW):
+    try:
+        f = float(value)
+        v = int(default) if not math.isfinite(f) else int(round(f))
+    except (TypeError, ValueError):
+        v = int(default)
+    return max(PERCY_MIN_THROW, min(PERCY_MAX_THROW, v))
 
 
 def load_state(root):
@@ -234,6 +296,8 @@ def load_state(root):
         out["fixed_schemes"] = list(st["fixed_schemes"])
     if isinstance(st.get("applied"), dict):
         out["applied"] = dict(st["applied"])
+    if "percy_throw_px" in st:
+        out["percy_throw_px"] = norm_percy_throw(st.get("percy_throw_px"))
     return out
 
 
@@ -244,12 +308,27 @@ def save_state(root, state):
         v = state.get(k)
         if v:
             keep[k] = v
+    px = norm_percy_throw(state.get("percy_throw_px"))
+    if px != PERCY_DEFAULT_THROW:
+        keep["percy_throw_px"] = px
     if any(keep.get(k) for k in ("custom_palettes", "custom_shapes", "schemes",
-                                  "fixed_schemes", "applied")):
+                                  "fixed_schemes", "applied")) or keep.get("percy_throw_px") is not None:
         d[STATE_KEY] = keep
     else:
         d.pop(STATE_KEY, None)
     _tw.save_tweaks(root, d)
+
+
+def get_percy_throw_px(root, state=None):
+    st = state if state is not None else load_state(root)
+    return norm_percy_throw(st.get("percy_throw_px"))
+
+
+def set_percy_throw_px(root, px):
+    state = load_state(root)
+    state["percy_throw_px"] = norm_percy_throw(px)
+    save_state(root, state)
+    return state["percy_throw_px"]
 
 
 # --------------------------------------------------------------------------- #
@@ -977,12 +1056,16 @@ def _ln_body_colour_key(shape, typ):
     return typ + "L"
 
 
-def render_ln_body(shape, palette, typ):
+def render_ln_body(shape, palette, typ, percy_throw_px=None):
     """渲染 LN 身体（typ: 1/2/S）；实心身体取配色 L 槽，细线形取 H 槽。"""
     mask_name = _ln_base_mask(shape)
     if not mask_name:
         return None
     mask = load_mask(mask_name)
+    if mask_name == PERCY_MASK_NAME:
+        px = PERCY_DEFAULT_THROW if percy_throw_px is None else norm_percy_throw(percy_throw_px)
+        if px != PERCY_DEFAULT_THROW:
+            mask = _percy_throw_rows(mask, px)
     if shape.get("builtin"):
         width_pct = float(shape.get("width", 95.24))
     else:
@@ -1080,9 +1163,10 @@ def _scheme_maps_for_studio(root, scheme, kind):
                 files[hrel] = _png_bytes(him)
                 head_map[typ] = "%s/%sH" % (out_dir, base)
     else:
+        percy_throw_px = get_percy_throw_px(root)
         for typ in TAP_TYPES:
             base = NOTE_BASE[typ]
-            im = render_ln_body(shape, palette, typ)
+            im = render_ln_body(shape, palette, typ, percy_throw_px=percy_throw_px)
             rel = "%s/%sL.png" % (out_dir, base)
             files[rel] = _png_bytes(im)
             body_map[typ] = "%s/%sL" % (out_dir, base)
@@ -1384,8 +1468,9 @@ def preview_overrides(root, out_dir, tap_shape=None, ln_shape=None,
     ln_shape = ln_scheme["shape"] if ln_scheme else ln_shape
     ln_palette = ln_scheme["palette"] if ln_scheme else ln_palette
     if ln_shape and ln_palette:
+        percy_throw_px = get_percy_throw_px(root, state)
         for typ in TAP_TYPES:
-            im = render_ln_body(ln_shape, ln_palette, typ)
+            im = render_ln_body(ln_shape, ln_palette, typ, percy_throw_px=percy_throw_px)
             ov[_base(typ, "L")] = _write_preview_file(out_dir, _base(typ, "L") + ".png", im)
             him = render_ln_head(ln_shape, ln_palette, typ)
             if him is not None:

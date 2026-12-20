@@ -207,6 +207,11 @@ def _valid_hex_color(text):
     return len(s) in (3, 6) and all(c in "0123456789abcdefABCDEF" for c in s)
 
 
+def _hsl_pct_text(value):
+    """HSL 输入框统一显示 0–100 的百分比数字（最多两位小数，不带 % 字符）。"""
+    return ("%.2f" % max(0.0, min(100.0, float(value)))).rstrip("0").rstrip(".")
+
+
 def _relpath_to_base(path, base):
     """Express `path` relative to `base` for storage, when possible.
 
@@ -4794,8 +4799,6 @@ class TweaksTab(ttk.Frame):
     应用会覆盖根目录文件（源 = Custom/orig 出厂快照，保证幂等）；可还原为默认。
     """
 
-    MODES = (("rgb", "RGB"), ("hsl", "HSL"), ("oklch", "OKLCH"))
-
     def __init__(self, parent, model, app, note_parent=None):
         super().__init__(parent)
         self.model = model
@@ -4821,7 +4824,6 @@ class TweaksTab(ttk.Frame):
         self._n_radius = tk.DoubleVar(value=0.0)
         self._n_opacity = tk.DoubleVar(value=100.0)
         self._n_rgb = [255, 255, 255]
-        self._n_mode = tk.StringVar(value="rgb")
         self._judge_var = tk.StringVar(value="line")
         self._sl_opacity = tk.DoubleVar(value=50.0)
         self._sl_colors = None
@@ -4863,11 +4865,10 @@ class TweaksTab(ttk.Frame):
         # ---------------- Combo ----------------
         lf_c = tk.LabelFrame(t_combo, text=t("Combo numbers (one group)"))
         lf_c.pack(fill="x", padx=8, pady=8)
-        self._c_mode = tk.StringVar(value="rgb")
         self._c_rgb = [255, 255, 255]
         self._c_alpha = tk.DoubleVar(value=100.0)
         self._c_scale = tk.DoubleVar(value=100.0)
-        self._build_color_inputs(lf_c, "combo", self._c_rgb, self._c_mode)
+        self._build_color_inputs(lf_c, "combo", self._c_rgb)
         row = tk.Frame(lf_c)
         row.pack(fill="x", padx=6, pady=(4, 0))
         tk.Label(row, text=t("Opacity:")).pack(side="left")
@@ -4892,11 +4893,10 @@ class TweaksTab(ttk.Frame):
         ttk.Combobox(top, textvariable=self._h_key, values=self._h_keys, width=6,
                      state="readonly").pack(side="left", padx=(4, 0))
         self._h_key.trace_add("write", lambda *a: self._on_hit_key())
-        self._h_mode = tk.StringVar(value="rgb")
         self._h_rgb = [255, 255, 255]
         self._h_alpha = tk.DoubleVar(value=100.0)
         self._h_scale = tk.DoubleVar(value=100.0)
-        self._build_color_inputs(lf_h, "hit", self._h_rgb, self._h_mode)
+        self._build_color_inputs(lf_h, "hit", self._h_rgb)
         row = tk.Frame(lf_h)
         row.pack(fill="x", padx=6, pady=(4, 0))
         tk.Label(row, text=t("Opacity:")).pack(side="left")
@@ -4987,8 +4987,10 @@ class TweaksTab(ttk.Frame):
         # ---------------- 素材：九格 ----------------
         mat = tk.LabelFrame(parent, text=t("Source grid — nine cells (pick a cell to edit)"))
         mat.pack(fill="x", padx=8, pady=(4, 3))
-        grid = tk.Frame(mat)
-        grid.pack(anchor="w", padx=8, pady=(3, 0))
+        mat_body = tk.Frame(mat)
+        mat_body.pack(fill="x", padx=8, pady=(3, 0))
+        grid = tk.Frame(mat_body)
+        grid.pack(side="left", anchor="nw")
         tk.Label(grid, text="", width=7).grid(row=0, column=0)
         for ci, lab in enumerate(("1", "2", "S")):
             tk.Label(grid, text=lab, font=("Segoe UI", 9, "bold")).grid(row=0, column=ci + 1, padx=2, pady=(0, 2))
@@ -5007,6 +5009,8 @@ class TweaksTab(ttk.Frame):
         self._n_ln_base_cb = ttk.Combobox(lnbase_cell, textvariable=d.ln_base, values=_ns.LN_BASE_CHOICES,
                                           width=14, state="readonly")
         self._n_ln_base_cb.pack(side="left", padx=(4, 0))
+        if hasattr(d, "build_percy_panel"):
+            d.build_percy_panel(mat_body)
         self._n_hint = tk.Label(mat, text="", anchor="w", fg="#555", justify="left", wraplength=540)
         self._n_hint.pack(anchor="w", padx=8, pady=(2, 3))
 
@@ -5020,7 +5024,7 @@ class TweaksTab(ttk.Frame):
         body_lf = tk.LabelFrame(left_col, text=t("Note body"))
         body_lf.pack(fill="x", pady=(0, 4))
         self._n_color_wrap = body_lf
-        self._build_color_inputs(body_lf, "note", self._n_rgb, self._n_mode)
+        self._build_color_inputs(body_lf, "note", self._n_rgb)
         out_lf = tk.LabelFrame(left_col, text=t("Outline"))
         out_lf.pack(fill="x")
         orow_w = tk.Frame(out_lf)
@@ -5035,6 +5039,13 @@ class TweaksTab(ttk.Frame):
         d.outline_hex_entry.pack(side="left", padx=(2, 6))
         d.outline_btn = tk.Button(orow_h, text=t("Pick…"), command=d._pick_outline)
         d.outline_btn.pack(side="left")
+        d.outline_hsl_entries = {}
+        for key in ("h", "s", "l"):
+            tk.Label(orow_h, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 4, 0))
+            entry = tk.Entry(orow_h, textvariable=d.outline_hsl[key], width=5, justify="right")
+            entry.pack(side="left", padx=(1, 0))
+            tk.Label(orow_h, text="%").pack(side="left", padx=(1, 0))
+            d.outline_hsl_entries[key] = entry
         op_lf = tk.LabelFrame(pal_cols, text=t("Opacity"))
         op_lf.pack(side="left", anchor="n", fill="y", padx=(6, 0))
         self._n_opacity_sc = self._pct_scale(op_lf, self._n_opacity,
@@ -5749,6 +5760,12 @@ class TweaksTab(ttk.Frame):
         if self._note_external:
             self._load_note_controls()
         self._load_judge()
+        d = getattr(getattr(self.app, "tab_notes", None), "designer", None)
+        if d is not None and hasattr(d, "sync_percy_controls"):
+            try:
+                d.sync_percy_controls()
+            except Exception:
+                pass
 
     def _load_controls(self):
         c = self._tp["combo"]
@@ -5771,24 +5788,30 @@ class TweaksTab(ttk.Frame):
         self._load_hit_controls()
         self._refresh("hit")
 
-    # -- 颜色输入（RGB / HSL / OKLCH） ------------------------------------- #
-    def _build_color_inputs(self, parent, prefix, rgb, mode):
-        """所有颜色入口统一只保留 Hex 输入 + 系统取色器（取色器自带 RGB/HSL 等）。"""
+    # -- 颜色输入（Hex / 取色器 + 百分比 HSL） ------------------------------ #
+    def _build_color_inputs(self, parent, prefix, rgb):
+        """Hex + 取色器，右侧直接跟 H/S/L 三个百分比输入框（各 0–100%）。"""
         self._ctrls = getattr(self, "_ctrls", {})
         ctl = {"frames": {}, "vars": {}}
         self._ctrls[prefix] = ctl
         v = ctl["vars"]
         v["hex"] = tk.StringVar(value="#ffffff")
-        # 隐藏的 RGB 数值字符串：供现有 _sync_inputs("rgb") / _on_input 同步使用，不再显示为输入框
+        # 内部 RGB 数值字符串：只用于颜色换算，不显示为输入框
         v["r"] = tk.StringVar(value="255")
         v["g"] = tk.StringVar(value="255")
         v["b"] = tk.StringVar(value="255")
+        for key, default in (("h", "0"), ("s", "0"), ("l", "100")):
+            v[key] = tk.StringVar(value=default)
         row = tk.Frame(parent)
         row.pack(fill="x", padx=6, pady=(4, 0))
         tk.Label(row, text="Hex:").pack(side="left")
         tk.Entry(row, textvariable=v["hex"], width=9).pack(side="left", padx=(2, 6))
         tk.Button(row, text=t("Pick…"), command=lambda p=prefix: self._pick(p)).pack(side="left")
-        for key in ("hex", "r", "g", "b"):
+        for key in ("h", "s", "l"):
+            tk.Label(row, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 4, 0))
+            tk.Entry(row, textvariable=v[key], width=5, justify="right").pack(side="left", padx=(1, 0))
+            tk.Label(row, text="%").pack(side="left", padx=(1, 0))
+        for key in ("hex", "h", "s", "l"):
             v[key].trace_add("write", lambda *a, p=prefix, k=key: self._on_input(p, k))
 
     def _rgb(self, prefix):
@@ -5798,79 +5821,54 @@ class TweaksTab(ttk.Frame):
             return self._h_rgb
         return self._n_rgb
 
-    def _mode(self, prefix):
-        if prefix == "combo":
-            return self._c_mode
-        if prefix == "hit":
-            return self._h_mode
-        return self._n_mode
-
     def _sync_inputs(self, prefix):
         rgb = self._rgb(prefix)
-        mode = self._mode(prefix).get()
         ctl = self._ctrls[prefix]
         prev = self._busy
         self._busy = True
         try:
             v = ctl["vars"]
-            if mode == "rgb":
-                v["hex"].set(_tw.rgb_to_hex(rgb))
-                v["r"].set(str(rgb[0])); v["g"].set(str(rgb[1])); v["b"].set(str(rgb[2]))
-            elif mode == "hsl":
-                h, s, l = _tw.rgb_to_hsl(rgb)
-                v["h"].set("%.0f" % h); v["s"].set("%.0f" % s); v["l"].set("%.0f" % l)
-            else:
-                L, C, H = _tw.rgb_to_oklch(rgb)
-                v["ok_l"].set("%.2f" % L); v["ok_c"].set("%.3f" % C); v["ok_h"].set("%.0f" % H)
+            v["hex"].set(_tw.rgb_to_hex(rgb))
+            v["r"].set(str(rgb[0])); v["g"].set(str(rgb[1])); v["b"].set(str(rgb[2]))
+            h, s, l = _tw.rgb_to_hsl(rgb)
+            v["h"].set(_hsl_pct_text(h * 100.0 / 360.0))
+            v["s"].set(_hsl_pct_text(s))
+            v["l"].set(_hsl_pct_text(l))
         finally:
             self._busy = prev
-
-    def _on_mode(self, prefix):
-        mode = self._mode(prefix).get()
-        ctl = self._ctrls[prefix]
-        for f in ctl["frames"].values():
-            f.pack_forget()
-        ctl["frames"].get(mode, ctl["frames"]["rgb"]).pack(fill="x", padx=6, pady=(4, 0))
-        self._sync_inputs(prefix)
-        self._refresh(prefix)
 
     def _on_input(self, prefix, which=None):
         if self._busy:
             return
-        mode = self._mode(prefix).get()
         v = self._ctrls[prefix]["vars"]
         rgb = self._rgb(prefix)
         try:
-            if mode == "rgb":
-                if which == "hex":
-                    if not _valid_hex_color(v["hex"].get()):
-                        return
-                    rgb[:] = list(_tw.hex_to_rgb(v["hex"].get()))
-                    self._busy = True
-                    try:
-                        v["r"].set(str(rgb[0]))
-                        v["g"].set(str(rgb[1]))
-                        v["b"].set(str(rgb[2]))
-                    finally:
-                        self._busy = False
-                else:
-                    vals = [max(0, min(255, int(float(v[k].get() or 0)))) for k in ("r", "g", "b")]
-                    rgb[:] = vals
-                    self._busy = True
-                    try:
-                        v["hex"].set(_tw.rgb_to_hex(rgb))
-                    finally:
-                        self._busy = False
-            elif mode == "hsl":
-                rgb[:] = list(_tw.hsl_to_rgb(float(v["h"].get() or 0),
-                                             float(v["s"].get() or 0),
-                                             float(v["l"].get() or 0)))
+            if which == "hex":
+                if not _valid_hex_color(v["hex"].get()):
+                    return
+                rgb[:] = list(_tw.hex_to_rgb(v["hex"].get()))
+            elif which in ("h", "s", "l"):
+                hp = float(v["h"].get() or 0)
+                sv = float(v["s"].get() or 0)
+                lv = float(v["l"].get() or 0)
+                # 三个输入框都是百分比：H% 是色相环的 0–100%，S%/L% 是饱和度/亮度。
+                rgb[:] = list(_tw.hsl_to_rgb(hp * 3.6, sv, lv))
             else:
-                rgb[:] = list(_tw.oklch_to_rgb(float(v["ok_l"].get() or 0),
-                                                float(v["ok_c"].get() or 0),
-                                                float(v["ok_h"].get() or 0)))
+                return
         except ValueError:
             return
+        self._busy = True
+        try:
+            v["r"].set(str(rgb[0])); v["g"].set(str(rgb[1])); v["b"].set(str(rgb[2]))
+            if which == "hex":
+                h, s, l = _tw.rgb_to_hsl(rgb)
+                v["h"].set(_hsl_pct_text(h * 100.0 / 360.0))
+                v["s"].set(_hsl_pct_text(s))
+                v["l"].set(_hsl_pct_text(l))
+            else:
+                v["hex"].set(_tw.rgb_to_hex(rgb))
+        finally:
+            self._busy = False
         if prefix == "hit":
             try:
                 self._hit_drafts[self._h_key.get()] = self._params("hit")

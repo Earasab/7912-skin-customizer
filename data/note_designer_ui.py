@@ -11,12 +11,19 @@ import re
 import tkinter as tk
 from tkinter import ttk, colorchooser, messagebox, simpledialog
 
+from PIL import ImageTk
+
 from data.i18n import get_lang
 from data import note_studio as ns
+from data import tweaks as _tw
 
 
 def _tr(zh, en):
     return zh if get_lang() == "zh" else en
+
+
+def _hsl_pct_text(value):
+    return ("%.2f" % max(0.0, min(100.0, float(value)))).rstrip("0").rstrip(".")
 
 
 class NoteDesignerTab(ttk.Frame):
@@ -29,7 +36,18 @@ class NoteDesignerTab(ttk.Frame):
         self.outline_color = "#ffffff"
         self.outline_hex = tk.StringVar(value=self.outline_color)
         self._outline_hex_busy = False
+        self.outline_hsl = {
+            "h": tk.StringVar(value="0"),
+            "s": tk.StringVar(value="0"),
+            "l": tk.StringVar(value="100"),
+        }
+        self._outline_hsl_busy = False
+        for key in ("h", "s", "l"):
+            self.outline_hsl[key].trace_add("write", lambda *_: self._on_outline_hsl())
         self.ln_base = tk.StringVar(value="LN- square")
+        self.percy_px_var = tk.IntVar(value=ns.PERCY_DEFAULT_THROW)
+        self._percy_photo = None
+        self._percy_panel_ready = False
         self.save_h_ln = tk.BooleanVar(value=False)
         self.edit_palette_id = None
         self._edit_placeholder = _tr("（新建配色）", "(new palette)")
@@ -52,13 +70,153 @@ class NoteDesignerTab(ttk.Frame):
         self.outline_pct.trace_add("write", lambda *_: self._refresh_preview())
         self.ln_base.trace_add("write", lambda *_: self._refresh_preview())
         self.outline_hex.trace_add("write", lambda *_: self._on_outline_hex())
+        self.sync_percy_controls()
+
+    # ------------------------------------------------------------------ #
+    # Percy 长条尾部投出像素：自定义 Note 方案页顶部右侧的独立小框
+    # ------------------------------------------------------------------ #
+    def build_percy_panel(self, parent):
+        lf = tk.LabelFrame(parent, text=_tr(
+            "Percy 长条尾部 · 投出像素（只影响 LN- percy）",
+            "Percy LN tail · inset pixels (LN- percy only)"))
+        lf.pack(side="left", anchor="nw", fill="both", expand=True, padx=(18, 0))
+        wrap = tk.Frame(lf)
+        wrap.pack(fill="both", expand=True, padx=6, pady=(3, 4))
+        self._percy_canvas = tk.Canvas(wrap, width=164, height=112, bg="#181a20",
+                                       highlightthickness=0, bd=0)
+        self._percy_canvas.pack(side="left", anchor="n")
+        right = tk.Frame(wrap)
+        right.pack(side="left", anchor="n", fill="x", expand=True, padx=(8, 0))
+        row = tk.Frame(right)
+        row.pack(anchor="w")
+        tk.Label(row, text=_tr("投出：", "Inset:")).pack(side="left")
+        self._percy_scale = tk.Scale(
+            row, from_=ns.PERCY_MIN_THROW, to=ns.PERCY_MAX_THROW, orient="horizontal",
+            variable=self.percy_px_var, resolution=1, showvalue=False, length=112,
+            highlightthickness=0, command=self._on_percy_scale)
+        self._percy_scale.pack(side="left", padx=(4, 4))
+        self._percy_val_lbl = tk.Label(row, text="95 px", width=6, anchor="w",
+                                       font=("Segoe UI", 9, "bold"))
+        self._percy_val_lbl.pack(side="left")
+        btns = tk.Frame(right)
+        btns.pack(anchor="w", pady=(5, 0))
+        tk.Button(btns, text=_tr("应用", "Apply"), command=self.apply_percy_throw,
+                  bg="#2e7d32", fg="white", padx=14, font=("Segoe UI", 9, "bold")).pack(side="left")
+        tk.Label(right, text=_tr(
+            "0 px = 零投（和其他 LN 形状顶在同一位置）；默认 95 px。\n"
+            "只重渲染 LN- percy 的 1L / 2L / SL，其他形状不受影响。",
+            "0 px = zero inset (flush with the other LN shapes); default 95 px.\n"
+            "Only LN- percy's 1L / 2L / SL are re-rendered; other shapes are untouched."),
+            fg="#666", font=("Segoe UI", 8), justify="left", wraplength=205).pack(anchor="w", pady=(5, 0))
+        self._percy_panel_ready = True
+        self.sync_percy_controls()
+        return lf
+
+    def _current_percy_palette(self):
+        try:
+            if self.tw is not None:
+                pal = self.preview_spec().get("palette")
+                if pal:
+                    return pal
+        except Exception:
+            pass
+        return ns._palette_desc(ns.BUILTIN_PALETTES["pastel"], builtin=True)
+
+    def _percy_preview_draw(self, px):
+        if not self._percy_panel_ready:
+            return
+        px = ns.norm_percy_throw(px)
+        try:
+            im = ns.percy_tail_preview(self._current_percy_palette(), px)
+            self._percy_photo = ImageTk.PhotoImage(im)
+            c = self._percy_canvas
+            c.delete("all")
+            c.create_image(82, 24, image=self._percy_photo, anchor="n")
+            c.create_line(4, 24, 160, 24, fill="#4dd0e1", dash=(4, 3), width=1)
+            c.create_text(4, 4, text=_tr("零投基准线", "zero-inset line"),
+                          fill="#4dd0e1", anchor="nw", font=("Segoe UI", 8))
+            self._percy_val_lbl.configure(text="%d px" % px)
+        except Exception:
+            try:
+                self._percy_canvas.delete("all")
+                self._percy_canvas.create_text(82, 56, text=_tr("预览不可用", "Preview unavailable"),
+                                               fill="#ffb4b4")
+            except Exception:
+                pass
+
+    def _on_percy_scale(self, value=None):
+        if not self._percy_panel_ready:
+            return
+        try:
+            px = int(round(float(value if value is not None else self.percy_px_var.get())))
+        except Exception:
+            px = ns.PERCY_DEFAULT_THROW
+        self._percy_preview_draw(px)
+
+    def sync_percy_controls(self):
+        if not self._percy_panel_ready:
+            return
+        try:
+            px = ns.get_percy_throw_px(self.app.output_root)
+        except Exception:
+            px = ns.PERCY_DEFAULT_THROW
+        try:
+            self.percy_px_var.set(px)
+        except Exception:
+            pass
+        self._percy_preview_draw(px)
+
+    def apply_percy_throw(self):
+        if not self._percy_panel_ready:
+            return None
+        try:
+            px = ns.norm_percy_throw(self.percy_px_var.get())
+        except Exception:
+            px = ns.PERCY_DEFAULT_THROW
+        root = self.app.output_root
+        note_ui = getattr(getattr(self.app, "tab_notes", None), "notes", None)
+
+        def op(r):
+            ns.set_percy_throw_px(r, px)
+            st = ns.load_state(r)
+            applied = st.get("applied") or {}
+            th, lh = ns._applied_halves(st)
+            pal = (th or lh or {}).get("palette")
+            if not pal:
+                pal = self.preview_spec().get("palette")
+            cur_ln = ns.scheme_by_id(st, applied.get("ln")) if applied.get("ln") else None
+            if cur_ln and ns._ln_base_mask(cur_ln.get("shape") or {}) == ns.PERCY_MASK_NAME:
+                ln_shape = cur_ln["shape"]
+            else:
+                ln_shape = ns._shape_choice(st, "LN- percy", "ln")
+            ln_half = ns._find_or_make_half_scheme(r, "ln", ln_shape, pal)
+            return ns.apply_schemes(r, ln_scheme_id=ln_half["id"])
+
+        label = _tr("应用 Percy 投出像素：%d px", "Apply Percy tail inset: %d px") % px
+        if note_ui is not None and hasattr(note_ui, "_finish_studio_apply"):
+            info = note_ui._finish_studio_apply(label, op, tag="notes.percy_throw.apply")
+        else:
+            info = self.app.run_apply(op, root, tag="notes.percy_throw.apply", label=label)
+        if info:
+            self.sync_percy_controls()
+            self._refresh_preview()
+        return info
 
     def _set_outline_hex(self, color):
         self._outline_hex_busy = True
+        self._outline_hsl_busy = True
         try:
             self.outline_hex.set(color)
+            try:
+                h, s, l = _tw.rgb_to_hsl(_tw.hex_to_rgb(color))
+                self.outline_hsl["h"].set(_hsl_pct_text(h * 100.0 / 360.0))
+                self.outline_hsl["s"].set(_hsl_pct_text(s))
+                self.outline_hsl["l"].set(_hsl_pct_text(l))
+            except Exception:
+                pass
         finally:
             self._outline_hex_busy = False
+            self._outline_hsl_busy = False
 
     def _on_outline_hex(self):
         if self._outline_hex_busy:
@@ -67,6 +225,28 @@ class NoteDesignerTab(ttk.Frame):
         if not re.fullmatch(r"#[0-9a-f]{6}", raw) or raw == self.outline_color:
             return
         self.outline_color = raw
+        self._set_outline_hex(raw)
+        self._refresh_preview()
+
+    def _on_outline_hsl(self):
+        if self._outline_hsl_busy:
+            return
+        try:
+            hp = float(self.outline_hsl["h"].get() or 0)
+            sv = float(self.outline_hsl["s"].get() or 0)
+            lv = float(self.outline_hsl["l"].get() or 0)
+        except ValueError:
+            return
+        rgb = _tw.hsl_to_rgb(max(0.0, min(100.0, hp)) * 3.6, sv, lv)
+        raw = _tw.rgb_to_hex(rgb)
+        if raw == self.outline_color:
+            return
+        self.outline_color = raw
+        self._outline_hsl_busy = True
+        try:
+            self.outline_hex.set(raw)
+        finally:
+            self._outline_hsl_busy = False
         self._refresh_preview()
 
     def _refresh_preview(self):
@@ -113,7 +293,11 @@ class NoteDesignerTab(ttk.Frame):
         tap = ns._tap_desc_from_controls("Custom preview Tap", controls, ow_pct, False)
         ln = ns._ln_desc_from_controls("Custom preview LN", controls, self.ln_base.get() or "LN- square",
                                        True, ow_pct)
-        return {"tap": tap, "ln": ln, "palette": palette}
+        try:
+            percy_px = ns.get_percy_throw_px(self.app.output_root)
+        except Exception:
+            percy_px = ns.PERCY_DEFAULT_THROW
+        return {"tap": tap, "ln": ln, "palette": palette, "percy_throw_px": percy_px}
 
     def load_palette(self, palette):
         """把配色文件的 9 槽颜色/不透明度 + 共享描边色/描边宽度载入现有九格控件（唯一的配色编辑器）。"""
