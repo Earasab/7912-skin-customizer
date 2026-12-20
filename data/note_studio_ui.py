@@ -116,8 +116,8 @@ class NotesTab(ttk.Frame):
         self.ln_lb.pack(fill="x", padx=0, pady=(2, 0))
         self.ln_lb.bind("<<ListboxSelect>>", lambda e: self._on_shape_select("ln"))
         tk.Label(shf, text=_tr(
-            "内置形状各负责半个轮廓；你保存的形状（如 My Shape）一次带 Tap + H + LN 两半，会同时出现在这两列。",
-            "Built-ins cover one half each; a shape you save (e.g. My Shape) carries Tap + H + LN together and appears in both columns."),
+            "内置形状各负责半个轮廓；自定义保存也只进所选那一边：Tap 轮廓存 Tap T + H；LN 轮廓存 L 身体（LN- circle / classic 自带 H，会连同 H 保存）。",
+            "Built-ins cover one half each; a custom save now goes to the chosen side only: Tap shape stores Tap T + H; LN shape stores L body (bases with own H, LN- circle / classic, store H too)."),
             fg="#666", font=("Segoe UI", 8), justify="left", wraplength=545).pack(anchor="w", padx=6, pady=(2, 0))
         shrow = tk.Frame(shf); shrow.pack(fill="x", padx=4, pady=(2, 3))
         tk.Button(shrow, text=_tr("应用形状", "Apply shape"), command=self.apply_shape,
@@ -769,9 +769,9 @@ class NotesTab(ttk.Frame):
         designer.load_palette(blank)
         ws.show_designer()
         self.app.set_status(_tr(
-            "已在「自定义 Note 方案」的九格载入新的默认配色（全白 100%）；改完颜色/不透明度/描边后，用「保存当前设计为… → 配色」保存。",
+            "已在「自定义 Note 方案」的九格载入新的默认配色（全白 100%）；改完颜色/不透明度/描边后，用「保存配色」保存。",
             "A fresh default palette (white, 100%) is loaded into the nine-grid in Custom Note schemes; after editing colours, opacity "
-            "or outline, save it with “Save current design as… → palette”."))
+            "or outline, save it with “Save palette”."))
 
     def edit_current_palette(self):
         pal = ns.palette_by_id(self._state(), self.palette_id)
@@ -784,9 +784,9 @@ class NotesTab(ttk.Frame):
         designer.load_palette(pal)
         ws.show_designer()
         self.app.set_status(_tr(
-            "已把配色「%s」载入「自定义 Note 方案」的九格；改颜色/不透明度/描边后，用「保存当前设计为… → 配色」保存为新配色。",
+            "已把配色「%s」载入「自定义 Note 方案」的九格；改颜色/不透明度/描边后，用「保存配色」保存为新配色。",
             "Loaded palette “%s” into the nine-grid in Custom Note schemes; edit colours, opacity or outline, then save it "
-            "with “Save current design as… → palette” as a new palette.") % pal["name"])
+            "with “Save palette” as a new palette.") % pal["name"])
 
     def import_palette(self):
         p = filedialog.askopenfilename(title=_tr("导入配色 JSON", "Import palette JSON"),

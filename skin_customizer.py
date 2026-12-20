@@ -2907,8 +2907,8 @@ class App(tk.Tk):
             self.tab_design = None
             self.tab_tweaks = TweaksTab(self.notebook, self.model, self)
         # 「百分比」「选择模组」不再是一级标签，直接嵌入「贴图调整」滚动页顶部
-        self.tab_sp = self.tab_tweaks.add_top_panel(ScorePercentTab)
-        self.tab_sm = self.tab_tweaks.add_top_panel(SelectionModTab)
+        self.tab_sp = self.tab_tweaks.add_top_panel(ScorePercentTab, t("Score Percent"))
+        self.tab_sm = self.tab_tweaks.add_top_panel(SelectionModTab, t("Selection Mod"))
         # Preset tab is built LAST (it reads the other tabs when snapshotting)
         # but is ADDED FIRST so it shows up as tab #1.
         self.tab_preset = PresetTab(self.notebook, self.model, self)
@@ -4288,11 +4288,12 @@ class NotesTab(ttk.Frame):
 
 # ---- Score Percent tab ------------------------------------------------------ #
 class ScorePercentTab(ttk.Frame):
-    def __init__(self, parent, model, app):
+    def __init__(self, parent, model, app, show_title=True):
         super().__init__(parent)
         self.model = model
         self.app = app
-        tk.Label(self, text=t("Score Percent"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        if show_title:
+            tk.Label(self, text=t("Score Percent"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
 
         # Dynamic description: prefix = label (matches the radio buttons),
         # suffix = static text kept as-is. Same pattern as Selection Mod.
@@ -4310,6 +4311,10 @@ class ScorePercentTab(ttk.Frame):
                 + "\n".join(desc_lines))
         tk.Label(self, text=desc, justify="left", wraplength=560, padx=12).pack(anchor="w")
 
+        footer = tk.Frame(self)
+        footer.pack(side="bottom", fill="x", padx=6, pady=(0, 8))
+        tk.Button(footer, text=t("Apply"), command=self.apply, bg="#2e7d32", fg="white",
+                  padx=16, font=("Segoe UI", 10, "bold")).pack(side="right", padx=(0, 8))
         body = tk.Frame(self)
         body.pack(fill="both", expand=True, padx=12, pady=8)
         left = tk.Frame(body)
@@ -4321,9 +4326,6 @@ class ScorePercentTab(ttk.Frame):
         if model.score_percent:
             applied = detect_applied_score_percent(self.app.output_root, model)
             self.var.set(applied if applied else model.score_percent[0]["name"])
-        tk.Button(left, text=t("Apply"), command=self.apply,
-                  bg="#2e7d32", fg="white", padx=16, font=("Segoe UI", 10, "bold")).pack(pady=10, anchor="w")
-
         right = tk.Frame(body, width=340)
         right.pack(side="right", fill="both", expand=True)
         tk.Label(right, text=t("Preview"), font=("Segoe UI", 10, "italic")).pack(anchor="w")
@@ -4360,11 +4362,12 @@ class ScorePercentTab(ttk.Frame):
 
 # ---- Selection Mod tab ------------------------------------------------------ #
 class SelectionModTab(ttk.Frame):
-    def __init__(self, parent, model, app):
+    def __init__(self, parent, model, app, show_title=True):
         super().__init__(parent)
         self.model = model
         self.app = app
-        tk.Label(self, text=t("Selection Mod"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        if show_title:
+            tk.Label(self, text=t("Selection Mod"), font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(10, 2))
         desc_lines = []
         for sm in model.selection_mods:
             low = sm["name"].lower()
@@ -4379,6 +4382,10 @@ class SelectionModTab(ttk.Frame):
                 + "\n".join(desc_lines))
         tk.Label(self, text=desc, justify="left", wraplength=560, padx=12).pack(anchor="w")
 
+        footer = tk.Frame(self)
+        footer.pack(side="bottom", fill="x", padx=6, pady=(0, 8))
+        tk.Button(footer, text=t("Apply"), command=self.apply, bg="#2e7d32", fg="white",
+                  padx=16, font=("Segoe UI", 10, "bold")).pack(side="right", padx=(0, 8))
         body = tk.Frame(self)
         body.pack(fill="both", expand=True, padx=12, pady=8)
         left = tk.Frame(body)
@@ -4390,9 +4397,6 @@ class SelectionModTab(ttk.Frame):
         if model.selection_mods:
             applied = detect_applied_selection_mod(self.app.output_root, model)
             self.var.set(applied if applied else model.selection_mods[0]["name"])
-        tk.Button(left, text=t("Apply"), command=self.apply,
-                  bg="#2e7d32", fg="white", padx=16, font=("Segoe UI", 10, "bold")).pack(pady=10, anchor="w")
-
         right = tk.Frame(body, width=340)
         right.pack(side="right", fill="both", expand=True)
         tk.Label(right, text=t("Preview"), font=("Segoe UI", 10, "italic")).pack(anchor="w")
@@ -4736,9 +4740,8 @@ class TweaksTab(ttk.Frame):
         self._h_status.pack(side="left", padx=(10, 0))
 
         if note_parent is None:
-            # 非编辑器兜底环境：逻辑仍可用但不占 UI 子页（自定义 Note 已并入「音符」页的 Note 设计子标签）
-            self._note_hidden = tk.Frame(self)
-            self._build_note_ui(self._note_hidden)
+            # 非编辑器兜底环境：没有 Note 设计子标签，不构建自定义 Note 的可见控件
+            self._note_hidden = None
         else:
             self._build_note_ui(note_parent)
         judge_lf = self._build_judge_ui(t_judge)
@@ -4754,14 +4757,15 @@ class TweaksTab(ttk.Frame):
         self._on_hit_key()
         self._refresh("combo")
         self._refresh("hit")
-        self._load_note_controls()
+        if note_parent is not None:
+            self._load_note_controls()
         self._load_judge()
 
-    def add_top_panel(self, panel_cls):
-        """把原一级页（百分比 / 选择模组）作为顶部板块装进同一滚动页；其内部控件与回调完全沿用。"""
-        holder = tk.Frame(self._top_host, bd=1, relief="groove")
+    def add_top_panel(self, panel_cls, title):
+        """把原一级页（百分比 / 选择模组）作为顶部板块装进同一滚动页；外观与下方三个 LabelFrame 统一。"""
+        holder = tk.LabelFrame(self._top_host, text=title)
         holder.pack(fill="x", padx=8, pady=(8, 0))
-        panel = panel_cls(holder, self.model, self.app)
+        panel = panel_cls(holder, self.model, self.app, show_title=False)
         panel.pack(fill="both", expand=True)
         self._bind_scroll_wheel(holder)
         return panel
@@ -4794,10 +4798,16 @@ class TweaksTab(ttk.Frame):
 
     # -- 自定义 Note 九宫格 / 判定线样式（Tweaks 页） ----------------------- #
     def _build_note_ui(self, parent):
-        top = tk.Frame(parent)
-        top.pack(fill="x", padx=8, pady=(6, 0))
-        grid = tk.Frame(top)
-        grid.pack(side="left", anchor="n")
+        """自定义 Note 设计：素材九格(顶) → ② 形状 → ① 配色 → 保存；与预设页的 ①② 叫法一致。"""
+        d = getattr(getattr(self.app, "tab_notes", None), "designer", None)
+        if d is None:
+            return
+
+        # ---------------- 素材：九格 ----------------
+        mat = tk.LabelFrame(parent, text=t("Source grid — nine cells (pick a cell to edit)"))
+        mat.pack(fill="x", padx=8, pady=(4, 3))
+        grid = tk.Frame(mat)
+        grid.pack(anchor="w", padx=8, pady=(3, 0))
         tk.Label(grid, text="", width=7).grid(row=0, column=0)
         for ci, lab in enumerate(("1", "2", "S")):
             tk.Label(grid, text=lab, font=("Segoe UI", 9, "bold")).grid(row=0, column=ci + 1, padx=2, pady=(0, 2))
@@ -4810,16 +4820,14 @@ class TweaksTab(ttk.Frame):
                               command=lambda tg=target: self._note_select_cell(tg))
                 b.grid(row=ri + 1, column=ci + 1, padx=2, pady=2, sticky="ew")
                 self._note_btns[target] = b
-        self._n_hint = tk.Label(parent, text="", anchor="w", fg="#555", justify="left", wraplength=560)
-        self._n_hint.pack(anchor="w", padx=8, pady=(3, 2))
+        self._n_hint = tk.Label(mat, text="", anchor="w", fg="#555", justify="left", wraplength=540)
+        self._n_hint.pack(anchor="w", padx=8, pady=(2, 3))
 
-        # 颜色（沿用 Combo/Hit 的 RGB/HSL/OKLCH/取色控件）
-        self._n_color_wrap = tk.Frame(parent)
-        self._n_color_wrap.pack(fill="x", padx=8)
-        self._build_color_inputs(self._n_color_wrap, "note", self._n_rgb, self._n_mode)
-
-        rows = tk.Frame(parent)
-        rows.pack(fill="x", padx=8, pady=(2, 6))
+        # ---------------- ② 形状：几何 + LN 底型 ----------------
+        shape_lf = tk.LabelFrame(parent, text=t("② Shape — geometry and LN base"))
+        shape_lf.pack(fill="x", padx=8, pady=(0, 3))
+        rows = tk.Frame(shape_lf)
+        rows.pack(fill="x", padx=8, pady=(4, 0))
         self._n_w_frame = tk.Frame(rows); self._n_w_frame.pack(side="left")
         tk.Label(self._n_w_frame, text=t("Width:")).pack(side="left")
         self._n_width_sc = self._pct_scale(self._n_w_frame, self._n_width,
@@ -4832,18 +4840,65 @@ class TweaksTab(ttk.Frame):
         tk.Label(self._n_r_frame, text=t("Corner radius:")).pack(side="left")
         self._n_radius_sc = self._pct_scale(self._n_r_frame, self._n_radius,
                                             lambda: self._note_on_scale("radius"), 0, 100, 100)
-        row2 = tk.Frame(parent)
-        row2.pack(fill="x", padx=8, pady=(0, 6))
-        tk.Label(row2, text=t("Opacity:")).pack(side="left")
-        self._n_opacity_sc = self._pct_scale(row2, self._n_opacity,
-                                             lambda: self._note_on_scale("opacity"), 0, 100, 130)
-        self._n_lock_frame = tk.Frame(row2); self._n_lock_frame.pack(side="left", padx=(8, 0))
+        shape_row2 = tk.Frame(shape_lf)
+        shape_row2.pack(fill="x", padx=8, pady=(2, 0))
+        self._n_lock_frame = tk.Frame(shape_row2); self._n_lock_frame.pack(side="left")
         self._n_lock_cb = tk.Checkbutton(self._n_lock_frame, text=t("Lock aspect (visible W:H)"),
                                          variable=self._n_lock, command=self._note_on_lock)
         self._n_lock_cb.pack(side="left")
-        tk.Label(parent, text=t("Hint: the nine cells are a draft. Use the “Save current design as…” menu above to save them as a palette "
-                              "or shape; saving also clears any old temporary Custom Note override."),
-                 fg="#555", font=("Segoe UI", 8), wraplength=560, justify="left").pack(anchor="w", padx=8, pady=(0, 4))
+        lnrow = tk.Frame(shape_lf)
+        lnrow.pack(fill="x", padx=8, pady=(2, 4))
+        tk.Label(lnrow, text=t("LN base (L silhouette master; not outline):")).pack(side="left")
+        self._n_ln_base_cb = ttk.Combobox(lnrow, textvariable=d.ln_base, values=_ns.LN_BASE_CHOICES,
+                                          width=14, state="readonly")
+        self._n_ln_base_cb.pack(side="left", padx=(4, 0))
+        self._n_ln_base_cb.bind("<<ComboboxSelected>>", lambda e: d._refresh_save_hint())
+
+        # ---------------- ① 配色：左上颜色模式 / 右上描边 / 下方横向透明度 ----------------
+        pal_lf = tk.LabelFrame(parent, text=t("① Palette — colour, outline and opacity"))
+        pal_lf.pack(fill="x", padx=8, pady=(0, 3))
+        ptop = tk.Frame(pal_lf)
+        ptop.pack(fill="x", padx=2, pady=(3, 0))
+        self._n_color_wrap = tk.Frame(ptop)
+        self._n_color_wrap.pack(side="left", anchor="n", fill="x", expand=True)
+        self._build_color_inputs(self._n_color_wrap, "note", self._n_rgb, self._n_mode)
+        outline_cell = tk.Frame(ptop)
+        outline_cell.pack(side="right", anchor="n", padx=(4, 4))
+        tk.Label(outline_cell, text=t("Outline (Tap / H; L has none; 0 = off)"),
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        orow = tk.Frame(outline_cell)
+        orow.pack(anchor="w", pady=(4, 0))
+        tk.Label(orow, text=t("Width %:")).pack(side="left")
+        tk.Entry(orow, textvariable=d.outline_pct, width=5).pack(side="left", padx=(2, 6))
+        d.outline_btn = tk.Button(orow, text=d.outline_color, width=8, command=d._pick_outline,
+                                  bg=d.outline_color, fg="#111111")
+        d.outline_btn.pack(side="left")
+        oprow = tk.Frame(pal_lf)
+        oprow.pack(fill="x", padx=8, pady=(4, 5))
+        tk.Label(oprow, text=t("Opacity (applies to colour and outline):")).pack(side="left")
+        self._n_opacity_sc = self._pct_scale(oprow, self._n_opacity,
+                                             lambda: self._note_on_scale("opacity"), 0, 100, 130)
+
+        # ---------------- 保存：保存配色 / 保存形状 ----------------
+        save_lf = tk.LabelFrame(parent, text=t("Save"))
+        save_lf.pack(fill="x", padx=8, pady=(1, 6))
+        srow = tk.Frame(save_lf)
+        srow.pack(fill="x", padx=6, pady=(4, 2))
+        tk.Button(srow, text=t("Save palette"), command=d.import_palette,
+                  bg="#2e7d32", fg="white", activebackground="#1b5e20", activeforeground="white",
+                  padx=10, pady=2).pack(side="left")
+        tk.Button(srow, text=t("Save shape"), command=d.import_shape,
+                  bg="#2e7d32", fg="white", activebackground="#1b5e20", activeforeground="white",
+                  padx=10, pady=2).pack(side="left", padx=(6, 0))
+        tk.Label(srow, text=t("Into:")).pack(side="left", padx=(10, 2))
+        d.shape_target_cb = ttk.Combobox(srow, textvariable=d.shape_target, state="readonly", width=12,
+                                         values=[d._tap_target_label, d._ln_target_label])
+        d.shape_target_cb.pack(side="left")
+        d.shape_target_cb.bind("<<ComboboxSelected>>", lambda e: d._refresh_save_hint())
+        d.save_hint_var = tk.StringVar(value="")
+        tk.Label(save_lf, textvariable=d.save_hint_var, fg="#555", font=("Segoe UI", 8),
+                 justify="left", wraplength=520).pack(anchor="w", padx=8, pady=(0, 4))
+        d._refresh_save_hint()
 
     def _build_judge_ui(self, parent):
         lf = tk.LabelFrame(parent, text=t("Judgement line style"))
@@ -4939,7 +4994,7 @@ class TweaksTab(ttk.Frame):
                 if not self._n_r_frame.winfo_manager():
                     self._n_r_frame.pack(side="left", padx=(8, 0), after=self._n_h_frame)
                 if not self._n_lock_frame.winfo_manager():
-                    # 锁定宽高比控件位于第二行（透明度旁边），不在 _n_r_frame 的同级父容器里
+                    # 锁定宽高比控件在 ② 形状 的第二行，与 _n_r_frame 不同父容器
                     self._n_lock_frame.pack(side="left", padx=(8, 0))
         finally:
             self._busy = prev
@@ -4964,9 +5019,9 @@ class TweaksTab(ttk.Frame):
         default = self._note_defaults.get(tgt) or {}
         cur_n = _nc.normalize_params(tgt, cur)
         if _nc.params_equal(cur_n, default):
-            state_txt = t("Not customized — follows the current Notes scheme.")
+            state_txt = t("Unchanged — follows the current Notes look.")
         else:
-            state_txt = t("Draft changed — kept in these nine cells; click the green “Save current design as…” button to save it as a palette or shape.")
+            state_txt = t("Draft changed — click “Save palette” or “Save shape” below to save.")
         self._n_hint.configure(text=t("Cell: %s — %s") % (_nc.TARGET_LABELS[tgt], state_txt))
 
     def _note_select_cell(self, tgt):
@@ -5375,7 +5430,8 @@ class TweaksTab(ttk.Frame):
             self._busy = False
         self._refresh("combo")
         self._refresh("hit")
-        self._load_note_controls()
+        if note_parent is not None:
+            self._load_note_controls()
         self._load_judge()
 
     def _load_controls(self):

@@ -516,8 +516,17 @@ def _tap_desc_from_controls(name, controls, outline_pct=0.0, gap=False):
     return desc
 
 
+def ln_base_owns_head(base_ln):
+    """该 LN 底型是否像内置 LN- circle/classic 一样自带 H（面条头）。"""
+    base = BUILTIN_SHAPES.get(base_ln if base_ln in LN_BASE_CHOICES else "LN- square") or {}
+    return bool(base.get("head_mask"))
+
+
 def shape_from_ln_design(root, name, controls, base_ln="LN- square",
-                         include_head=False, outline_pct=0.0):
+                         include_head=None, outline_pct=0.0):
+    # 自动分类：circle/classic 等自带 H 的底型把 H 归入 LN；其余底型 H 归 Tap 轮廓
+    if include_head is None:
+        include_head = ln_base_owns_head(base_ln)
     desc = _ln_desc_from_controls(name, controls, base_ln, include_head, outline_pct)
     return save_custom_shape(root, desc)
 

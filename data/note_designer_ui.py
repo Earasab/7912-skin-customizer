@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Note 设计（原「贴图调整 → 自定义 Note」搬到一级页）+ 导入为形状/配色/方案。
+"""Note 设计（原「贴图调整 → 自定义 Note」搬到一级页）+ 保存为配色 / Tap 或 LN 形状。
 
 旧 TweaksTab 的九格控件由 App 传入 note_parent 复用（见 TweaksTab(..., note_parent=...)）；
-本页在它上方提供共享描边（宽度% / 颜色）、LN 底形、是否含 H，以及导入按钮。
+本页上方提供共享描边（宽度% / 颜色）、LN 底型（L 轮廓母版）、存入 Tap/LN 的下拉与保存按钮；
+H（面条头）归属自动判断：Tap 形状总带 H，LN 只在 circle/classic 等自带 H 的底型带入。
 """
 import math
 import os
@@ -26,59 +27,42 @@ class NoteDesignerTab(ttk.Frame):
         self.outline_pct = tk.StringVar(value="0")
         self.outline_color = "#ffffff"
         self.ln_base = tk.StringVar(value="LN- square")
+        self._tap_target_label = _tr("Tap 轮廓", "Tap shape")
+        self._ln_target_label = _tr("LN 轮廓", "LN shape")
+        self.shape_target = tk.StringVar(value=self._tap_target_label)
 
         tk.Label(self, text=_tr("自定义 Note 方案", "Custom Note schemes"),
-                 font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 2))
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 1))
         tk.Label(self, text=_tr(
-            "这里用来改配色、捏新形状/描边，或把当前九格设计保存为配色或形状。"
-            " 「预设 Note 方案」里的「编辑当前配色…」和「新建配色…」都会把颜色/不透明度/描边载入这套九格控件，这里是唯一的配色编辑器。"
-            " Tap / H 的描边从最外缘向内腐蚀（最短边百分比，仅 Tap 与 H；L 不描边），颜色跟随配色的共享描边色。",
-            "Edit colours here, shape outlines, or save this nine-cell design as a palette or shape. "
-            "“Edit current palette…” and “New palette…” on Preset Note schemes both load colours, opacity and outline into these "
-            "nine-cell controls — this is the only palette editor. The outline erodes inward from the outermost edge (percentage of the shortest "
-            "side, Tap/H only; L has none) and uses the palette's shared outline colour."),
+            "九格是素材：先在上面点选要改的格子，再到 ② 形状 调尺寸/轮廓，到 ① 配色 调颜色、描边和透明度。"
+            " 保存后回「预设 Note 方案」分别点「应用配色」「应用形状」即可叠加。",
+            "The nine-grid is the source: pick a cell above, then edit ② Shape for size / silhouette and ① Palette for colour, "
+            "outline and opacity. After saving, return to Preset Note schemes and Apply palette / Apply shape — they stack."),
             justify="left", wraplength=560, fg="#555").pack(anchor="w", padx=12)
 
-        bar = tk.Frame(self)
-        bar.pack(fill="x", padx=12, pady=(4, 2))
-        tk.Label(bar, text=_tr("描边宽度（最短边 %）：", "Outline width (% of shortest side):")).pack(side="left")
-        tk.Entry(bar, textvariable=self.outline_pct, width=6).pack(side="left", padx=(2, 8))
-        tk.Label(bar, text=_tr("0 = 关闭；范围 0–45", "0 = off; range 0–45"), fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(0, 10))
-        self.outline_btn = tk.Button(bar, text=self.outline_color, width=9, command=self._pick_outline,
-                                     bg=self.outline_color, fg="#111111")
-        self.outline_btn.pack(side="left", padx=(0, 10))
-        tk.Label(bar, text=_tr("共享描边色（配色里保存）", "shared outline colour (stored in palette)"),
-                 fg="#666", font=("Segoe UI", 8)).pack(side="left", padx=(0, 12))
-        bar2 = tk.Frame(self)
-        bar2.pack(fill="x", padx=12, pady=(0, 2))
-        tk.Label(bar2, text=_tr("LN 底形：", "LN base shape:")).pack(side="left")
-        ttk.Combobox(bar2, textvariable=self.ln_base, values=ns.LN_BASE_CHOICES, width=16,
-                     state="readonly").pack(side="left", padx=(2, 8))
-
-        imp = tk.Frame(self)
-        imp.pack(fill="x", padx=12, pady=(2, 4))
-        save = tk.Menubutton(imp, text=_tr("保存当前设计为… ▾", "Save current design as… ▾"),
-                             relief="raised", bg="#2e7d32", fg="white", activebackground="#1b5e20",
-                             activeforeground="white", padx=8, pady=2)
-        sm = tk.Menu(save, tearoff=0)
-        sm.add_command(label=_tr("保存为配色…（9 色 + 描边，可复用在任意形状上）",
-                                 "Save as palette… (9 colours + outline, reusable with any shape)"),
-                       command=self.import_palette)
-        sm.add_command(label=_tr("保存为形状…（九格整体：Tap + H + LN 几何，可复用在任意配色上）",
-                                 "Save as shape… (all nine cells: Tap + H + LN geometry, reusable with any palette)"),
-                       command=self.import_shape)
-        save.configure(menu=sm)
-        save.pack(side="left")
-        tk.Label(imp, text=_tr(
-            "形状保存九格全部几何（Tap + H + LN），配色保存颜色/透明度/描边色/描边宽度；两者可自由搭配。"
-            " 保存后回左侧「预设 Note 方案」选择配色/形状，分别点「应用配色」和「应用形状」，两者会叠加成最终效果。",
-            "A shape saves all nine-cell geometry (Tap + H + LN); a palette saves colours, opacity, outline colour and outline width; "
-            "mix them freely. After saving, return to Preset Note schemes, pick a palette/shape and click “Apply palette” and "
-            "“Apply shape” — the two stack into the final look."),
-                 fg="#666", font=("Segoe UI", 8), justify="left", wraplength=425).pack(side="left", padx=(10, 0))
-
         self.note_host = tk.Frame(self)
-        self.note_host.pack(fill="both", expand=True, padx=2, pady=(0, 4))
+        self.note_host.pack(fill="both", expand=True, padx=0, pady=(0, 4))
+
+    def _save_shape_kind(self):
+        return "ln" if self.shape_target.get() == self._ln_target_label else "tap"
+
+    def _refresh_save_hint(self):
+        if not hasattr(self, "save_hint_var"):
+            return
+        if self._save_shape_kind() == "tap":
+            self.save_hint_var.set(_tr(
+                "保存 Tap 轮廓：Tap T + H；不含 LN 身体。",
+                "Save Tap shape: Tap T + H; LN bodies are not saved."))
+        else:
+            base = self.ln_base.get() or "LN- square"
+            if ns.ln_base_owns_head(base):
+                self.save_hint_var.set(_tr(
+                    "保存 LN 轮廓：L 身体（%s，自带 H）；九格 H 一起保存。",
+                    "Save LN shape: L body (%s, owns H); the grid's H is saved too.") % base)
+            else:
+                self.save_hint_var.set(_tr(
+                    "保存 LN 轮廓：L 身体（%s）；不自带 H，H 沿用当前 Tap 轮廓。",
+                    "Save LN shape: L body (%s); no own H — H stays with the applied Tap shape.") % base)
 
     def attach(self, tw):
         self.tw = tw
@@ -196,22 +180,42 @@ class NoteDesignerTab(ttk.Frame):
             controls = self._controls(); op = self._outline_pct_value()
         except Exception as e:
             messagebox.showwarning(_tr("Note 设计", "Note designer"), str(e)); return
-        name = self._ask_name(_tr("保存为形状", "Save as shape"), "My Shape")
+        kind = self._save_shape_kind()
+        if kind == "tap":
+            title = _tr("保存为 Tap 轮廓", "Save as Tap shape"); default = "My Tap Shape"
+        else:
+            title = _tr("保存为 LN 轮廓", "Save as LN shape"); default = "My LN Shape"
+        name = self._ask_name(title, default)
         if not name:
             return
         base = self.ln_base.get() or "LN- square"
-        res = self._run_import("note_studio.import_shape", _tr("保存形状：%s", "Save shape: %s") % name,
-                               lambda root: ns.shape_from_design(root, name, controls, base_ln=base,
-                                                                 include_head=True, outline_pct=op))
+        if kind == "tap":
+            label = _tr("保存 Tap 轮廓：%s", "Save Tap shape: %s") % name
+            fn = lambda root: ns.shape_from_tap_design(root, name, controls, outline_pct=op)
+        else:
+            label = _tr("保存 LN 轮廓：%s", "Save LN shape: %s") % name
+            fn = lambda root: ns.shape_from_ln_design(root, name, controls, base_ln=base, outline_pct=op)
+        res = self._run_import("note_studio.import_shape", label, fn)
         if res:
             try:
                 nt = getattr(getattr(self.app, "tab_notes", None), "notes", None)
                 if nt is not None:
-                    nt.tap_choice = ("shape", res["name"]); nt.ln_choice = ("shape", res["name"]); nt.refresh_all()
+                    if kind == "tap":
+                        nt.tap_choice = ("shape", res["name"])
+                    else:
+                        nt.ln_choice = ("shape", res["name"])
+                    nt.refresh_all()
             except Exception:
                 pass
-            self.app.set_status(_tr("已保存形状：%s（Tap + H + LN 同一记录，配色可任选）",
-                                    "Saved shape: %s (Tap + H + LN in one record; any palette works)") % res["name"])
+            if kind == "tap":
+                self.app.set_status(_tr("已保存 Tap 轮廓：%s（含 Tap T + H 几何；LN 身体未保存）",
+                                        "Saved Tap shape: %s (Tap T + H geometry; LN bodies not saved)") % res["name"])
+            elif ns.ln_base_owns_head(base):
+                self.app.set_status(_tr("已保存 LN 轮廓：%s（底型 %s，自带 H，H 一起保存）",
+                                        "Saved LN shape: %s (base %s, own H saved too)") % (res["name"], base))
+            else:
+                self.app.set_status(_tr("已保存 LN 轮廓：%s（底型 %s；H 仍沿用当前 Tap 轮廓）",
+                                        "Saved LN shape: %s (base %s; H still comes from the applied Tap shape)") % (res["name"], base))
 
     def import_palette(self):
         try:

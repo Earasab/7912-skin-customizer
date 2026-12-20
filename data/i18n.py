@@ -333,8 +333,6 @@ _ZH = {
         "提示：参数保持默认值的格子不算自定义，沿用 Notes 当前方案；已自定义的格子改回默认值再点「应用全部」会撤销该格覆盖、恢复其 Notes 基准。",
     "Cell: %s — %s": "当前格：%s — %s",
     "Not customized — follows the current Notes scheme.": "未自定义（沿用 Notes 当前方案）",
-    "Draft changed — kept in these nine cells; click the green “Save current design as…” button to save it as a palette or shape.":
-        "草稿已修改 — 改动保留在这九个格子里；要保存成配色或形状，请点击上方绿色「保存当前设计为…」按钮。",
     "Unsaved changes: will be written for this cell on Apply all.": "参数已修改，点「应用全部」后写入该格",
     "Customized (stored); equals default now — Apply all will drop this cell's override and restore Notes baseline.":
         "已自定义（已存储）；当前参数已回到默认值 — 点「应用全部」将撤销该格覆盖并恢复 Notes 基准。",
@@ -389,8 +387,6 @@ _ZH = {
     "Skin Editor: %s = %s (saved)": "皮肤编辑器：%s = %s（已保存）",
     # ---- dev9: Custom Note moved to the Note designer tab ----
     "Open Note designer": "打开 Note 设计",
-    "Hint: the nine cells are a draft. Use the “Save current design as…” menu above to save them as a palette or shape; saving also clears any old temporary Custom Note override.":
-        "提示：九格是设计草稿；用上方「保存当前设计为…」菜单保存为配色或形状；保存时会同时清掉旧的临时自定义 Note 覆盖。",
     "Could not generate ring textures: invalid or missing ColumnWidth in the %dK section": "无法生成环/框贴图：%dK 段的 ColumnWidth 无效或缺失",
     "Could not generate ring textures: ColumnWidth %s in the %dK section is out of range (must be 1-480)": "无法生成环/框贴图：%dK 段的 ColumnWidth = %s 超出范围（需在 1–480）",
     "ColumnWidth generator — Fixed Lane (per-lane width)": "列宽一键生成 — Fixed Lane（每轨宽度）",
@@ -404,6 +400,19 @@ _ZH = {
     "skin.ini or the 4K section is missing.": "缺少 skin.ini 或 4K 段。",
     "Generate ColumnWidth: %s": "生成列宽：%s",
     "ColumnWidth generator applied (%s): %s%s": "列宽生成已应用（%s）：%s%s",
+    # ---- custom Note designer 4-section layout ----
+    "Source grid — nine cells (pick a cell to edit)": "素材 — 九格（点格选择要改的内容）",
+    "② Shape — geometry and LN base": "② 形状 — 几何与 LN 底型",
+    "① Palette — colour, outline and opacity": "① 配色 — 颜色、描边与透明度",
+    "Outline (Tap / H; L has none; 0 = off)": "描边（Tap / H；L 不加；0=关）",
+    "Width %:": "宽度 %：",
+    "LN base (L silhouette master; not outline):": "LN 底型（L 的轮廓母版，与描边无关）：",
+    "Opacity (applies to colour and outline):": "透明度（同时作用于颜色本体与描边）：",
+    "Save palette": "保存配色",
+    "Save shape": "保存形状",
+    "Into:": "存入：",
+    "Unchanged — follows the current Notes look.": "未改动 — 跟随当前 Notes 配色与形状。",
+    "Draft changed — click “Save palette” or “Save shape” below to save.": "草稿已修改 — 点下方「保存配色」或「保存形状」保存。",
 }
 
 _ZH_ALIASES = {
