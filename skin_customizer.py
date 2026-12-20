@@ -1883,18 +1883,314 @@ def apply_ini_snapshot(root, variant, dry_run=False):
     return info
 
 
-def apply_score_percent(root, variant, dry_run=False):
+# ---- Stable score-percent "middle" dynamic bar ----------------------------- #
+# Stable draws accuracy with the legacy HUD scale 0.6 * 0.96 = 0.576 relative
+# to an x768 skin canvas (the mania playfield itself uses x480, hence *1.6).
+# The accuracy text ("digits + score-percent.png") is right-anchored 10 units
+# from the right screen edge. Making score-percent.png wider pushes the digits
+# left by 0.576 * width; these constants reproduce the community centring
+# formula ((screen_width - dot - digits) / 1.14) and were checked against the
+# bundled 16:9 screenshot (a 1320px bar leaves the digits ~18px right of the
+# 4K playfield centre; the calculated 1355px bar centres them).
+STABLE_HUD_HEIGHT = 768.0
+STABLE_ACC_SCALE = 0.576
+STABLE_ACC_RIGHT_MARGIN = 10.0
+STABLE_MANIA_TO_HUD = 1.6
+STABLE_ACC_REFERENCE = "100.00"
+_STABLE_ACC_FALLBACK_WIDTH = 185.5   # logical px, based on the bundled score font
+
+
+def _stable_number(value, default=None):
+    try:
+        v = float(str(value).strip())
+        return v if math.isfinite(v) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _parse_osu_stable_display(cfg_path):
+    """Read only the display fields of a stable osu!.<user>.cfg (never log it)."""
+    kv = {}
+    try:
+        with open(cfg_path, "r", encoding="utf-8-sig", errors="replace") as f:
+            for raw in f:
+                if "=" not in raw:
+                    continue
+                k, v = raw.split("=", 1)
+                k = k.strip()
+                if k:
+                    kv[k] = v.strip()
+    except OSError:
+        return None
+
+    def dim(keys):
+        for k in keys:
+            v = _stable_number(kv.get(k))
+            if v is not None and v > 0:
+                return int(round(v))
+        return None
+
+    full = str(kv.get("Fullscreen", "0")).strip().lower() not in ("", "0", "false", "no")
+    if full:
+        w = dim(("WidthFullscreen", "Width"))
+        h = dim(("HeightFullscreen", "Height"))
+        mode = "fullscreen"
+    else:
+        w = dim(("Width", "WidthFullscreen"))
+        h = dim(("Height", "HeightFullscreen"))
+        mode = "windowed"
+    if not w or not h:
+        return None
+    return {"width": w, "height": h, "aspect": w / float(h),
+            "mode": mode, "path": os.path.abspath(cfg_path)}
+
+
+def _stable_config_dirs(root):
+    seen = set()
+    starts = [root]
+    try:
+        starts.append(os.path.dirname(os.path.abspath(__file__)))
+    except Exception:
+        pass
+    try:
+        starts.append(os.path.dirname(os.path.abspath(sys.executable)))
+    except Exception:
+        pass
+    try:
+        starts.append(os.getcwd())
+    except Exception:
+        pass
+    for start in starts:
+        if not start:
+            continue
+        cur = os.path.abspath(start)
+        for _ in range(8):
+            if cur not in seen:
+                seen.add(cur)
+                yield cur
+            nxt = os.path.dirname(cur)
+            if nxt == cur:
+                break
+            cur = nxt
+    for env in ("LOCALAPPDATA", "APPDATA"):
+        base = os.environ.get(env)
+        if base:
+            for name in ("osu!", "osu"):
+                p = os.path.join(base, name)
+                if p not in seen:
+                    seen.add(p)
+                    yield p
+
+
+def detect_osu_stable_display(root=None, stable_config=None):
+    """Return {'width','height','aspect','mode','path'} for active stable display.
+
+    Windowed mode uses Width/Height; fullscreen uses WidthFullscreen/
+    HeightFullscreen, so switching mode uses the running game's aspect ratio.
+    ``stable_config`` may be a path or an already parsed dict (used by tests).
+    """
+    if isinstance(stable_config, dict):
+        if stable_config.get("width") and stable_config.get("height"):
+            out = dict(stable_config)
+            out.setdefault("aspect", float(out["width"]) / float(out["height"]))
+            return out
+    if isinstance(stable_config, str) and os.path.isfile(stable_config):
+        parsed = _parse_osu_stable_display(stable_config)
+        if parsed:
+            return parsed
+    for d in _stable_config_dirs(root):
+        cands = glob.glob(os.path.join(d, "osu!.*.cfg"))
+        cands = [p for p in cands if not re.search(r"\.cfg\.\d+$", p, re.I)]
+        cands.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+        for p in cands:
+            parsed = _parse_osu_stable_display(p)
+            if parsed:
+                return parsed
+    return None
+
+
+def _aspect_label(aspect):
+    for label, (aw, ah) in (("16:9", (16, 9)), ("16:10", (16, 10)),
+                            ("4:3", (4, 3)), ("5:4", (5, 4)), ("21:9", (21, 9)),
+                            ("5:3", (5, 3)), ("25:16", (25, 16)), ("3:2", (3, 2))):
+        if abs(aspect - aw / float(ah)) < 0.008:
+            return label
+    return "%.3f:1" % aspect
+
+
+def _stable_font_logical_width(root, prefix, char):
+    """Logical width of a score glyph (prefer @2x/2, then 1x, like stable)."""
+    base = "%s-%s" % (prefix, char)
+    for ext, div in (("@2x.png", 2.0), ("@2x.jpg", 2.0), ("@2x.jpeg", 2.0),
+                     (".png", 1.0), (".jpg", 1.0), (".jpeg", 1.0)):
+        p = os.path.join(root, base + ext)
+        if os.path.isfile(p):
+            try:
+                with Image.open(p) as im:
+                    return im.size[0] / div
+            except Exception:
+                pass
+    return None
+
+
+def _stable_accuracy_logical_width(root, ini):
+    """Advance width of the reference accuracy text "100.00" (no % glyph)."""
+    prefix = "score"
+    overlap = 0.0
+    if ini is not None:
+        raw_prefix = ini.get("Fonts", "ScorePrefix")
+        if raw_prefix:
+            prefix = str(raw_prefix).strip().strip('"')
+        raw_overlap = ini.get("Fonts", "ScoreOverlap")
+        if raw_overlap is not None:
+            overlap = _stable_number(raw_overlap, 0.0) or 0.0
+    widths = []
+    for ch in STABLE_ACC_REFERENCE:
+        if ch == ".":
+            w = _stable_font_logical_width(root, prefix, "dot")
+            if w is None:
+                w = _stable_font_logical_width(root, prefix, "comma")
+        else:
+            w = _stable_font_logical_width(root, prefix, ch)
+        if w is None or w <= 0:
+            return _STABLE_ACC_FALLBACK_WIDTH
+        widths.append(w)
+    # Stable/lazer advance: next glyph starts at width - ScoreOverlap.
+    return sum(widths) - overlap * (len(widths) - 1)
+
+
+def _mania_centerline_info(ini, keys):
+    """Compute the mania playfield extent/centre from skin.ini for ``keys``."""
+    if ini is None:
+        return None
+    try:
+        keys = max(1, min(18, int(keys)))
+    except (TypeError, ValueError):
+        keys = 4
+    sec = ini.mania_for(keys)
+    if sec is None:
+        return None
+
+    def nums(raw, count, default):
+        vals = []
+        for part in str(raw or "").split(","):
+            part = part.strip()
+            if part:
+                v = _stable_number(part)
+                if v is not None:
+                    vals.append(v)
+        vals = vals[:count]
+        while len(vals) < count:
+            vals.append(default)
+        return vals
+
+    widths = nums(sec.get("ColumnWidth"), keys, 30.0)
+    spacings = nums(sec.get("ColumnSpacing"), max(0, keys - 1), 0.0)
+    start = _stable_number(sec.get("ColumnStart"), 136.0)
+    cols = []
+    x = start
+    for i, w in enumerate(widths):
+        cols.append((x, x + w))
+        if i < keys - 1:
+            x += w + spacings[i]
+    split = str(sec.get("SplitStages") or "0").strip().lower() in ("1", "true", "yes")
+    if split and keys > 1:
+        half = keys // 2
+        sep = _stable_number(sec.get("StageSeparation"), 0.0) or 0.0
+        x = cols[half - 1][1] + sep
+        for i in range(half, keys):
+            w = widths[i]
+            cols[i] = (x, x + w)
+            if i < keys - 1:
+                x += w + spacings[i]
+    left, right = cols[0][0], cols[-1][1]
+    return {"keys": keys, "start": start, "left": left, "right": right,
+            "width": right - left, "center": (left + right) / 2.0}
+
+
+def score_percent_middle_metrics(root, keys=4, stable_config=None):
+    """Inputs and exact PNG sizes for a dynamically centred middle bar."""
+    display = detect_osu_stable_display(root, stable_config=stable_config)
+    if display:
+        aspect = float(display["aspect"])
+    else:
+        aspect = 16.0 / 9.0
+        display = {"width": 0, "height": 0, "aspect": aspect, "mode": "fallback", "path": None}
+    ini_path = os.path.join(root, "skin.ini")
+    ini = None
+    if os.path.isfile(ini_path):
+        try:
+            ini = SkinIni.load(ini_path)
+        except Exception:
+            ini = None
+    center = _mania_centerline_info(ini, keys)
+    if center is None:
+        center = {"keys": int(keys), "start": 178.0, "left": 178.0, "right": 474.0,
+                  "width": 296.0, "center": 326.0, "fallback": True}
+    # Stable squeezes an overly wide panel from ColumnStart to the screen edge.
+    logical_screen_w = 480.0 * aspect
+    left, right, c = center["left"], center["right"], center["center"]
+    if right > logical_screen_w + 0.5 and center["start"] < logical_screen_w and right > center["start"]:
+        fit = (logical_screen_w - center["start"]) / (right - center["start"])
+        left = center["start"]
+        c = center["start"] + (c - center["start"]) * fit
+        right = logical_screen_w
+    screen_w_hud = STABLE_HUD_HEIGHT * aspect
+    digits_w = _stable_accuracy_logical_width(root, ini)
+    target_hud = c * STABLE_MANIA_TO_HUD
+    raw_width = ((screen_w_hud - STABLE_ACC_RIGHT_MARGIN - target_hud
+                  - STABLE_ACC_SCALE * digits_w / 2.0) / STABLE_ACC_SCALE)
+    width = max(1, int(round(raw_width)))
+    base_h = 50
+    base_2x_h = 100
+    return {
+        "width": width, "height": base_h, "at2x_width": width * 2, "at2x_height": base_2x_h,
+        "raw_width": raw_width, "clamped": raw_width < 1.0,
+        "aspect": aspect, "aspect_label": _aspect_label(aspect),
+        "resolution": ("%dx%d" % (display["width"], display["height"])) if display.get("width") else "—",
+        "resolved_width": display.get("width", 0), "resolved_height": display.get("height", 0),
+        "mode": display.get("mode", "fallback"), "stable_path": display.get("path"),
+        "keys": center["keys"], "center_x": c, "center_left": left, "center_right": right,
+        "center_start": center["start"], "center_fallback": bool(center.get("fallback")),
+        "digits_width": digits_w, "logical_screen_width": logical_screen_w,
+        "stable_found": display.get("mode") != "fallback",
+    }
+
+
+def _write_transparent_png(path, width, height):
+    tmp = path + ".tmp"
+    Image.new("RGBA", (int(width), int(height)), (0, 0, 0, 0)).save(tmp, "PNG", optimize=False)
+    os.replace(tmp, path)
+
+
+def apply_score_percent(root, variant, dry_run=False, keys=4, stable_config=None):
     # score-percent 是"两套 × 原版/@2x"共四个文件：default（白色 % 图标）、
-    # middle（透明长条）。应用时把原版和 @2x 一起复制，避免根目录里混搭。
+    # middle（透明长条）。middle 按 stable 当前画面比例与面板中轴动态生成；
+    # default / 其他变体仍原样复制原版和 @2x，避免根目录里混搭。
     name = "score-percent.png"
     name2x = "score-percent@2x.png"
+    info = {"scheme": f"score-percent/{variant['name']}", "deleted": [], "written": [],
+            "dry_run": dry_run}
+    if variant.get("name") == "middle":
+        metrics = score_percent_middle_metrics(root, keys=keys, stable_config=stable_config)
+        info.update(metrics)
+        info["generated"] = True
+        info["written"] = [name, name2x]
+        if dry_run:
+            return info
+        for n in (name, name2x):
+            p = os.path.join(root, n)
+            if os.path.isfile(p):
+                os.remove(p)
+                info["deleted"].append(n)
+        _write_transparent_png(os.path.join(root, name), metrics["width"], metrics["height"])
+        _write_transparent_png(os.path.join(root, name2x), metrics["at2x_width"], metrics["at2x_height"])
+        return info
     src_dir = os.path.dirname(variant["file"])
     src2x = os.path.join(src_dir, name2x)
     has2x = os.path.isfile(src2x)
     dest = os.path.join(root, name)
     dest2x = os.path.join(root, name2x)
-    info = {"scheme": f"score-percent/{variant['name']}", "deleted": [], "written": [],
-            "dry_run": dry_run}
     names = [name] + ([name2x] if has2x else [])
     if dry_run:
         info["written"] = names
@@ -1910,6 +2206,11 @@ def apply_score_percent(root, variant, dry_run=False):
         shutil.copy2(src2x, dest2x)
         info["written"].append(name2x)
     return info
+
+
+def apply_score_percent_preset(root, variant, keys=4, dry_run=False):
+    """Preset-batch adapter: run_apply_batch appends dry_run=False."""
+    return apply_score_percent(root, variant, dry_run=dry_run, keys=keys)
 
 
 def apply_selection_mod(root, variant, dry_run=False):
@@ -2035,6 +2336,16 @@ def detect_applied_score_percent(output_root, model):
     for sp in model.score_percent:
         if os.path.isfile(sp["file"]) and _md5(sp["file"]) == h:
             return sp["name"]
+    # middle is generated dynamically per stable aspect/playfield centre, so its
+    # hash changes; the fully transparent bitmap still identifies it.
+    try:
+        with Image.open(root_file) as im:
+            if im.convert("RGBA").getchannel("A").getbbox() is None:
+                for sp in model.score_percent:
+                    if sp["name"] == "middle":
+                        return "middle"
+    except Exception:
+        pass
     return None
 
 
@@ -2308,8 +2619,16 @@ def _make_layout_apply_fn(method, col, score, combo, hit, variant=None, forced_1
     return fn
 
 
+def _norm_score_percent_keys(value, default=4):
+    try:
+        return max(1, min(18, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
 def save_preset(presets_dir, name, notes, columnwidth_ini_src,
-                score_percent, selection_mod, cover_src, desc="", texture_tweaks=None):
+                score_percent, selection_mod, cover_src, desc="", texture_tweaks=None,
+                score_percent_keys=None):
     """Create a new preset subfolder and return its metadata dict.
 
     * name                 — display name (may repeat; the folder id is unique).
@@ -2352,6 +2671,7 @@ def save_preset(presets_dir, name, notes, columnwidth_ini_src,
         "notes": notes,
         "columnwidth": cw_ref,
         "score_percent": score_percent,
+        "score_percent_keys": _norm_score_percent_keys(score_percent_keys, 4),
         "selection_mod": selection_mod,
     }
     if texture_tweaks is not None:
@@ -2363,7 +2683,8 @@ def save_preset(presets_dir, name, notes, columnwidth_ini_src,
 
 
 def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
-                score_percent, selection_mod, cover_src, texture_tweaks=None):
+                score_percent, selection_mod, cover_src, texture_tweaks=None,
+                score_percent_keys=None):
     """Update an EXISTING preset in place, keeping its id and created date.
 
     * cw_mode        — "remove" (drop Column Width) | "keep" (leave stored
@@ -2434,6 +2755,10 @@ def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
     meta["notes"] = notes
     meta["columnwidth"] = cw_ref
     meta["score_percent"] = score_percent
+    if score_percent_keys is not None:
+        meta["score_percent_keys"] = _norm_score_percent_keys(score_percent_keys, 4)
+    elif score_percent:
+        meta.setdefault("score_percent_keys", 4)
     meta["selection_mod"] = selection_mod
     if texture_tweaks is not None or meta.get("texture_tweaks") is not None:
         meta["texture_tweaks"] = bool(texture_tweaks)
@@ -3071,6 +3396,13 @@ class App(tk.Tk):
         except Exception:
             pass
         try:
+            tab_tweaks = getattr(self, "tab_tweaks", None)
+            tab_sp = getattr(self, "tab_sp", None)
+            if tab_tweaks is not None and tab_sp is not None and str(self.notebook.select()) == str(tab_tweaks):
+                tab_sp.refresh_preview()
+        except Exception:
+            pass
+        try:
             tab_notes = getattr(self, "tab_notes", None)
             if tab_notes is not None and str(self.notebook.select()) == str(tab_notes):
                 if hasattr(tab_notes, "on_shown"):
@@ -3443,10 +3775,11 @@ class App(tk.Tk):
         cw_ini = root_ini if os.path.isfile(root_ini) else None
         # Score percent / selection mod: selected radio value.
         sp = self.tab_sp.var.get() or None
+        sp_keys = self.tab_sp.get_target_keys() if hasattr(self.tab_sp, "get_target_keys") else 4
         sm = self.tab_sm.var.get() or None
         tex = _preset_tweak_subset(_tw.load_tweaks(self.output_root), False, True)
         return {"notes": notes, "columnwidth_ini": cw_ini,
-                "score_percent": sp, "selection_mod": sm,
+                "score_percent": sp, "score_percent_keys": sp_keys, "selection_mod": sm,
                 "texture_tweaks": bool(tex),
                 "texture_tweaks_summary": _preset_texture_summary(tex)}
 
@@ -3619,7 +3952,8 @@ class App(tk.Tk):
         if spn:
             sp = next((s for s in self.model.score_percent if s["name"] == spn), None)
             if sp:
-                ops.append((apply_score_percent, (self.output_root, sp)))
+                ops.append((apply_score_percent_preset,
+                            (self.output_root, sp, _norm_score_percent_keys(meta.get("score_percent_keys"), 4))))
             else:
                 skipped.append(f"score-percent {spn} (not found in source)")
 
@@ -4011,6 +4345,11 @@ class PresetTab(ttk.Frame):
             r_sp = resolve("score_percent", snap["score_percent"],
                            (meta.get("score_percent") if editing else None))
             sp = None if r_sp == "EXCLUDE" else r_sp
+            if (editing and inc["score_percent"].get() and "score_percent" not in toggled
+                    and meta.get("score_percent") is not None):
+                sp_keys = _norm_score_percent_keys(meta.get("score_percent_keys"), 4)
+            else:
+                sp_keys = _norm_score_percent_keys(snap.get("score_percent_keys"), 4)
             r_sm = resolve("selection_mod", snap["selection_mod"],
                            (meta.get("selection_mod") if editing else None))
             sm = None if r_sm == "EXCLUDE" else r_sm
@@ -4059,7 +4398,7 @@ class PresetTab(ttk.Frame):
                 try:
                     saved = edit_preset(self.app.presets_dir, meta["id"], name, desc,
                                         notes, cw_mode, cw_ini, sp, sm, cover_state["path"],
-                                        texture_tweaks=tex_toggle)
+                                        texture_tweaks=tex_toggle, score_percent_keys=sp_keys)
                 except Exception as e:
                     messagebox.showerror(title, t("Could not save preset:\n%s") % e)
                     return
@@ -4071,7 +4410,8 @@ class PresetTab(ttk.Frame):
                     return
                 try:
                     saved = save_preset(self.app.presets_dir, name, notes, cw_ini, sp, sm,
-                                        cover_state["path"], desc=desc, texture_tweaks=tex_toggle)
+                                        cover_state["path"], desc=desc, texture_tweaks=tex_toggle,
+                                        score_percent_keys=sp_keys)
                 except Exception as e:
                     messagebox.showerror(title, t("Could not save preset:\n%s") % e)
                     return
@@ -4479,9 +4819,11 @@ class ScorePercentTab(ttk.Frame):
         # suffix = static text kept as-is. Same pattern as Selection Mod.
         sp_desc = {
             "default": t("shown at the top-right corner."),
-            "middle": t("a wide transparent score-percent.png is drawn as the '%' glyph of the "
-                        "accuracy counter at its intrinsic size (not stretched or auto-centred to "
-                        "the screen aspect); the wider it is, the further left the accuracy digits sit."),
+            "middle": t("Dynamically generates a fully transparent score-percent.png so the accuracy "
+                        "digits sit at the centre of the mania playfield (not the centre of the screen). "
+                        "It reads the active windowed/fullscreen resolution from the osu!stable user config, "
+                        "then computes the playfield centreline from the current skin.ini for the target "
+                        "key count — Fixed Lane and Fixed Playfield layouts are both supported."),
         }
         desc_lines = []
         for sp in model.score_percent:
@@ -4503,6 +4845,18 @@ class ScorePercentTab(ttk.Frame):
         for sp in model.score_percent:
             tk.Radiobutton(left, text=t(sp["label"]), variable=self.var, value=sp["name"],
                            font=("Segoe UI", 11)).pack(anchor="w", pady=3)
+        self.target_keys_var = tk.StringVar(value="4")
+        keys_row = tk.Frame(left)
+        keys_row.pack(anchor="w", pady=(8, 0))
+        tk.Label(keys_row, text=t("Target keys (middle):")).pack(side="left")
+        self.target_keys_cb = ttk.Combobox(
+            keys_row, textvariable=self.target_keys_var, width=4, state="readonly",
+            values=[str(i) for i in range(1, 19)])
+        self.target_keys_cb.pack(side="left", padx=(4, 0))
+        self.detail_var = tk.StringVar(value="")
+        self.detail_lbl = tk.Label(left, textvariable=self.detail_var, justify="left",
+                                   anchor="w", wraplength=540, fg="#555", font=("Segoe UI", 8))
+        self.detail_lbl.pack(anchor="w", pady=(4, 0))
         if model.score_percent:
             applied = detect_applied_score_percent(self.app.output_root, model)
             self.var.set(applied if applied else model.score_percent[0]["name"])
@@ -4512,29 +4866,66 @@ class ScorePercentTab(ttk.Frame):
         self.preview = tk.Label(right)
         self.preview.pack(anchor="w", pady=4)
         self.var.trace_add("write", lambda *a: self.refresh_preview())
+        self.target_keys_var.trace_add("write", lambda *a: self.refresh_preview())
         self.refresh_preview()
+
+    def get_target_keys(self):
+        return _norm_score_percent_keys(self.target_keys_var.get(), 4)
+
+    def _refresh_middle_detail(self):
+        if not hasattr(self, "detail_var"):
+            return
+        if self.var.get() != "middle":
+            self.detail_var.set("")
+            return
+        try:
+            m = score_percent_middle_metrics(self.app.output_root, keys=self.get_target_keys())
+            lines = []
+            if m.get("stable_found"):
+                mode = t("windowed") if m.get("mode") == "windowed" else t("fullscreen")
+                w = int(m.get("resolved_width", 0) or 0)
+                h = int(m.get("resolved_height", 0) or 0)
+                lines.append(t("Detected osu! stable: {mode} {w}×{h} ({ratio}).",
+                               mode=mode, w=w, h=h, ratio=m.get("aspect_label", "")))
+            else:
+                lines.append(t("osu! stable config not found; falling back to 16:9. "
+                               "Check that the program can see osu!.exe and osu!.<user>.cfg."))
+            if m.get("center_fallback"):
+                lines.append(t("No {keys}K section in skin.ini; falling back to the built-in centre x=326.",
+                               keys=self.get_target_keys()))
+            else:
+                lines.append(t("Playfield: {keys}K centre x={center:.2f} (extent {left:.1f}–{right:.1f} from skin.ini).",
+                               keys=m.get("keys", self.get_target_keys()), center=m.get("center_x", 0),
+                               left=m.get("center_left", 0), right=m.get("center_right", 0)))
+            lines.append(t("middle texture to generate: {w}×{h} 1x, {w2}×{h2} @2x.",
+                           w=m["width"], h=m["height"], w2=m["at2x_width"], h2=m["at2x_height"]))
+            self.detail_var.set("\n".join(lines))
+        except Exception as e:
+            self.detail_var.set(str(e))
 
     def refresh_preview(self):
         sp = next((s for s in self.model.score_percent if s["name"] == self.var.get()), None)
-        if not sp:
-            return
-        shot = _score_percent_preview(sp["name"])
-        im = render_image_thumb(shot, max_w=360, max_h=203) if shot else None
-        if im is None:
-            im = render_image_thumb(sp["file"])
-        if im:
-            self._img = ImageTk.PhotoImage(im)
-            self.preview.configure(image=self._img)
+        self._refresh_middle_detail()
+        if sp:
+            shot = _score_percent_preview(sp["name"])
+            im = render_image_thumb(shot, max_w=360, max_h=203) if shot else None
+            if im is None:
+                im = render_image_thumb(sp["file"])
+            if im:
+                self._img = ImageTk.PhotoImage(im)
+                self.preview.configure(image=self._img)
 
     def apply(self):
         sp = next((s for s in self.model.score_percent if s["name"] == self.var.get()), None)
         if sp:
             sp_label = sp.get("label", sp.get("name", ""))
             info = self.app.run_apply(apply_score_percent, self.app.output_root, sp,
+                                      keys=self.get_target_keys(),
                                       tag="score_percent.apply",
                                       label=t_pair_lang("Apply Score Percent: %s",
                                                         (sp_label,), (t(sp_label),)))
             if info:
+                self.refresh_preview()
                 tab = getattr(self.app, "tab_skin", None)
                 if tab is not None:
                     tab.reload_ini()

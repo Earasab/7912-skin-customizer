@@ -142,11 +142,28 @@ _ZH = {
     "Where the accuracy / percentage icon is placed.":
         "准确率 / 百分比数字的显示位置。",
     "shown at the top-right corner.": "显示在右上角。",
-    "a wide transparent score-percent.png is drawn as the '%' glyph of the "
-    "accuracy counter at its intrinsic size (not stretched or auto-centred to "
-    "the screen aspect); the wider it is, the further left the accuracy digits sit.":
-        "宽透明 score-percent.png 会按自身固有尺寸作为准确率计数器的 '%' 字形绘制"
-        "（不随画面比例拉伸、也不会自动居中）；图越宽，准确率数字越靠左。",
+    "Dynamically generates a fully transparent score-percent.png so the accuracy "
+    "digits sit at the centre of the mania playfield (not the centre of the screen). "
+    "It reads the active windowed/fullscreen resolution from the osu!stable user config, "
+    "then computes the playfield centreline from the current skin.ini for the target "
+    "key count — Fixed Lane and Fixed Playfield layouts are both supported.":
+        "动态生成全透明的 score-percent.png，让准确率数字落在 mania 打歌面板正中间"
+        "（不是屏幕正中间）。程序读取 osu! stable 用户配置里当前窗口/全屏的实际分辨率，"
+        "再按当前 skin.ini 的目标键数计算打歌面板中轴——固定轨道（Fixed Lane）与"
+        "固定舞台（Fixed Playfield）方案都支持。",
+    "Target keys (middle):": "中间的目标键数：",
+    "windowed": "窗口",
+    "fullscreen": "全屏",
+    "Detected osu! stable: {mode} {w}×{h} ({ratio}).":
+        "检测到 osu! stable：{mode} {w}×{h}（{ratio}）。",
+    "osu! stable config not found; falling back to 16:9. Check that the program can see osu!.exe and osu!.<user>.cfg.":
+        "未找到 osu! stable 配置，暂按 16:9 生成。请确认程序能访问 osu!.exe 和 osu!.<用户名>.cfg。",
+    "No {keys}K section in skin.ini; falling back to the built-in centre x=326.":
+        "skin.ini 缺少 {keys}K 段，暂按内置中轴 x=326 生成。",
+    "Playfield: {keys}K centre x={center:.2f} (extent {left:.1f}–{right:.1f} from skin.ini).":
+        "打歌面板：{keys}K 中轴 x={center:.2f}（按 skin.ini 的范围 {left:.1f}–{right:.1f}）。",
+    "middle texture to generate: {w}×{h} 1x, {w2}×{h2} @2x.":
+        "将生成透明长条：{w}×{h}（1x），{w2}×{h2}（@2x）。",
     "alternative score-percent placement.": "其他百分比位置方案。",
     "Default (top-right)": "默认（右上角）",
     "Middle (wide transparent bar)": "中间（宽透明长条）",
