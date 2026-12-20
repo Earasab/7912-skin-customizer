@@ -5768,13 +5768,23 @@ class SkinEditorTab(ttk.Frame):
                                      wraplength=540)
         self._cw_gen_hint.pack(fill="x", pady=(2, 0))
 
-        self.tree = ttk.Treeview(tree_frame, columns=("value",), show="tree headings",
+        table_area = tk.Frame(tree_frame)
+        table_area.pack(fill="both", expand=True)
+        notes_box = tk.LabelFrame(table_area, text=t("Remark"))
+        notes_box.pack(side="right", fill="y", padx=(8, 0))
+        tk.Label(notes_box, text=t("HitPosition / LightPosition: equal by default. Changing HitPosition also changes "
+                                   "LightPosition to the same value; changing LightPosition leaves HitPosition unchanged."),
+                 fg="#333333", font=("Segoe UI", 9), justify="left", anchor="nw",
+                 wraplength=170).pack(fill="x", padx=6, pady=(4, 6))
+        tree_holder = tk.Frame(table_area)
+        tree_holder.pack(side="left", fill="both", expand=True)
+        self.tree = ttk.Treeview(tree_holder, columns=("value",), show="tree headings",
                                  height=20)
         self.tree.heading("#0", text=t("Field"))
         self.tree.heading("value", text=t("Value"))
         self.tree.column("#0", width=180)
         self.tree.column("value", width=140)
-        sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
+        sb = ttk.Scrollbar(tree_holder, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.tag_configure("missing", foreground="#c62828")
         self.tree.pack(side="left", fill="both", expand=True)
@@ -6293,6 +6303,9 @@ class SkinEditorTab(ttk.Frame):
             return
         self._pending[self._edit_key] = self.edit_var.get().strip()
         self._set_tree_value(self._edit_key, self._pending[self._edit_key])
+        if self._edit_key == "HitPosition":
+            self._pending["LightPosition"] = self._pending["HitPosition"]
+            self._set_tree_value("LightPosition", self._pending["LightPosition"])
         self.render_only()
 
     def _set_tree_value(self, key, value):
@@ -6309,6 +6322,7 @@ class SkinEditorTab(ttk.Frame):
         if sec is None:
             return
         value = self.edit_var.get().strip()
+        linked_light = (key == "HitPosition")
         # 空值 = 删除该行，回到 osu 默认
         path = self.ini_path()
         ring_fallback = None
@@ -6319,8 +6333,12 @@ class SkinEditorTab(ttk.Frame):
                                                          (key, value or removed_zh))):
                 if value == "":
                     sec.remove(key)
+                    if linked_light:
+                        sec.remove("LightPosition")
                 else:
                     sec.set(key, value)
+                    if linked_light:
+                        sec.set("LightPosition", value)
                 self._ini.save(path)
                 # 圆环模式开着时：ColumnWidth/HitPosition 等改了 → 按新 ini 重算环图并重写 KeyImage
                 rinfo = refresh_ring_after_change(self.app.output_root)
@@ -6338,8 +6356,12 @@ class SkinEditorTab(ttk.Frame):
             self.app.set_status(t("Ring textures could not be regenerated — judgement line switched back to line mode: %s")
                                 % ring_fallback)
         else:
-            self.app.set_status(t("Skin Editor: %s = %s (saved)") %
-                                (key, value or t("(removed)")))
+            if linked_light:
+                shown = value or t("(removed)")
+                self.app.set_status(t("Skin Editor: HitPosition = %s; LightPosition follows to %s (saved)") % (shown, shown))
+            else:
+                self.app.set_status(t("Skin Editor: %s = %s (saved)") %
+                                    (key, value or t("(removed)")))
 
 
 # --------------------------------------------------------------------------- #

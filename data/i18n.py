@@ -425,6 +425,9 @@ _ZH = {
     "LN base:": "LN 底型：",
     "Existing palette": "已有配色",
     "Edit from an existing palette:": "在已有配色基础上编辑：",
+    "Remark": "备注",
+    "HitPosition / LightPosition: equal by default. Changing HitPosition also changes LightPosition to the same value; changing LightPosition leaves HitPosition unchanged.": "HitPosition / LightPosition：默认相同。改 HitPosition 时，LightPosition 同步为相同值；改 LightPosition 时，HitPosition 不变。",
+    "Skin Editor: HitPosition = %s; LightPosition follows to %s (saved)": "皮肤编辑器：HitPosition = %s；LightPosition 同步为 %s（已保存）",
     "Default: Note H is saved to the Tap shape. Tick the box to include H when saving an LN shape.": "默认：Note H 存入 Tap 形状；勾选复选框后保存 LN 形状，Note H 一并存入 LN。",
 }
 

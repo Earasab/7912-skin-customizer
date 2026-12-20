@@ -276,7 +276,11 @@ The read-only `Assets/Notes/<palette>/<scheme>/` files still ship for old preset
 
 ### .ini editor
 
-On the left is a **live preview**; on the right are the **parameter table** and **parameter help**.
+On the left is a **live preview**; on the right, the upper part is the **parameter-table area** and below it is **parameter help**. Inside the parameter-table area, the left side is the scrollable **parameter tree**, and the right side is a fixed `Remark` frame; the edit field for the selected parameter sits below the tree.
+
+**Remark frame:** the `Remark` LabelFrame is to the right of the parameter tree (not on the left of the preview and not in the bottom parameter-help area); it always shows the rule below, independent of the selected row. The top toolbar, preview and bottom parameter help are unchanged.
+
+> HitPosition / LightPosition: equal by default. Changing HitPosition also changes LightPosition to the same value; changing LightPosition leaves HitPosition unchanged.
 
 **Top controls:**
 
@@ -308,17 +312,25 @@ On the left is a **live preview**; on the right are the **parameter table** and 
 **Working with the parameter table:**
 
 - **Click a row**: an edit field for that parameter + parameter help appears below (including osu!'s official default, stable/lazer differences).
-- **Change the value**: the preview updates immediately (pending), but **nothing is written to the file**.
-- **Press `Apply` (in the parameter area) or Enter**: writes the value into the current key-count section of the root `skin.ini` (only that line changes; the rest of the formatting is preserved).
+- **Change the value**: the preview updates immediately (pending), but **nothing is written to the file**; when changing `HitPosition`, the pending value and preview also mirror `LightPosition` right away (see the linkage below).
+- **Press `Apply` (in the parameter area) or Enter**: writes the value into the current key-count section of the root `skin.ini` (normally only that line changes and the rest of the formatting is preserved; `HitPosition` is the exception and also writes `LightPosition` — see the linkage below).
 - **Switch Keys / Refresh**: pending un-applied edits are cleared (switching Layout / 4+6K only updates the generator hint and does not clear pending edits).
 
 | Button | What it does |
 |---|---|
-| **Apply (parameter area)** | Writes the one parameter currently being edited into the current key-count section |
+| **Apply (parameter area)** | Writes the parameter currently being edited into the current key-count section; ordinary parameters write only their own row, while `HitPosition` also writes `LightPosition` (see the linkage below) |
 | **Apply Layout** | Writes the whole layout geometry (ColumnStart/ColumnWidth/ColumnSpacing/ColumnLineWidth, etc.) into all key-count sections |
 | **Refresh** | Rereads `skin.ini`; discards un-applied changes |
 
 > Remember to press `Apply` after editing a parameter, otherwise it is only a preview; switching Keys or refreshing clears the pending value (switching Layout / 4+6K does not).
+
+**HitPosition / LightPosition linkage (manual edits in the .ini editor only):**
+
+- **Changing HitPosition:** while typing in the edit field (plain text editing and the double-click popup both go through the same `_on_edit_text` / `apply_edit`), the pending value and preview immediately mirror `LightPosition` to the same value, and both rows in the parameter tree show it at once — but nothing is written to `skin.ini` yet. Pressing `Apply` writes both `HitPosition` and `LightPosition` in `[Mania]` to the new value; the status bar reads `Skin Editor: HitPosition = %s; LightPosition follows to %s (saved)` (Chinese: `皮肤编辑器：HitPosition = %s；LightPosition 同步为 %s（已保存）`).
+- **Clearing HitPosition:** clearing `HitPosition` and applying (an empty value = delete that line) also removes the `LightPosition` line, returning both rows to the default missing state; setting `HitPosition` again writes both again.
+- **Changing LightPosition:** changes only `LightPosition` itself and **does not change `HitPosition` back**; HitPosition keeps its original value in pending and in the tree, and only LightPosition is written to disk; the status bar stays the ordinary message, for example `Skin Editor: LightPosition = 460 (saved)` (Chinese: `皮肤编辑器：LightPosition = 460（已保存）`).
+- **“Equal by default” does not force old values:** opening the editor never rewrites existing different values in `skin.ini` (for example, an existing 475 / 480 difference is preserved as is); only actually editing `HitPosition` and applying syncs the two to the same value. Afterwards `LightPosition` can still be changed on its own, making them differ again.
+- Only manual editing in the `.ini editor` gets this linkage; ordinary parameters still write only their own row, and other modules (`Apply Layout`, outline judgement line, ColumnWidth generator, etc.) are unchanged.
 
 **ColumnWidth generator:**
 
@@ -488,7 +500,7 @@ The Judgement line style section has just two radio options plus `Current: …` 
 ## Note schemes / FAQ
 
 1. **Press Apply when you're done**: for palette work go directly to the `Custom Note schemes` sub-tab and use ① Palette (left column Note body / Outline, middle Opacity, rightmost Existing palette) to change colour, outline and opacity (the initial nine cells are white at RGBA alpha 100%, with a pure-white shared outline and outline width 0). The `Current palette… ▾` menu on the preset page still has only rename / delete; editing lives in the `Existing palette` dropdown on the right of the custom page. That read-only dropdown defaults to `(new palette)`: choose a custom / imported palette and **Save palette** updates that record in place (no name prompt and no new copy); only the placeholder default or a built-in starting point opens a name prompt and creates a new custom palette (built-ins cannot be overwritten; new names get a suffix on duplicates). The outline width is saved with the palette too: the palette's `outline_pct` wins, so save a 5% width together with the palette. After saving, still go back to `Preset Note schemes`, select the palette and click **Apply palette** — saving changes only the palette library, not the applied textures or snapshots inside saved presets. Just clicking palette cards or shapes only changes the candidate preview and writes nothing; to write to the skin, select a palette and click **Apply palette**, or select shapes and click **Apply shape** (for special schemes, `Apply special`). To change only Tap or LN colours, edit the matching slots in the nine-grid editor (Tap `1/2/S`, H `1H/2H/SH`, L `1L/2L/SL`): load the target custom palette in the `Existing palette` dropdown and save to update it in place, or keep `(new palette)` to save a new one; then click **Apply palette**. To try a shape, just select it and click **Apply shape**. `Custom Note schemes` has no separate Apply button: edits to the nine cells stay automatically as a draft. Save a shape with the green **`Save shape ▾`** menu: choose `Save Tap shape only` or `Save LN shape only` (the clicked item chooses the side and still opens a name prompt; there is no extra target dropdown). Saving Tap saves Tap T + H and no LN body (the checkbox does not affect Tap). Saving LN by default stores only the L body / base / widths (the LN base is chosen to the right of the L row in the source grid) and no H, so H comes from the currently applied Tap shape; only after ticking “Store Note H in the LN shape” in the Save area and clicking `Save shape ▾` → `Save LN shape only` is the nine-grid H recipe stored in that LN shape too (for every base; `LN- circle` / `LN- classic` no longer include H automatically). At apply time, an LN shape's own H (built-in, or custom with the box ticked) takes priority over Tap H. There is no separate “new shape” button: palettes and shapes are both created from the Save area on the custom page. Then return to `Preset Note schemes` and apply the palette / shape separately. **Tweaks** is now one vertically scrollable page; each section has its own green **Apply** (only Combo / Hit also have `Restore defaults`); unapplied edits are kept only in memory for this run and are lost when the program closes.
-2. **Apply Layout ≠ Apply in the parameter area**: the former writes the whole layout (all key counts); the latter writes one field for the current key count.
+2. **Apply Layout ≠ Apply in the parameter area**: the former writes the whole layout (all key counts); the latter normally writes one field for the current key count — the one exception is `HitPosition`, which also writes `LightPosition` (see the .ini editor in Tier 3).
 3. **One palette + one shape set = the final look**: ① palette colours are shared by Tap / H / L; to change only Tap or LN colours, edit the matching slot in the nine-grid editor, choose the target custom palette in the rightmost `Existing palette` dropdown and click **Save palette** to update it in place (or keep `(new palette)` to save a new one), then click **Apply palette**; to try a shape, just select it and click **Apply shape** — no need to save anything else first. Re-applying a palette keeps the currently applied shapes, and re-applying shapes keeps the currently applied palette; applying either first never erases the other. Drag the divider at the left edge of the shared preview on the right to resize it horizontally; it shows the current candidate or the nine-grid draft.
 4. **Do not run two instances at the same time** (they would both write `skin.ini` and backups).
 5. **Switch skins or restart osu! after applying**: osu! caches textures. stable reads the `Skins` folder directly — just reload the skin in-game; lazer works on a **copy made at import time** (it does not read the skins directory live), so after updating, delete the old entry / re-import the new skin, otherwise you will still see the old look from when you imported it.
