@@ -928,11 +928,18 @@ class SkinPreview:
                 if img is not None:
                     col_light = self._parse_rgba(vals.get(f"ColourLight{i + 1}"),
                                                  (55, 255, 255, 255))
-                    photo = self._photo(self._tint(img, col_light[:3]),
-                                        (x1 - x0) * scale, 30 * scale)
+                    if col_light[3] > 0:
+                        tinted = self._tint(img, col_light[:3])
+                        if col_light[3] < 255:
+                            alpha = tinted.getchannel("A").point(
+                                lambda v, a=col_light[3]: max(0, min(255, int(round(v * a / 255.0)))))
+                            tinted.putalpha(alpha)
+                        draw_w = (x1 - x0) * scale
+                        draw_h = max(1.0, draw_w * img.height / max(1, img.width))
+                        photo = self._photo(tinted, draw_w, draw_h)
                 if photo:
-                    self.canvas.create_image(X((x0 + x1) / 2), Y(hit_y),
-                                             image=photo, anchor="center",
+                    self.canvas.create_image(X((x0 + x1) / 2), Y(light_y),
+                                             image=photo, anchor="n" if upside else "s",
                                              tags=("pick:mania-stage-light",))
 
         # 按键/接收器：从舞台底部贴底开始，上端无界限（图片多高就画多高）；

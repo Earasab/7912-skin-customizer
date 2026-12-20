@@ -82,6 +82,7 @@ try:
     from data import note_custom as _nc
     from data import note_studio as _ns
     from data import note_studio_ui as _ns_ui
+    from data import stage_light as _sl
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
     from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
@@ -1133,6 +1134,10 @@ def apply_judge_style(root, mode, dry_run=False):
     if new != text:
         _write_ini(ini, new, bom, crlf)
         info["written"] = ["skin.ini"]
+    sl_info = _sl.sync_for_judge_mode(root, mode)
+    info["stage_light"] = sl_info
+    if sl_info.get("written") and "skin.ini" not in info.get("written", []):
+        info.setdefault("written", []).append("skin.ini")
     return info
 
 
@@ -4651,11 +4656,15 @@ class TweaksTab(ttk.Frame):
         self._n_rgb = [255, 255, 255]
         self._n_mode = tk.StringVar(value="rgb")
         self._judge_var = tk.StringVar(value="line")
+        self._sl_opacity = tk.DoubleVar(value=100.0)
+        self._sl_colors = None
+        self._sl_swatches = {}
+        self._sl_opacity_sc = None
 
         tk.Label(self, text=t("Texture tweaks"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(8, 2))
-        tk.Label(self, text=t("Five sections in one page: Score Percent, Selection Mod, Judgement line style, "
-                              "Combo and Hit. Scroll vertically when needed; each section has its own Apply buttons. "
+        tk.Label(self, text=t("Six sections in one page: Score Percent, Selection Mod, Judgement line style, "
+                              "Stage light, Combo and Hit. Scroll vertically when needed; each section has its own Apply buttons. "
                               "Unapplied edits stay in memory and are discarded when the app closes."),
                  justify="left", wraplength=940, fg="#555").pack(anchor="w", padx=12)
 
@@ -4676,9 +4685,11 @@ class TweaksTab(ttk.Frame):
         self._top_host = tk.Frame(self._content)
         self._top_host.pack(fill="x")
         t_judge = tk.Frame(self._content)
+        t_stage = tk.Frame(self._content)
         t_combo = tk.Frame(self._content)
         t_hit = tk.Frame(self._content)
         t_judge.pack(fill="x")
+        t_stage.pack(fill="x")
         t_combo.pack(fill="x")
         t_hit.pack(fill="x")
 
@@ -4738,19 +4749,28 @@ class TweaksTab(ttk.Frame):
         else:
             self._build_note_ui(note_parent)
         judge_lf = self._build_judge_ui(t_judge)
+        stage_lf = self._build_stage_light_ui(t_stage)
         # 操作按钮放进各自板块的框内；判定线只有两个选项，不再需要“恢复默认”
         self._add_block_actions(judge_lf, self.apply_judge, None)
+        self._add_block_actions(stage_lf, self.apply_stage_light, None)
         self._add_block_actions(lf_c, self.apply_combo, self.restore_combo)
         self._add_block_actions(lf_h, self.apply_hit, self.restore_hit)
         self._bind_scroll_wheel(self._content)
         self._scroll.bind("<MouseWheel>", self._on_scroll_wheel)
 
         self._busy = False
+        if current_judge_style(self.app.output_root) == "ring":
+            try:
+                with self.app.change("tweaks.stage_light.ring_sync",
+                                     t_pair("Hide stage light for ring judgement line")):
+                    _sl.sync_for_judge_mode(self.app.output_root, "ring")
+            except Exception:
+                pass
         self._load_controls()
         self._on_hit_key()
         self._refresh("combo")
         self._refresh("hit")
-        if note_parent is not None:
+        if self._note_external:
             self._load_note_controls()
         self._load_judge()
 
@@ -4930,11 +4950,132 @@ class TweaksTab(ttk.Frame):
         self._judge_hint.pack(anchor="w", padx=6, pady=(0, 6))
         return lf
 
+    def _build_stage_light_ui(self, parent):
+        lf = tk.LabelFrame(parent, text=t("Stage light"))
+        lf.pack(fill="x", padx=8, pady=8)
+        tk.Label(lf, text=t("Line judgement line style only. Colour is detected automatically from the currently applied Tap colours "
+                            "(1 / 2 / S; LN H colours are not used). Opacity applies to all columns together. "
+                            "Ring style hides the stage light automatically. Per-column colours stay editable in the .ini editor."),
+                 justify="left", wraplength=900, fg="#555").pack(anchor="w", padx=6, pady=(4, 2))
+        crow = tk.Frame(lf)
+        crow.pack(fill="x", padx=6, pady=(0, 0))
+        tk.Label(crow, text=t("Tap colours:")).pack(side="left")
+        for typ in ("1", "2", "S"):
+            lab = tk.Label(crow, text="", font=("Segoe UI", 9), padx=4)
+            lab.pack(side="left", padx=(6, 0))
+            self._sl_swatches[typ] = lab
+        row = tk.Frame(lf)
+        row.pack(fill="x", padx=6, pady=(4, 0))
+        tk.Label(row, text=t("Opacity:")).pack(side="left")
+        self._sl_opacity_sc = self._pct_scale(row, self._sl_opacity, lambda: None, 0, 100, 130)
+        self._sl_mode_hint = tk.Label(lf, text="", anchor="w", justify="left", wraplength=900, fg="#555")
+        self._sl_mode_hint.pack(fill="x", padx=6, pady=(2, 0))
+        return lf
+
+    def _load_stage_light(self):
+        if self._sl_opacity_sc is None:
+            return
+        root = self.app.output_root
+        mode = current_judge_style(root)
+        saved = _sl.get_saved_opacity(root)
+        prev = self._busy
+        self._busy = True
+        try:
+            if mode == "ring":
+                self._sl_opacity.set(0.0)
+                self._sl_opacity_sc.configure(state="disabled")
+                self._sl_mode_hint.configure(
+                    text=t("Current: ring judgement line — stage light hidden automatically (opacity 0%)"),
+                    fg="#a15c00")
+            else:
+                op = _sl.current_opacity(root)
+                if op is None:
+                    op = saved if saved is not None else _sl.DEFAULT_OPACITY
+                self._sl_opacity.set(round(float(op) * 100.0, 1))
+                self._sl_opacity_sc.configure(state="normal")
+                self._sl_mode_hint.configure(
+                    text=t("Current: line judgement line — stage light active"), fg="#555555")
+        finally:
+            self._busy = prev
+        colors = self._stage_tap_colors()
+        self._sl_colors = colors
+        for typ in ("1", "2", "S"):
+            lab = self._sl_swatches.get(typ)
+            if lab is None:
+                continue
+            if colors and colors.get(typ):
+                r, g, b = colors[typ]
+                bg = "#%02x%02x%02x" % (r, g, b)
+                fg = "#000000" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#ffffff"
+                lab.configure(text="note %s  #%02x%02x%02x" % (typ, r, g, b), bg=bg, fg=fg)
+            else:
+                lab.configure(text="note %s  —" % typ, bg="#eeeeee", fg="#666666")
+
+    def _stage_tap_colors(self):
+        root = self.app.output_root
+        colors = _sl.current_tap_colors(root)
+        if colors:
+            return colors
+        try:
+            nt = getattr(getattr(self.app, "tab_notes", None), "notes", None)
+            if nt is not None:
+                st = nt._state()
+                pal = _ns.palette_by_id(st, getattr(nt, "palette_id", None))
+                colors = _sl.colors_from_palette(pal)
+                if colors:
+                    return colors
+        except Exception:
+            pass
+        return None
+
+    def apply_stage_light(self):
+        root = self.app.output_root
+        colors = self._stage_tap_colors()
+        if not colors:
+            messagebox.showwarning(
+                t("Stage light"),
+                t("No applied Tap palette was found. Apply a note palette first."), parent=self)
+            return False
+        mode = current_judge_style(root)
+        if mode == "ring":
+            desired = _sl.get_saved_opacity(root)
+            if desired is None:
+                desired = _sl.DEFAULT_OPACITY
+            effective = 0.0
+        else:
+            try:
+                desired = max(0.0, min(1.0, float(self._sl_opacity.get()) / 100.0))
+            except (TypeError, ValueError, tk.TclError):
+                desired = 1.0
+            effective = desired
+
+        def op(r, dry_run=False):
+            res = _sl.apply_stage_light(r, effective, colors, mode=mode, dry_run=dry_run)
+            if not dry_run:
+                _sl.save_opacity(r, desired)
+            return res
+
+        infos = self.app.run_apply_batch([(op, (root,))], tag="tweaks.stage_light.apply",
+                                         label=t_pair("Apply stage light"),
+                                         sync_on_error=False)
+        if infos is None:
+            return False
+        self._sl_colors = colors
+        self._load_stage_light()
+        self._reload_preview()
+        if mode == "ring":
+            self.app.set_status(t("Stage light applied: ring judgement line hides it automatically (opacity 0%)."))
+        else:
+            self.app.set_status(t("Stage light applied: Tap colours, opacity %d%%.") % int(round(desired * 100)))
+        return True
+
     def _load_judge(self):
         cur = current_judge_style(self.app.output_root)
         self._judge_var.set(cur)
         self._judge_hint.configure(text=t("Current: %s") % self._judge_label(self._judge_var.get()))
         self._note_preview_refresh()
+        if getattr(self, "_sl_opacity_sc", None) is not None:
+            self._load_stage_light()
 
     @staticmethod
     def _judge_label(mode):
@@ -5439,7 +5580,7 @@ class TweaksTab(ttk.Frame):
             self._busy = False
         self._refresh("combo")
         self._refresh("hit")
-        if note_parent is not None:
+        if self._note_external:
             self._load_note_controls()
         self._load_judge()
 

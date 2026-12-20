@@ -434,6 +434,17 @@ _ZH = {
     "This parameter has no line in the current [Mania] section yet. Set its value first.": "当前 [Mania] 段还没有这条参数的行；请先设置它的值，再写备注。",
     "Skin Editor: remark saved for %s": "皮肤编辑器：已保存 %s 的备注",
     "Skin Editor: HitPosition = %s; LightPosition follows to %s (saved)": "皮肤编辑器：HitPosition = %s；LightPosition 同步为 %s（已保存）",
+    "Six sections in one page: Score Percent, Selection Mod, Judgement line style, Stage light, Combo and Hit. Scroll vertically when needed; each section has its own Apply buttons. Unapplied edits stay in memory and are discarded when the app closes.": "六个板块同在一页：百分比、选择模组、判定线样式、舞台灯光、Combo、Hit。放不下时可上下滚动；每个板块都有自己的「应用」按钮。未应用的改动留在内存里，关掉程序就丢弃。",
+    "Stage light": "舞台灯光",
+    "Line judgement line style only. Colour is detected automatically from the currently applied Tap colours (1 / 2 / S; LN H colours are not used). Opacity applies to all columns together. Ring style hides the stage light automatically. Per-column colours stay editable in the .ini editor.": "仅横线判定线样式生效。颜色自动取自当前已应用的 Tap 配色（1 / 2 / S，不取 LN 的 H 颜色）；透明度所有轨道共用。环形样式会自动隐藏舞台灯光。逐列颜色仍可在 .ini 编辑器里改。",
+    "Tap colours:": "Tap 颜色：",
+    "Current: ring judgement line — stage light hidden automatically (opacity 0%)": "当前：环形判定线 — 舞台灯光自动隐藏（透明度 0%）",
+    "Current: line judgement line — stage light active": "当前：横线判定线 — 舞台灯光生效",
+    "No applied Tap palette was found. Apply a note palette first.": "没有找到当前已应用的 Tap 配色。请先在 note 方案里应用一套配色。",
+    "Apply stage light": "应用舞台灯光",
+    "Stage light applied: ring judgement line hides it automatically (opacity 0%).": "已应用舞台灯光：环形判定线自动隐藏（透明度 0%）。",
+    "Stage light applied: Tap colours, opacity %d%%.": "已应用舞台灯光：按 Tap 配色，透明度 %d%%。",
+    "Hide stage light for ring judgement line": "环形判定线：自动隐藏舞台灯光",
     "Default: Note H is saved to the Tap shape. Tick the box to include H when saving an LN shape.": "默认：Note H 存入 Tap 形状；勾选复选框后保存 LN 形状，Note H 一并存入 LN。",
 }
 
