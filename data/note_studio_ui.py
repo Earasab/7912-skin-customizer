@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Notes 页（新模型）：快捷配色栏 / 扁平 Tap+LN 形状 / 共用 7K 大预览 / 方案 / 专用方案。"""
+from collections import OrderedDict
 import json
 import os
 import shutil
@@ -11,6 +12,7 @@ from data.i18n import get_lang
 from data import note_studio as ns
 
 BG_DARK = "#181a20"
+PREVIEW_CACHE_LIMIT = 24
 
 
 def _tr(zh, en):
@@ -29,8 +31,13 @@ class NotesTab(ttk.Frame):
         self._prev_applied = {}
         self._notes_dirty = False
         self._preview_dir = tempfile.mkdtemp(prefix="ns-notes-prev-")
-        self._preview_cache = {}
-        self._designer_preview_cache = {}
+        self._preview_cache = OrderedDict()
+        self._designer_preview_cache = OrderedDict()
+        self._preview_cache_dirs = {}
+        self._designer_cache_dirs = {}
+        self._preview_serial = 0
+        self._pending_cache_drops = []
+        self._preview_root = None
         self._preview_ini = None
         self._preview_keys = 7
         self._active_shape = "tap"
@@ -447,19 +454,49 @@ class NotesTab(ttk.Frame):
             return ("bottom", ns.LN_PREVIEW_SLICE_ROWS)
         return None
 
+    def _cached_overrides(self, cache, dirs, prefix, key, build):
+        if key in cache:
+            ov = cache.pop(key)
+            cache[key] = ov
+            return ov
+        sub = os.path.join(self._preview_dir, "%s%d" % (prefix, self._preview_serial))
+        self._preview_serial += 1
+        try:
+            ov = build(sub)
+        except Exception:
+            shutil.rmtree(sub, ignore_errors=True)
+            raise
+        cache[key] = ov
+        dirs[key] = sub
+        while len(cache) > PREVIEW_CACHE_LIMIT:
+            old_key, _old = cache.popitem(last=False)
+            old_dir = dirs.pop(old_key, None)
+            if old_dir:
+                shutil.rmtree(old_dir, ignore_errors=True)
+                self._pending_cache_drops.append(old_dir)
+        return ov
+
+    def _flush_preview_drops(self):
+        pending, self._pending_cache_drops = self._pending_cache_drops, []
+        preview = getattr(self, "_preview", None)
+        if preview is not None and hasattr(preview, "drop_paths_under"):
+            for directory in pending:
+                preview.drop_paths_under(directory)
+
     def refresh_preview(self):
-        if self._busy or not self.winfo_exists() or self._designer_is_active():
+        if self._busy or not self.winfo_exists() or not self.winfo_ismapped() or self._designer_is_active():
             return
         try:
             root = self.app.output_root
             self._load_preview_ini()
             cand = self._candidate()
             pal = cand.get("palette")
+            root_key = os.path.normcase(os.path.abspath(root))
             if cand.get("fixed"):
-                key = json.dumps({"fixed": cand["fixed"]["id"]}, sort_keys=True)
+                key = json.dumps({"root": root_key, "fixed": cand["fixed"]["id"]}, sort_keys=True)
             else:
                 clip = self._ln_preview_clip()
-                parts = {"clip": clip}
+                parts = {"root": root_key, "clip": clip}
                 for side in ("tap", "ln"):
                     c = cand.get(side) or {}
                     parts[side] = ["raw", c.get("shape"),
@@ -467,17 +504,15 @@ class NotesTab(ttk.Frame):
                                    (c.get("palette") or {}).get("outline"),
                                    (c.get("palette") or {}).get("outline_pct")]
                 key = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str)
-            ov = self._preview_cache.get(key)
-            if ov is None:
-                sub = os.path.join(self._preview_dir, "c%d" % len(self._preview_cache))
+
+            def build(sub):
                 if cand.get("fixed"):
-                    ov = ns.preview_overrides(root, sub, fixed_scheme=cand["fixed"])
-                else:
-                    ov = ns.preview_overrides(root, sub,
-                                              tap_scheme=cand.get("tap"), ln_scheme=cand.get("ln"),
-                                              tap_palette=pal, ln_palette=pal,
-                                              ln_body_clip=clip)
-                self._preview_cache[key] = ov
+                    return ns.preview_overrides(root, sub, fixed_scheme=cand["fixed"])
+                return ns.preview_overrides(root, sub,
+                                            tap_scheme=cand.get("tap"), ln_scheme=cand.get("ln"),
+                                            tap_palette=pal, ln_palette=pal,
+                                            ln_body_clip=clip)
+            ov = self._cached_overrides(self._preview_cache, self._preview_cache_dirs, "c", key, build)
             self._draw_overrides(ov, cand)
             self._update_hint(cand)
         except Exception as e:
@@ -504,19 +539,25 @@ class NotesTab(ttk.Frame):
         if self._preview_ini is None:
             return
         import skin_customizer as sc
-        if not hasattr(self, "_preview") or self._preview is None:
+        root = os.path.abspath(self.app.output_root)
+        if getattr(self, "_preview", None) is not None and self._preview_root != root:
+            self._preview = None
+        if getattr(self, "_preview", None) is None:
             self._preview = sc.SkinPreview(self.preview_canvas, self._preview_ini,
-                                           self.app.output_root, keys=7, show_default=False)
+                                           root, keys=7, show_default=False)
+            self._preview_root = root
         self._preview.ini = self._preview_ini
         self._preview.note_overrides = ov
-        if hasattr(self._preview, "clear_img_cache"):
-            self._preview.clear_img_cache()
         self._preview_keys = 7 if self._preview_ini.mania_for(7) is not None else 4
         self._preview.draw(keys=self._preview_keys)
+        # Cached images are keyed by path+mtime+size; keep them warm between redraws.
+        # Evicted preview directories are dropped only after the canvas has repainted.
+        self._flush_preview_drops()
 
     def _preview_error(self, e):
         try:
             self.preview_canvas.delete("all")
+            self._flush_preview_drops()
             self.preview_canvas.create_text(260, 200, text=_tr("预览不可用：", "Preview unavailable: ") + str(e),
                                             fill="#ffb4b4", width=480)
         except Exception:
@@ -524,21 +565,22 @@ class NotesTab(ttk.Frame):
 
     def refresh_designer_preview(self, designer):
         """自定义 Note 方案的草稿预览：直接用当前九格 + 描边生成候选 overrides，画到同一块共用大预览。"""
-        if self._busy or not self.winfo_exists():
+        if self._busy or not self.winfo_exists() or not self.preview_canvas.winfo_ismapped():
             return
         try:
             self._load_preview_ini()
             spec = designer.preview_spec()
             clip = self._ln_preview_clip()
-            key = json.dumps({"spec": spec, "clip": clip}, sort_keys=True, ensure_ascii=False, default=str)
-            ov = self._designer_preview_cache.get(key)
-            if ov is None:
-                sub = os.path.join(self._preview_dir, "d%d" % len(self._designer_preview_cache))
-                ov = ns.preview_overrides(self.app.output_root, sub,
-                                          tap_shape=spec["tap"], ln_shape=spec["ln"],
-                                          tap_palette=spec["palette"], ln_palette=spec["palette"],
-                                          ln_body_clip=clip)
-                self._designer_preview_cache[key] = ov
+            root = os.path.abspath(self.app.output_root)
+            key = json.dumps({"root": os.path.normcase(root), "spec": spec, "clip": clip},
+                             sort_keys=True, ensure_ascii=False, default=str)
+
+            def build(sub):
+                return ns.preview_overrides(root, sub,
+                                            tap_shape=spec["tap"], ln_shape=spec["ln"],
+                                            tap_palette=spec["palette"], ln_palette=spec["palette"],
+                                            ln_body_clip=clip)
+            ov = self._cached_overrides(self._designer_preview_cache, self._designer_cache_dirs, "d", key, build)
             cand = {"tap": {"shape": spec["tap"], "palette": spec["palette"]},
                     "ln": {"shape": spec["ln"], "palette": spec["palette"]},
                     "palette": spec["palette"]}
@@ -1033,6 +1075,13 @@ class NotesTab(ttk.Frame):
             pass
         try:
             shutil.rmtree(self._preview_dir, ignore_errors=True)
+            self._preview_cache.clear()
+            self._designer_preview_cache.clear()
+            self._preview_cache_dirs.clear()
+            self._designer_cache_dirs.clear()
+            self._preview = None
+            self._preview_root = None
+            self._pending_cache_drops.clear()
         except Exception:
             pass
         super().destroy()

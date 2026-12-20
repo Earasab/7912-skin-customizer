@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import os
 import re
 
@@ -19,6 +20,21 @@ from PIL import Image, ImageChops, ImageTk
 from data.commands import NOTE_LAYOUT
 
 HAS_PIL = True
+
+
+class _TransientImageKey:
+    """Identity cache key that keeps a synthesized PIL image alive (safe across id reuse)."""
+    __slots__ = ("image",)
+
+    def __init__(self, image):
+        self.image = image
+
+    def __hash__(self):
+        return id(self.image)
+
+    def __eq__(self, other):
+        return isinstance(other, _TransientImageKey) and self.image is other.image
+
 
 NOTE_COLORS = ["#4fc3f7", "#ff8a65", "#fff176", "#aed581", "#f06292",
                "#ba68c8", "#4db6ac", "#ffd54f", "#90a4ae"]
@@ -209,10 +225,13 @@ class SkinPreview:
         self.acc_text = acc_text
         self.combo_text = combo_text
         self.hit_text = hit_text
-        self._img_cache = {}
-        self._photo_cache = {}
-        self._hold_body_cache = {}
+        self._img_cache = OrderedDict()
+        self._photo_cache = OrderedDict()
+        self._hold_body_cache = OrderedDict()
         self._digit_path_cache = {}
+        self.img_cache_limit = 48
+        self.photo_cache_limit = 384
+        self.hold_body_cache_limit = 64
         self._keys = keys
         # 可选：候选 note 素材覆盖（Notes 大预览 / Note 设计器用；不改磁盘 ini）
         # 键为默认素材基名（mania-note1 / mania-note1H / mania-note1L ...），值为文件路径。
@@ -341,6 +360,7 @@ class SkinPreview:
             return None
         ent = self._img_cache.get(path)
         if ent is not None and ent[0] == mtime and ent[1] == size:
+            self._img_cache.move_to_end(path)
             return ent[2]
         try:
             with Image.open(path) as raw:
@@ -356,6 +376,9 @@ class SkinPreview:
                 w, h = max(1, w // 2), max(1, h // 2)
                 img = img.resize((w, h), Image.LANCZOS)
             self._img_cache[path] = (mtime, size, img)
+            self._img_cache.move_to_end(path)
+            while len(self._img_cache) > self.img_cache_limit:
+                self._img_cache.popitem(last=False)
             img._skin_key = path        # 稳定键：供 _photo 缓存使用，避免 id 复用误命中
             img._skin_mtime = (mtime, size)  # 内容标识：防同路径换图仍显示旧图
             return img
@@ -374,6 +397,20 @@ class SkinPreview:
         self._hold_body_cache.clear()
         self._digit_path_cache.clear()
 
+    def drop_paths_under(self, directory):
+        """Forget cached PIL/Photo/hold entries for an evicted temporary preview directory."""
+        prefix = os.path.normcase(os.path.abspath(directory)) + os.sep
+
+        def under(value):
+            return isinstance(value, str) and os.path.normcase(os.path.abspath(value)).startswith(prefix)
+
+        for key in [k for k in self._img_cache if under(k)]:
+            self._img_cache.pop(key, None)
+        for key in [k for k in self._photo_cache if isinstance(k, tuple) and k and under(k[0])]:
+            self._photo_cache.pop(key, None)
+        for key in [k for k in self._hold_body_cache if isinstance(k, tuple) and k and under(k[0])]:
+            self._hold_body_cache.pop(key, None)
+
     def _photo(self, img, w, h, flip_h=False, flip_v=False):
         """把 PIL.Image 缩放到 w×h 并转成 PhotoImage（带缓存，保存引用防 GC）。
         翻转在缩放后进行（垂直/水平翻转与缩放可交换），与缩放共用同一缓存条目。"""
@@ -382,18 +419,25 @@ class SkinPreview:
         # 导致缓存永不命中；同时避免对象被 GC 后 id 复用造成误命中。
         # 键中并入 _skin_mtime：同一路径文件被替换（内容变化）后不再命中
         # 旧 PhotoImage，否则“删除素材后重新添加”会一直显示旧图。
-        key = (getattr(img, "_skin_key", None) or id(img),
+        # Synthesized images have no stable path: key by object identity itself (not id())
+        # so the object stays alive and Python cannot reuse its id for a different image.
+        key = (getattr(img, "_skin_key", None) or _TransientImageKey(img),
                getattr(img, "_skin_mtime", None),
                int(w), int(h), bool(flip_h), bool(flip_v))
-        if key in self._photo_cache:
-            return self._photo_cache[key]
-        img = img.resize((max(1, int(w)), max(1, int(h))), Image.LANCZOS)
+        hit = self._photo_cache.get(key)
+        if hit is not None:
+            self._photo_cache.move_to_end(key)
+            return hit
+        out = img.resize((max(1, int(w)), max(1, int(h))), Image.LANCZOS)
         if flip_v:
-            img = img.transpose(Image.FLIP_TOP_BOTTOM)
+            out = out.transpose(Image.FLIP_TOP_BOTTOM)
         if flip_h:
-            img = img.transpose(Image.FLIP_LEFT_RIGHT)
-        photo = ImageTk.PhotoImage(img)
+            out = out.transpose(Image.FLIP_LEFT_RIGHT)
+        photo = ImageTk.PhotoImage(out)
         self._photo_cache[key] = photo
+        self._photo_cache.move_to_end(key)
+        while len(self._photo_cache) > self.photo_cache_limit:
+            self._photo_cache.popitem(last=False)
         return photo
 
     def _tint(self, img, rgb):
@@ -418,6 +462,7 @@ class SkinPreview:
                tuple(hold_rgba[:3]))
         hit = self._hold_body_cache.get(key)
         if hit is not None:
+            self._hold_body_cache.move_to_end(key)
             return hit
         img = self._open_img_or_none(body_path)
         if img is None:
@@ -463,6 +508,9 @@ class SkinPreview:
         if hold_rgba[:3] != (255, 255, 255):
             body_img = self._tint(body_img, hold_rgba[:3])
         self._hold_body_cache[key] = (body_img, iw)
+        self._hold_body_cache.move_to_end(key)
+        while len(self._hold_body_cache) > self.hold_body_cache_limit:
+            self._hold_body_cache.popitem(last=False)
         return body_img, iw
 
     def _load_photo_fit_height(self, path, target_h, flip_v=False, flip_h=False):

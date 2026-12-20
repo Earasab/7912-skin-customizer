@@ -12,6 +12,7 @@
   root skin.ini 的 NoteImage 字段；旧文件交给既有备份快照机制。
 * 专用方案（O2jam / 外部导入）保留完整彩色位图，不参与配色。
 """
+from collections import OrderedDict
 import copy
 import hashlib
 import io
@@ -1410,11 +1411,43 @@ def apply_schemes(root, tap_scheme_id=None, ln_scheme_id=None, dry_run=False):
 # --------------------------------------------------------------------------- #
 # 预览（Notes 大预览 / Note 设计器共用）
 # --------------------------------------------------------------------------- #
+_PREVIEW_PNG_CACHE = OrderedDict()
+_PREVIEW_PNG_CACHE_BYTES = 0
+_PREVIEW_PNG_CACHE_LIMIT = 8 * 1024 * 1024
+
+
+def clear_preview_cache():
+    """Drop process-local compressed preview PNGs (bounded; never used for applied files)."""
+    global _PREVIEW_PNG_CACHE_BYTES
+    _PREVIEW_PNG_CACHE.clear()
+    _PREVIEW_PNG_CACHE_BYTES = 0
+
+
 def _write_preview_file(out_dir, name, im):
     p = os.path.join(out_dir, name)
     with open(p, "wb") as f:
         f.write(_png_bytes(im))
     return p
+
+
+def _preview_png(signature, render):
+    """Cache compressed preview PNG bytes by every render input (bounded LRU)."""
+    global _PREVIEW_PNG_CACHE_BYTES
+    key = json.dumps(signature, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    hit = _PREVIEW_PNG_CACHE.get(key)
+    if hit is not None:
+        _PREVIEW_PNG_CACHE.move_to_end(key)
+        return hit
+    image = render()
+    if image is None:
+        return None
+    data = _png_bytes(image)
+    _PREVIEW_PNG_CACHE[key] = data
+    _PREVIEW_PNG_CACHE_BYTES += len(data)
+    while _PREVIEW_PNG_CACHE_BYTES > _PREVIEW_PNG_CACHE_LIMIT and _PREVIEW_PNG_CACHE:
+        _old_key, old = _PREVIEW_PNG_CACHE.popitem(last=False)
+        _PREVIEW_PNG_CACHE_BYTES -= len(old)
+    return data
 
 
 def preview_overrides(root, out_dir, tap_shape=None, ln_shape=None,
@@ -1463,27 +1496,50 @@ def preview_overrides(root, out_dir, tap_shape=None, ln_shape=None,
         return ov
     tap_shape = tap_scheme["shape"] if tap_scheme else tap_shape
     tap_palette = tap_scheme["palette"] if tap_scheme else tap_palette
-    if tap_shape and tap_palette:
-        for typ in TAP_TYPES:
-            im = render_tap_image(tap_shape, tap_palette, typ, "tap")
-            ov[_base(typ)] = _write_preview_file(out_dir, _base(typ) + ".png", im)
-            him = render_tap_image(tap_shape, tap_palette, typ, "head")
-            if him is not None:
-                ov[_base(typ, "H")] = _write_preview_file(out_dir, _base(typ, "H") + ".png", him)
     ln_shape = ln_scheme["shape"] if ln_scheme else ln_shape
     ln_palette = ln_scheme["palette"] if ln_scheme else ln_palette
+
+    def write_bytes(name, data):
+        p = os.path.join(out_dir, name)
+        with open(p, "wb") as f:
+            f.write(data)
+        return p
+
+    # Resolve LN heads first: when LN supplies H for a type, the Tap H render
+    # would be completely overwritten and must not be rendered or written.
+    def colour_sig(palette, key):
+        return ((palette.get("colors") or {}).get(key), palette.get("outline"), palette.get("outline_pct"))
+
+    ln_head_types = set()
+    if ln_shape and ln_palette:
+        for typ in TAP_TYPES:
+            sig = ("ln_head", typ, ln_shape, colour_sig(ln_palette, typ + "H"))
+            data = _preview_png(sig, lambda typ=typ: render_ln_head(ln_shape, ln_palette, typ))
+            if data is not None:
+                ln_head_types.add(typ)
+                ov[_base(typ, "H")] = write_bytes(_base(typ, "H") + ".png", data)
+    if tap_shape and tap_palette:
+        for typ in TAP_TYPES:
+            sig = ("tap", typ, tap_shape, colour_sig(tap_palette, typ))
+            data = _preview_png(sig, lambda typ=typ: render_tap_image(tap_shape, tap_palette, typ, "tap"))
+            ov[_base(typ)] = write_bytes(_base(typ) + ".png", data)
+            if typ not in ln_head_types:
+                sig_h = ("tap_head", typ, tap_shape, colour_sig(tap_palette, typ + "H"))
+                hdata = _preview_png(sig_h, lambda typ=typ: render_tap_image(tap_shape, tap_palette, typ, "head"))
+                if hdata is not None:
+                    ov[_base(typ, "H")] = write_bytes(_base(typ, "H") + ".png", hdata)
     if ln_shape and ln_palette:
         percy_throw_px = get_percy_throw_px(root, state)
         clip_from, clip_rows = (ln_body_clip if ln_body_clip else (None, None))
         for typ in TAP_TYPES:
-            im = render_ln_body(ln_shape, ln_palette, typ, percy_throw_px=percy_throw_px,
-                                max_rows=clip_rows, slice_from=clip_from or "top")
+            sig = ("ln_body", typ, ln_shape, colour_sig(ln_palette, _ln_body_colour_key(ln_shape, typ)),
+                   percy_throw_px, clip_from, clip_rows)
+            data = _preview_png(sig, lambda typ=typ: render_ln_body(
+                ln_shape, ln_palette, typ, percy_throw_px=percy_throw_px,
+                max_rows=clip_rows, slice_from=clip_from or "top"))
             if clip_rows:
                 lname = "%sL.__pvslice_%s_%d.png" % (_base(typ), clip_from, LN_HEIGHT)
             else:
                 lname = _base(typ) + "L.png"
-            ov[_base(typ, "L")] = _write_preview_file(out_dir, lname, im)
-            him = render_ln_head(ln_shape, ln_palette, typ)
-            if him is not None:
-                ov[_base(typ, "H")] = _write_preview_file(out_dir, _base(typ, "H") + ".png", him)
+            ov[_base(typ, "L")] = write_bytes(lname, data)
     return ov
