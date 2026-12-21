@@ -86,7 +86,7 @@ try:
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
     from data.preset_apply import PresetOp, build_preset_plan, ring_fallback_messages
     from data.autohide import AutoHideScrollbar
-    from data.scale_controls import HueSpectrumScale, bind_scale_keys
+    from data.scale_controls import bind_scale_keys, make_hsl_slider
     from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
 except ImportError:
@@ -5687,12 +5687,16 @@ class TweaksTab(ttk.Frame):
         d.outline_btn = tk.Button(orow_h, text=t("Pick…"), command=d._pick_outline)
         d.outline_btn.pack(side="left")
         d.outline_hsl_entries = {}
+        d.outline_hsl_scales = {}
         for key in ("h", "s", "l"):
-            tk.Label(orow_h, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 4, 0))
-            entry = tk.Entry(orow_h, textvariable=d.outline_hsl[key], width=5, justify="right")
+            tk.Label(orow_h, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 5, 0))
+            entry = tk.Entry(orow_h, textvariable=d.outline_hsl[key], width=4, justify="right")
             entry.pack(side="left", padx=(1, 0))
             tk.Label(orow_h, text="%").pack(side="left", padx=(1, 0))
+            slider = make_hsl_slider(orow_h, key, d.outline_hsl[key])
+            slider.pack(side="left", padx=(3, 0))
             d.outline_hsl_entries[key] = entry
+            d.outline_hsl_scales[key] = slider
         op_lf = tk.LabelFrame(pal_cols, text=t("Opacity"))
         op_lf.pack(side="left", anchor="n", fill="y", padx=(6, 0))
         self._n_opacity_sc = self._pct_scale(op_lf, self._n_opacity,
@@ -6441,13 +6445,7 @@ class TweaksTab(ttk.Frame):
             tk.Entry(row, textvariable=v[key], width=4 if prefix == "note" else 5, justify="right").pack(side="left", padx=(1, 0))
             tk.Label(row, text="%").pack(side="left", padx=(1, 0))
             if prefix == "note":
-                if key == "h":
-                    slider = HueSpectrumScale(row, v[key], length=60, height=16)
-                else:
-                    slider = tk.Scale(row, from_=0, to=100, orient="horizontal", variable=v[key],
-                                      resolution=1, showvalue=False, length=54, width=10,
-                                      sliderlength=13, highlightthickness=0, takefocus=True)
-                    bind_scale_keys(slider, v[key], None, 0, 100)
+                slider = make_hsl_slider(row, key, v[key])
                 slider.pack(side="left", padx=(3, 0))
                 ctl["scales"][key] = slider
         for key in ("hex", "h", "s", "l"):

@@ -77,3 +77,14 @@ class HueSpectrumScale(tk.Canvas):
         value = int(round(self.lo + ratio * (self.hi - self.lo)))
         self.var.set(value)
         return "break"
+
+
+def make_hsl_slider(parent, key, variable):
+    """The compact 0–100% slider placed after an H, S or L entry; H gets the spectrum."""
+    if key == "h":
+        return HueSpectrumScale(parent, variable, length=60, height=16)
+    slider = tk.Scale(parent, from_=0, to=100, orient="horizontal", variable=variable,
+                      resolution=1, showvalue=False, length=54, width=10,
+                      sliderlength=13, highlightthickness=0, takefocus=True)
+    bind_scale_keys(slider, variable, None, 0, 100)
+    return slider
