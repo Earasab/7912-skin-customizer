@@ -22,7 +22,7 @@ def _tr(zh, en):
 
 
 class NotesTab(ttk.Frame):
-    """Notes：① 配色（应用配色 / 重命名）+ ② 形状（应用形状）+ 专用方案 + 共用 7K 大预览。"""
+    """Notes：① 配色 + ② 形状 + 专用方案；候选/草稿画到主窗口右侧共用预览。"""
 
     def __init__(self, parent, model, app, preview_canvas=None):
         super().__init__(parent)
@@ -41,7 +41,7 @@ class NotesTab(ttk.Frame):
         self._pending_cache_drops = []
         self._preview_root = None
         self._preview_ini = None
-        self._preview_keys = 7
+        self._preview_keys = 4
         self._active_shape = "tap"
         self.palette_id = "pastel"
         self.tap_choice = ("shape", "Tap- bold")
@@ -145,14 +145,14 @@ class NotesTab(ttk.Frame):
         shape_io.configure(menu=sio)
         shape_io.pack(side="left")
 
-        # -- 大预览（7K）：在 NotesWorkspace 里由两个子标签共用；单独实例化时回退本地 -- #
+        # 主程序总是传入右侧常驻画布；单独实例化时回退本地画布，不写死键数。
         if preview_canvas is None:
-            rf = tk.LabelFrame(self, text=_tr("大预览（7K，共用）", "Big preview (7K, shared)"))
+            rf = tk.Frame(self)
             rf.pack(side="right", fill="both", expand=True)
             preview_canvas = tk.Canvas(rf, bg="#16181f", highlightthickness=0, width=520, height=430)
             preview_canvas.pack(fill="both", expand=True, padx=4, pady=(4, 0))
         self.preview_canvas = preview_canvas
-        self.preview_canvas.bind("<Configure>", lambda e: self._schedule_preview())
+        self.preview_canvas.bind("<Configure>", lambda e: self._schedule_preview(), add="+")
 
         # -- 专用方案（不可改配色） -- #
         sf = tk.LabelFrame(self, text=_tr("专用方案（不可改配色，自带完整形状+颜色）",
@@ -729,13 +729,17 @@ class NotesTab(ttk.Frame):
         root = os.path.abspath(self.app.output_root)
         if getattr(self, "_preview", None) is not None and self._preview_root != root:
             self._preview = None
+        self.app._shared_preview_mode = "notes"
+        self._preview_keys = self.app.preview_keys()
         if getattr(self, "_preview", None) is None:
             self._preview = sc.SkinPreview(self.preview_canvas, self._preview_ini,
-                                           root, keys=7, show_default=False)
+                                           root, keys=self._preview_keys, show_default=False)
             self._preview_root = root
         self._preview.ini = self._preview_ini
         self._preview.note_overrides = ov
-        self._preview_keys = 7 if self._preview_ini.mania_for(7) is not None else 4
+        self._preview.aspect = sc.parse_preview_aspect(self.app.aspect_var.get())
+        self._preview.aspect_label = self.app.aspect_var.get()
+        self._preview.client = "stable"
         self._preview.draw(keys=self._preview_keys)
         # Cached images are keyed by path+mtime+size; keep them warm between redraws.
         # Evicted preview directories are dropped only after the canvas has repainted.
@@ -1275,24 +1279,16 @@ class NotesTab(ttk.Frame):
 
 
 class NotesWorkspace(ttk.Frame):
-    """「音符」一级页：两个子标签（预设 Note 方案 / 自定义 Note 方案）共用右侧同一块 7K 大预览。"""
+    """「音符」一级页：两个子标签共用主窗口右侧常驻预览画布。"""
 
     def __init__(self, parent, model, app, with_designer=True):
         super().__init__(parent)
         self.model = model
         self.app = app
         self._preview_after = None
-        # 左右用可拖动的分隔条：拖预览的左边缘就能把预览横向拉大/拉小
-        self.paned = ttk.Panedwindow(self, orient="horizontal")
-        self.paned.pack(fill="both", expand=True)
-        # 共用大预览：右侧常驻，两个子标签都看到同一块；左侧子标签只放各自的控件
-        pf = tk.LabelFrame(self.paned, text=_tr("大预览（7K，共用）", "Big preview (7K, shared)"))
-        tk.Label(pf, text=_tr("其他调整项见“贴图调整”标签页", "Other adjustments are on the “Tweaks” tab"),
-                 fg="#888", font=("Segoe UI", 8), anchor="w").pack(side="bottom", anchor="w", padx=6, pady=(0, 3))
-        self.preview_canvas = tk.Canvas(pf, bg="#16181f", highlightthickness=0, width=470, height=500)
-        self.preview_canvas.pack(fill="both", expand=True, padx=4, pady=(4, 0))
-        self.preview_canvas.bind("<Configure>", lambda e: self._schedule_sub_refresh(), add="+")
-        self.nb = ttk.Notebook(self.paned)
+        self.preview_canvas = app.preview_canvas
+        self.nb = ttk.Notebook(self)
+        self.nb.pack(fill="both", expand=True)
         self.notes = NotesTab(self.nb, model, app, preview_canvas=self.preview_canvas)
         self.nb.add(self.notes, text="预设 Note 方案" if get_lang() == "zh" else "Preset Note schemes")
         self.designer = None
@@ -1302,32 +1298,6 @@ class NotesWorkspace(ttk.Frame):
             self.designer = NoteDesignerTab(self.nb, model, app)
             self.nb.add(self.designer, text="自定义 Note 方案" if get_lang() == "zh" else "Custom Note schemes")
         self.nb.bind("<<NotebookTabChanged>>", lambda e: self._schedule_sub_refresh())
-        self.paned.add(self.nb, weight=3)
-        self.paned.add(pf, weight=2)
-        self.paned.bind("<ButtonRelease-1>", lambda e: self.after_idle(self._clamp_sash), add="+")
-        self.paned.bind("<Configure>", lambda e: self.after_idle(self._clamp_sash), add="+")
-
-    def _clamp_sash(self):
-        """让分隔条拖动后仍给左侧控件和预览都留出可用宽度。"""
-        try:
-            w = self.paned.winfo_width()
-            max_left = w - 250
-            if max_left < 420:
-                return
-            need = 600
-            try:
-                need = max(need, self.notes.winfo_reqwidth(),
-                           self.designer.winfo_reqwidth() if self.designer is not None else 0)
-            except Exception:
-                pass
-            lo = min(need, max_left)
-            pos = self.paned.sashpos(0)
-            if pos < lo:
-                self.paned.sashpos(0, lo)
-            elif pos > max_left:
-                self.paned.sashpos(0, max_left)
-        except Exception:
-            pass
 
     def _schedule_sub_refresh(self):
         try:
@@ -1345,13 +1315,28 @@ class NotesWorkspace(ttk.Frame):
         except Exception:
             return False
 
-    def schedule_designer_preview(self):
+    def _designer_controls_visible(self):
         if self.is_designer_active():
+            return True
+        try:
+            return bool(self.designer is not None
+                        and self.app._active_main_tab() == str(getattr(self.app, "tab_tweaks", None)))
+        except Exception:
+            return False
+
+    def schedule_designer_preview(self):
+        if self._designer_controls_visible():
+            self.app._shared_preview_mode = "notes"
             self._schedule_sub_refresh()
 
     def refresh_preview(self):
+        if getattr(self.app, "_shared_preview_mode", None) != "notes":
+            return
         try:
-            if self.is_designer_active():
+            if self._designer_controls_visible():
+                if self.designer is not None:
+                    self.notes.refresh_designer_preview(self.designer)
+            elif self.is_designer_active():
                 if self.designer is not None:
                     self.notes.refresh_designer_preview(self.designer)
             else:
@@ -1360,6 +1345,7 @@ class NotesWorkspace(ttk.Frame):
             pass
 
     def on_shown(self):
+        self.app._shared_preview_mode = "notes"
         self._schedule_sub_refresh()
 
     def destroy(self):

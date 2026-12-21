@@ -39,9 +39,13 @@ try:
     root=skin; path=os.path.join(root,'skin.ini')
 
     print('== 1. 入口位于预设 Note 方案配色工具行，显示当前实际模式 ==')
-    check(str(nt.column_mode_btn.cget('text'))=='4K 分轨：左右分色 ⇄', 'button initially reports current root Left / Right: %r'%nt.column_mode_btn.cget('text'))
+    initial_mode=cc.mode_for_root(root); initial_label=cc.label(initial_mode,True) if initial_mode else '自定义'
+    check(str(nt.column_mode_btn.cget('text'))=='4K 分轨：%s ⇄'%initial_label, 'button initially reports the real current root mode (%s): %r'%(initial_mode,nt.column_mode_btn.cget('text')))
     check(nt.column_mode_btn.winfo_ismapped() and nt.column_mode_btn.master.master is nt._quick_canvas.master.master, 'button sits in the main palette toolbar on Preset Note schemes')
     check(cc.pattern(4)==['1','2','2','1'] and cc.pattern(4,cc.LEFT_RIGHT)==['1','1','2','2'], 'default mapping is Inside / Outside 1-2-2-1; Left / Right is 1-1-2-2')
+    if initial_mode != cc.LEFT_RIGHT:
+        # Real skin was fixed to Inside/Outside during live testing; start this round-trip check from Left/Right.
+        norm=nt.toggle_4k_column_mode(); settle(app,.9); check(norm and norm.get('ok') and cc.mode_for_root(root)==cc.LEFT_RIGHT,'test starts from a real Left / Right ini state')
     before=SkinIni.load(path); s4=before.mania_for(4); orig4=fields(s4,PERCOL); orig_plain=fields(s4,['Colour%d'%i for i in range(1,5)]); orig_other=[(s.name,[(e.key,e.value,e.is_comment) for e in s.entries]) for s in before.mania_sections() if s.get('Keys')!='4']
     check(types(s4)==['1','1','2','2'] and types(s4,'H')==['1','1','2','2'] and types(s4,'L')==['1','1','2','2'], 'before: 4K Tap/H/L paths are Left / Left / Right / Right')
     check([s4.get('ColourLight%d'%i) for i in (1,2,3,4)]==[s4.get('ColourLight1'),s4.get('ColourLight1'),s4.get('ColourLight3'),s4.get('ColourLight3')], 'before: 4K stage-light RGB also uses two + two')
@@ -73,7 +77,7 @@ try:
     res=sl.apply_stage_light(root,0.5,pal_colors,mode='line'); check(res.get('ok') and res.get('sections',0)>0,'Stage light apply succeeds under Inside / Outside')
     sl4=SkinIni.load(path).mania_for(4)
     cols=[sl4.get('ColourLight%d'%i) for i in range(1,5)]
-    check(cols==['11,22,33,128','44,55,66,128','44,55,66,128','11,22,33,128'], '4K stage-light RGB follows 1-2-2-1 from current applied Tap palette: %r'%cols)
+    check(cols==['11,22,33,255','44,55,66,255','44,55,66,255','11,22,33,255'] and sl.current_opacity(root)>0.49, '4K stage-light RGB follows 1-2-2-1; fourth field stays 255 and real texture opacity is ~50%%: %r'%cols)
 
     print('== 4. 再点一次回到左右分色；写入走可恢复快照 ==')
     second=nt.toggle_4k_column_mode(); settle(app,.7)

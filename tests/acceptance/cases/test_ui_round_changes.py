@@ -39,7 +39,7 @@ try:
     nt.refresh_preview(); app.update(); time.sleep(.2); app.update()
     check(nt.hint_var.get()=="" and not nt._hint_lbl.winfo_manager(), "normal candidate preview shows no redundant 'preview only / nothing written' hint")
     pv_notes=[txt(w) for w in labels_in(ws.preview_canvas.master) if "其他调整项见" in txt(w)]
-    check(len(pv_notes)==1 and "贴图调整" in pv_notes[0], "big preview frame contains note: %r" % pv_notes)
+    check(len(pv_notes)==0 and ws.preview_canvas is app.preview_canvas and ws.preview_canvas.winfo_ismapped(), "obsolete preview footer is removed; the shared dock remains visible")
     sf_buttons=[b for b in walk(nt) if b.winfo_class()=="Button" and "导入外部专用方案" in txt(b)]
     check(len(sf_buttons)==1 and "选文件夹" in txt(sf_buttons[0]), "import button states choose folder: %r" % [txt(b) for b in sf_buttons])
     imp_texts=[txt(w) for w in labels_in(nt) if "mania-note1L-0.png" in txt(w)]

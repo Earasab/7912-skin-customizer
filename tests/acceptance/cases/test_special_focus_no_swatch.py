@@ -59,9 +59,9 @@ try:
     check(not hasattr(ws, "swatch_frame") and not hasattr(ws, "_swatch_labels"), "NotesWorkspace no longer creates swatch_frame / _swatch_labels")
     check(not hasattr(t, "_swatch_labels") and not hasattr(t, "_update_swatches"), "NotesTab has no swatch labels or updater left")
     children = ws.preview_canvas.master.winfo_children()
-    note_lbl = [w for w in children if w.winfo_class() == "Label"]
-    check(set(children) == {ws.preview_canvas} | set(note_lbl) and len(note_lbl) == 1 and "其他调整项见" in str(note_lbl[0].cget("text")) and "贴图调整" in str(note_lbl[0].cget("text")), "big preview frame contains the preview canvas + exactly one note pointing to the Tweaks tab (no colour labels): %r" % [str(w) for w in children])
-    check(ws.preview_canvas.winfo_ismapped() and int(ws.preview_canvas.cget("height")) >= 500, "large 7K preview still exists and is visible")
+    note_lbl = [w for w in children if w.winfo_class() == "Label" and w.keys() and "其他调整项见" in str(w.cget("text"))]
+    check(ws.preview_canvas is app.preview_canvas and ws.preview_canvas.master is app._preview_pane and not note_lbl, "Notes uses the main-window shared preview dock; obsolete footer labels are gone: %r" % [str(w) for w in children])
+    check(ws.preview_canvas.winfo_ismapped() and ws.preview_canvas.winfo_height() >= 500, "shared preview exists and is visible beside Notes")
     # ensure preview drawing path still runs fine
     t.refresh_preview(); app.update(); time.sleep(.25); app.update()
     check(not [m for m in msgs if m[0] in ("showerror", "showwarning")], "preview still refreshes without errors after removing the swatch bar")

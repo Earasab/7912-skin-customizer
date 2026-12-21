@@ -86,12 +86,32 @@ try:
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
     from data.preset_apply import PresetOp, build_preset_plan, ring_fallback_messages
     from data.autohide import AutoHideScrollbar
+    from data.preview_pane import PreviewPane
     from data.scale_controls import bind_scale_keys, make_hsl_slider
     from data import column_colors as _cc
     from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
 except ImportError:
     _HAS_SKIN_EDITOR = False
+
+
+def parse_preview_aspect(text):
+    """Shared preview ratio: 16:9, 16:10, custom WxH or a plain number."""
+    s = str(text or "").strip().replace(" ", "")
+    try:
+        if ":" in s:
+            w, h = s.split(":", 1)
+            val = float(w) / float(h)
+        elif "x" in s.lower():
+            w, h = s.lower().split("x", 1)
+            val = float(w) / float(h)
+        else:
+            val = float(s)
+        if not math.isfinite(val) or val <= 0.1 or val > 10.0:
+            return 16 / 9
+        return val
+    except (ValueError, ZeroDivisionError):
+        return 16 / 9
 
 
 # --------------------------------------------------------------------------- #
@@ -3536,11 +3556,15 @@ class App(tk.Tk):
                 old_sounds.close()
             except Exception:
                 self._hitsound_editor = None
-        for w in (getattr(self, "notebook", None),
+        for w in (getattr(self, "_workspace", None), getattr(self, "_preview_pane", None),
+                  getattr(self, "notebook", None),
                   getattr(self, "_status_bar", None),
                   getattr(self, "_global_bar", None)):
             if w:
-                w.destroy()
+                try:
+                    w.destroy()
+                except tk.TclError:
+                    pass
         # 旧页签已经销毁：清掉旧 widget 引用，避免新 NotesTab 构造时把
         # app.tab_notes.designer 误认成旧的语言重建前的控件（写旧 Combobox 会 TclError → 白屏）。
         for attr in ("tab_notes", "tab_design", "tab_tweaks", "tab_sp", "tab_sm",
@@ -3549,21 +3573,31 @@ class App(tk.Tk):
                 setattr(self, attr, None)
 
         if not hasattr(self, "aspect_var"):
-            # 画面比例是全局设置：在 .ini 编辑器顶部工具行编辑，预览共用
+            # 预览键数与画面比例是全局设置，由主窗口右侧常驻预览栏统一承载。
             self.aspect_var = tk.StringVar(value="16:9")
+        if not hasattr(self, "preview_keys_var"):
+            self.preview_keys_var = tk.StringVar(value="4")
+        self._shared_preview_mode = "actual"
 
         style = ttk.Style(self)
         style.configure("TNotebook.Tab", padding=(10, 4))
-        self.notebook = ttk.Notebook(self)
 
-        # 先占住底部栏（状态栏 + 全局按钮），再让 notebook 填剩余空间：
-        # 否则 notebook 先 pack 会把底部栏挤出窗口（高 DPI / 小屏时完全看不见）。
+        # 先占住底部栏（状态栏 + 全局按钮），再把工作区填满剩余空间：
+        # 同级水平分栏里，左为一级标签页，右为跨页常驻预览。
         self.status = tk.StringVar(value=t("Ready."))
         self._status_bar = tk.Label(self, textvariable=self.status, anchor="w",
                                     relief="sunken")
         self._status_bar.pack(side="bottom", fill="x")
         self._build_global_bar()
-        self.notebook.pack(fill="both", expand=True, padx=8, pady=8)
+        self._workspace = ttk.Panedwindow(self, orient="horizontal")
+        self._workspace.pack(fill="both", expand=True, padx=8, pady=8)
+        self.notebook = ttk.Notebook(self._workspace)
+        self._preview_pane = PreviewPane(self._workspace, self)
+        self.preview_canvas = self._preview_pane.canvas
+        self._workspace.add(self.notebook, weight=3)
+        self._workspace.add(self._preview_pane, weight=1)
+        self._preview_sash_ready = False
+        self.after(60, self._place_preview_sash)
 
         if _HAS_SKIN_EDITOR:
             # 「音符」一级页内含「音符」+「Note 设计」两个子标签，编辑器与 Notes 放在一起
@@ -3626,8 +3660,77 @@ class App(tk.Tk):
             pass
         super().report_callback_exception(exc, val, tb)
 
+    def _place_preview_sash(self):
+        if getattr(self, "_preview_sash_ready", True):
+            return
+        try:
+            ws = self._workspace
+            width = ws.winfo_width()
+            if width < 500:
+                self.after(80, self._place_preview_sash)
+                return
+            right = max(250, min(390, int(width * 0.25)))
+            ws.sashpos(0, max(280, width - right))
+            self._preview_sash_ready = True
+        except (AttributeError, tk.TclError):
+            pass
+
+    def preview_keys(self):
+        try:
+            k = int(self.preview_keys_var.get())
+        except (AttributeError, tk.TclError, ValueError):
+            k = 4
+        return max(1, min(18, k))
+
+    def _active_main_tab(self):
+        try:
+            return str(self.notebook.select())
+        except (AttributeError, tk.TclError):
+            return ""
+
+    def _on_preview_setting_changed(self):
+        """One Keys/Aspect pair in the dock updates whichever preview owns the canvas."""
+        try:
+            if self._shared_preview_mode == "notes":
+                ws = getattr(self, "tab_notes", None)
+                if ws is not None and hasattr(ws, "_schedule_sub_refresh"):
+                    ws._schedule_sub_refresh()
+                return
+            tab_skin = getattr(self, "tab_skin", None)
+            if tab_skin is not None and hasattr(tab_skin, "render_actual"):
+                if self._active_main_tab() == str(tab_skin):
+                    tab_skin.render()
+                else:
+                    tab_skin.render_actual()
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _on_shared_preview_resized(self):
+        if self._shared_preview_mode == "notes":
+            ws = getattr(self, "tab_notes", None)
+            if ws is not None and hasattr(ws, "_schedule_sub_refresh"):
+                ws._schedule_sub_refresh()
+
+    def _refresh_active_preview(self):
+        try:
+            active = self._active_main_tab()
+            if active == str(self.tab_notes):
+                self._shared_preview_mode = "notes"
+                self.tab_notes.on_shown()
+                return
+            tab_skin = getattr(self, "tab_skin", None)
+            if active == str(tab_skin) and tab_skin is not None:
+                self._shared_preview_mode = "ini"
+                tab_skin.render()
+                return
+            self._shared_preview_mode = "actual"
+            if tab_skin is not None and hasattr(tab_skin, "render_actual"):
+                tab_skin.render_actual()
+        except (AttributeError, tk.TclError):
+            pass
+
     def _on_tab_changed(self, _event=None):
-        """切到「操作日志」页时刷新（期间若做过操作，切过来就是最新快照）。"""
+        """切页刷新日志并切换右侧常驻预览的当前显示来源。"""
         try:
             if str(self.notebook.select()) == str(self.tab_log):
                 self.tab_log.refresh()
@@ -3649,6 +3752,7 @@ class App(tk.Tk):
                     tab_notes.after(60, tab_notes.refresh_preview)
         except Exception as e:
             self.note_ui_error("Note preview", e)
+        self._refresh_active_preview()
 
     def _refresh_log_tab(self):
         tab = getattr(self, "tab_log", None)
@@ -6613,21 +6717,10 @@ class SkinEditorTab(ttk.Frame):
         top = tk.Frame(self)
         top.pack(fill="x", padx=10, pady=(8, 4))
         tk.Label(top, text=".INI " + ("EDITOR" if get_lang() == "en" else "编辑器"), font=("Segoe UI", 10, "bold")).pack(side="left")
-        tk.Label(top, text="  " + t("Keys:")).pack(side="left")
-        self.keys_var = tk.StringVar(value="4")
-        ttk.Combobox(top, textvariable=self.keys_var, width=4, state="readonly",
-                     values=[str(i) for i in range(1, 19)]).pack(side="left")
-        # 画面比例（全局）：预览屏幕宽高比，和 Keys / Client / Layout 下拉框放同一行
+        # Keys 与画面比例由主窗口右侧常驻预览栏统一提供；这里仍保留 keys_var 引用供参数树/草稿共用。
+        self.keys_var = app.preview_keys_var
         self.aspect_var = app.aspect_var
-        self.mode_var = tk.StringVar(value="stable")
-        tk.Label(top, text="  " + t("Client:")).pack(side="left")
-        ttk.Combobox(top, textvariable=self.mode_var, width=7, state="readonly",
-                     values=["stable", "lazer"]).pack(side="left")
-        tk.Label(top, text="  " + t("Aspect:")).pack(side="left")
-        ttk.Combobox(top, textvariable=self.aspect_var, width=8, state="normal",
-                     values=["16:9", "16:10", "4:3", "5:4", "5:3", "25:16"]).pack(side="left")
-        tk.Label(top, text=t("e.g. 1600x1024"), fg="#666",
-                 font=("Segoe UI", 8)).pack(side="left", padx=(3, 0))
+        # SkinPreview.client is only a label today; no Client selector is shown until a real backend exists.
 
         # 布局规则（原 Column Width 页签的核心功能搬到此处）
         tk.Label(top, text="  " + t("Layout:")).pack(side="left")
@@ -6644,21 +6737,13 @@ class SkinEditorTab(ttk.Frame):
         body = tk.Frame(self)
         body.pack(fill="both", expand=True, padx=10, pady=(0, 8))
 
-        # 左：预览 | 右：上=参数表，下=说明（两条分隔条都能拖动）
-        pw = ttk.PanedWindow(body, orient="horizontal")
-        pw.pack(fill="both", expand=True)
-        self._pw = pw
-
-        left = tk.Frame(pw)
-        self.canvas = tk.Canvas(left, bg="#16181f", highlightthickness=0,
-                                width=420, height=520)
-        self.canvas.pack(fill="both", expand=True)
+        # 预览已提升到主窗口右侧常驻；此页只保留上=参数表、下=说明，中间一条横分隔条可拖动。
+        right_pw = ttk.PanedWindow(body, orient="vertical")
+        right_pw.pack(fill="both", expand=True)
+        self._pw = right_pw
+        self.canvas = self.app.preview_canvas
         self.preview = SkinPreview(self.canvas, None, self.app.output_root, keys=4,
                                    show_default=False)
-        pw.add(left, weight=1)
-
-        right_pw = ttk.PanedWindow(pw, orient="vertical")
-        pw.add(right_pw, weight=1)
 
         tree_frame = tk.Frame(right_pw)
         right_pw.add(tree_frame, weight=3)
@@ -6743,18 +6828,14 @@ class SkinEditorTab(ttk.Frame):
         self.doc_text.pack(fill="both", expand=True)
         self.doc_text.configure(state="disabled")
 
-        self.keys_var.trace_add("write", lambda *a: self._on_keys_changed())
-        self.mode_var.trace_add("write", lambda *a: self.render())
+        self._keys_trace = self.keys_var.trace_add("write", lambda *a: self._on_keys_changed())
         self.layout_var.trace_add("write", lambda *a: self._on_layout_changed())
         self.four_six_var.trace_add("write", lambda *a: self._on_layout_changed())
-        self.canvas.bind("<Configure>", self._on_canvas_configure)
-        self.bind("<Map>", lambda e: self._schedule_sash(50))
+        self.canvas.bind("<Configure>", self._on_canvas_configure, add="+")
         self.bind("<Destroy>", self._on_destroy)
         self._syncing_layout = False
-        self._sash_after = None
         self._reload_after = None
         self._destroyed = False
-        self._schedule_sash(300)
         self._reload_after = self.after(250, self.reload_ini)
         # 画面比例变量挂在 App 上（跨 _build 保留）；重建界面时旧页签的 trace 要摘掉，
         # 否则改比例会回调到已销毁的 canvas 报 invalid command name。
@@ -6764,48 +6845,21 @@ class SkinEditorTab(ttk.Frame):
         if event.widget is not self:
             return
         self._destroyed = True
-        for attr in ("_sash_after", "_reload_after"):
-            tid = getattr(self, attr, None)
-            if tid:
-                try:
-                    self.after_cancel(tid)
-                except Exception:
-                    pass
-                setattr(self, attr, None)
-        tid = getattr(self, "_aspect_trace", None)
+        tid = getattr(self, "_reload_after", None)
         if tid:
             try:
-                self.aspect_var.trace_remove("write", tid)
+                self.after_cancel(tid)
             except Exception:
                 pass
-            self._aspect_trace = None
-    def _schedule_sash(self, delay):
-        if getattr(self, "_destroyed", False):
-            return
-        old = getattr(self, "_sash_after", None)
-        if old:
-            try:
-                self.after_cancel(old)
-            except Exception:
-                pass
-        try:
-            self._sash_after = self.after(delay, self._place_sashes)
-        except tk.TclError:
-            self._sash_after = None
-
-    def _place_sashes(self):
-        """左预览 ~55%、右栏 ~45%。布局还没完成时自动重试。"""
-        self._sash_after = None
-        if getattr(self, "_destroyed", False) or not self.winfo_exists():
-            return
-        try:
-            width = self._pw.winfo_width()
-            if width > 200:
-                self._pw.sashpos(0, int(width * 0.55))
-            else:
-                self._schedule_sash(300)
-        except tk.TclError:
-            return
+            self._reload_after = None
+        for var_attr, tid_attr in (("aspect_var", "_aspect_trace"), ("keys_var", "_keys_trace")):
+            tid = getattr(self, tid_attr, None)
+            if tid:
+                try:
+                    getattr(self, var_attr).trace_remove("write", tid)
+                except Exception:
+                    pass
+                setattr(self, tid_attr, None)
 
     # -- 布局规则 ----------------------------------------------------------
     def apply_layout_rule(self):
@@ -7043,22 +7097,7 @@ class SkinEditorTab(ttk.Frame):
         return out
 
     def _aspect(self):
-        """解析 Aspect：预设比例（16:9）或自定义（1600x1024 / 1.5625）。"""
-        s = self.aspect_var.get().strip().replace(" ", "")
-        try:
-            if ":" in s:
-                w, h = s.split(":", 1)
-                val = float(w) / float(h)
-            elif "x" in s.lower():
-                w, h = s.lower().split("x", 1)
-                val = float(w) / float(h)
-            else:
-                val = float(s)
-            if not math.isfinite(val) or val <= 0.1 or val > 10.0:
-                return 16 / 9
-            return val
-        except (ValueError, ZeroDivisionError):
-            return 16 / 9
+        return parse_preview_aspect(self.aspect_var.get())
 
     def _keys(self):
         try:
@@ -7067,8 +7106,8 @@ class SkinEditorTab(ttk.Frame):
             k = 4
         return max(1, min(18, k))
 
-    # -- 预览 --------------------------------------------------------------
-    def render(self):
+    # -- 预览（实际绘制统一落到主窗口右侧常驻画布） -------------------------
+    def _draw_shared(self, overrides):
         if self._ini is None:
             self.canvas.delete("all")
             self.canvas.create_text(10, 10, anchor="nw", fill="#888",
@@ -7077,20 +7116,33 @@ class SkinEditorTab(ttk.Frame):
         self.preview.ini = self._ini
         self.preview.aspect = self._aspect()
         self.preview.aspect_label = self.aspect_var.get()
-        self.preview.client = self.mode_var.get()
-        self.preview.draw(self._keys(), overrides=self._overrides())
+        self.preview.client = "stable"
+        self.preview.note_overrides = {}
+        self.preview.draw(keys=self._keys(), overrides=overrides)
+
+    def render(self):
+        """Mapped on the INI editor: show its pending drafts. Hidden: refresh actual only if another page owns the dock."""
+        if getattr(self, "_destroyed", False) or not self.winfo_exists():
+            return
+        if self.winfo_ismapped():
+            self._draw_shared(self._overrides())
+        elif getattr(self.app, "_shared_preview_mode", "actual") != "notes":
+            self._draw_shared(None)
 
     def _overrides(self):
         """预览覆盖值：只包含参数编辑暂存（始终预览 ini 实际值，不按 Layout 下拉覆盖）。"""
         return dict(self._pending) if self._pending else None
 
+    def render_actual(self):
+        """Draw the on-disk skin for Preset/Tweaks/Log tabs, ignoring INI editor drafts and Note candidates."""
+        if getattr(self, "_destroyed", False) or not self.winfo_exists():
+            return
+        if self.app._shared_preview_mode == "notes":
+            return
+        self._draw_shared(None)
+
     def render_only(self):
-        if self._ini is not None:
-            self.preview.ini = self._ini
-            self.preview.aspect = self._aspect()
-            self.preview.aspect_label = self.aspect_var.get()
-            self.preview.client = self.mode_var.get()
-            self.preview.draw(self._keys(), overrides=self._overrides())
+        self.render()
 
     def _on_canvas_configure(self, event):
         """窗口/分隔条拖动时防抖重绘：拖动过程只做最后一次重绘，避免卡顿。"""

@@ -34,7 +34,7 @@ try:
     check(mat is not None and str(lf.winfo_parent())==str(top_row), "LN L setting and 素材—九格 are sibling LabelFrames in the same parent (not nested)")
     check(mat is not None and lf.winfo_rootx() > mat.winfo_rootx()+mat.winfo_width()-2, "素材 is on the left and LN L setting is on the right (mat x=%d w=%d, lf x=%d)" % ((mat.winfo_rootx(),mat.winfo_width(),lf.winfo_rootx()) if mat else (0,0,0)))
     check(mat is not None and abs(lf.winfo_rooty()-mat.winfo_rooty())<=2, "素材 and LN L setting are aligned in the same row (y=%d vs %d)" % ((lf.winfo_rooty(),mat.winfo_rooty()) if mat else (0,0)))
-    check(d._percy_canvas is not ws.preview_canvas and not str(d._percy_canvas).startswith(str(ws.preview_canvas)), "Percy preview is a separate small canvas, not the shared big 7K preview")
+    check(d._percy_canvas is not ws.preview_canvas and not str(d._percy_canvas).startswith(str(ws.preview_canvas)), "Percy preview is a separate small canvas, not the shared right-hand main preview")
     check(int(d._percy_canvas.cget('width'))<=260 and int(d._percy_canvas.cget('height'))<=150, "Percy preview is small (%sx%s)" % (d._percy_canvas.cget('width'),d._percy_canvas.cget('height')))
     scales=[w for w in walk(lf) if w.winfo_class()=='Scale']; btns=[str(w.cget('text')) for w in walk(lf) if w.winfo_class()=='Button']
     check(len(scales)==1 and scales[0] is d._percy_scale, "Percy block has exactly one slider")
