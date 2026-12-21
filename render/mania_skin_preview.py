@@ -446,6 +446,35 @@ class SkinPreview:
         tint = Image.new("RGBA", img.size, (int(rgb[0]), int(rgb[1]), int(rgb[2]), 255))
         return ImageChops.multiply(img.convert("RGBA"), tint)
 
+    @staticmethod
+    def _ln_cap_vertical_factor(img, note_body_style, k, scale):
+        """Compensate oval caps in legacy L PNGs: Stable shows a rounded cap as a near-semicircle."""
+        if note_body_style not in (1, 2) or k <= 0 or scale <= 0:
+            return 1.0
+        alpha = img.getchannel("A")
+        w, h = img.size
+        rows = range(h - 1, -1, -1) if note_body_style == 2 else range(h)
+        widths = []
+        for count, y in enumerate(rows):
+            if count >= 2048:
+                break
+            box = alpha.crop((0, y, w, y + 1)).getbbox()
+            widths.append(0 if box is None else box[2] - box[0])
+        if not widths:
+            return 1.0
+        full = max(widths)
+        if full < 2:
+            return 1.0
+        first = next((i for i, v in enumerate(widths) if v > 0), None)
+        shoulder = next((i for i, v in enumerate(widths) if v >= full * 0.98), None)
+        if first is None or shoulder is None or shoulder <= first:
+            return 1.0
+        dome_rows = shoulder - first
+        # Displayed cap height = source dome rows * (k * scale * factor); target is the displayed radius.
+        # The PNG is semi-transparent with antialiased shoulders; 0.82 keeps the visible ink at a near-semicircle instead of over-tallening its fringe.
+        factor = ((full / 2.0) / dome_rows) * 0.82
+        return max(1.0, min(3.0, factor)) if factor > 1.15 else 1.0
+
     def _build_hold_body(self, body_path, note_body_style, body_w, target_h,
                          note_ref_w, scale, hold_rgba):
         """合成长条 body 图（带缓存，跨刷新复用），返回 (合成图, 源图宽度)。
@@ -480,9 +509,10 @@ class SkinPreview:
         elif tile_h >= target_h:
             # 单张足够：按样式取向一侧裁剪（避免处理超长图）——
             # 从顶取源图顶部，从底取源图底部
-            # 横向缩放系数是 k*scale；纵向裁切的源行数必须除以同一个系数，
-            # 否则小窗时会只裁到圆顶尖端并把它按 k（而非 k*scale）纵向放大，轮廓随预览尺寸变形。
-            src_h = int(target_h / (k * scale)) if k > 0 and scale > 0 else 1
+            # 横向缩放系数是 k*scale；纵向先按圆帽几何补偿，再裁切源行。
+            # 否则小窗只裁到顶部且横纵系数不同；等比后又会保留 PNG 里被拉宽的椭圆帽。
+            cap_factor = self._ln_cap_vertical_factor(img, note_body_style, k, scale)
+            src_h = int(target_h / (k * scale * cap_factor)) if k > 0 and scale > 0 else 1
             src_h = max(1, min(src_h, ih))
             if note_body_style == 2:
                 body_img = img.crop((0, ih - src_h, iw, ih))

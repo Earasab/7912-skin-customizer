@@ -64,6 +64,24 @@ class HoldBodyScaleTests(unittest.TestCase):
             # Old non-uniform vertical scaling produced a narrow pointed tip at 0.16, very different from the round dome at 0.95.
             self.assertLess(sum(diffs) / len(diffs), 8.0, "style %s silhouette drifted across scales" % style)
 
+    def test_flattened_png_cap_is_compensated_to_a_near_semicircle_on_preview(self):
+        # The generator widens the circular ln_circle mask horizontally, leaving a wide oval top in the PNG.
+        source = domed_body(width=100, height=2048, dome_rows=20)
+        for scale in (0.4, 0.95):
+            preview = object.__new__(SkinPreview)
+            preview._hold_body_cache = OrderedDict()
+            preview.hold_body_cache_limit = 64
+            preview._open_img_or_none = lambda _path, img=source: img
+            img, _ = preview._build_hold_body("flattened-L.png", 1, 74 * scale, 240 * scale, 74.0, scale, (255, 255, 255, 255))
+            widths = equivalent_diameter(img)
+            full = max(widths)
+            first = next(i for i, v in enumerate(widths) if v > 0)
+            shoulder = next(i for i, v in enumerate(widths) if v >= full * 0.98)
+            dome_height = shoulder - first
+            ratio = dome_height / (full / 2.0)
+            self.assertGreater(ratio, 0.4, "scale %s: flattened cap was not expanded enough" % scale)
+            self.assertLess(ratio, 1.35, "scale %s: cap was over-expanded past a semicircle" % scale)
+
     def test_tall_body_consumes_the_same_logical_source_length_at_every_scale(self):
         # 2048 source rows at k=74/100: whole texture is taller than the 240-unit LN, so crop branch is used.
         # Correct crop = target_h / (k * scale) = 240 / k, independent of display scale.
