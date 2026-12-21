@@ -3583,6 +3583,8 @@ class App(tk.Tk):
             self.preview_keys_var = tk.StringVar(value="4")
         if not hasattr(self, "_stable_preview"):
             self._stable_preview = StablePreviewDock(self)
+        if not hasattr(self, "preview_anim_var"):
+            self.preview_anim_var = tk.BooleanVar(value=True)
         self.preview_status_var = tk.StringVar(value=STABLE_STATUS)
         self._shared_preview_mode = "actual"
 
@@ -3694,6 +3696,12 @@ class App(tk.Tk):
 
     def show_stable_preview(self, canvas, keys, draft=None):
         self._stable_preview.show(canvas, self.output_root, keys, self.preview_aspect_value(), draft=draft)
+
+    def _on_preview_animation_toggle(self):
+        if self.preview_anim_var.get():
+            self._stable_preview.resume()
+        else:
+            self._stable_preview.pause()
 
     def destroy(self):
         dock = getattr(self, "_stable_preview", None)

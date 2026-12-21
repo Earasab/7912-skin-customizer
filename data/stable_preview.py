@@ -8,7 +8,7 @@ from PIL import Image, ImageTk
 from data.i18n import get_lang
 from render.stable_toolbox_preview import StableToolboxBackend
 
-FRAME_INTERVAL_MS = 110
+FRAME_INTERVAL_MS = 24
 DRAFT_DEBOUNCE_MS = 180
 STABLE_STATUS = "Stable · OSU-Toolbox v0.3.3"
 STABLE_DRAFT_STATUS_ZH = "Stable · OSU-Toolbox v0.3.3 · 未应用草稿"
@@ -46,6 +46,20 @@ class StablePreviewDock:
     def mark_draft(self):
         """Compatibility alias: a draft is still rendered by Stable, never by Pillow."""
         self._draft = {"ini": {}}
+
+    def pause(self):
+        self._cancel()
+
+    def resume(self):
+        if not self.active or self.canvas is None or not self.app.preview_anim_var.get():
+            return
+        self._cancel()
+        self._started = time.monotonic()
+        try:
+            if self.canvas.winfo_exists():
+                self._after = self.canvas.after(0, self._tick)
+        except tk.TclError:
+            pass
 
     def close(self):
         self.stop()
@@ -112,7 +126,7 @@ class StablePreviewDock:
 
     def _tick(self):
         self._after = None
-        if not self.active:
+        if not self.active or not self.app.preview_anim_var.get():
             return
         try:
             if not self._draw_once():

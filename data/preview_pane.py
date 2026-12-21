@@ -22,9 +22,15 @@ class PreviewPane(ttk.Frame):
         self.aspect_cb = ttk.Combobox(head, textvariable=self.aspect_var, width=8, state="normal",
                                       values=["16:9", "16:10", "4:3", "5:4", "5:3", "25:16"])
         self.aspect_cb.pack(side="left", padx=(3, 0))
-        self.status_lbl = tk.Label(self, textvariable=app.preview_status_var, anchor="w", justify="left",
-                                   fg="#666", font=("Segoe UI", 8), wraplength=370)
-        self.status_lbl.pack(fill="x", padx=6, pady=(0, 3))
+        status_row = tk.Frame(self)
+        status_row.pack(fill="x", padx=6, pady=(0, 3))
+        self.anim_check = tk.Checkbutton(status_row, text=t("Animate"), variable=app.preview_anim_var,
+                                         command=app._on_preview_animation_toggle, padx=0, pady=0,
+                                         font=("Segoe UI", 8))
+        self.anim_check.pack(side="right")
+        self.status_lbl = tk.Label(status_row, textvariable=app.preview_status_var, anchor="w", justify="left",
+                                   fg="#666", font=("Segoe UI", 8), wraplength=240)
+        self.status_lbl.pack(side="left", fill="x", expand=True)
         self.canvas = tk.Canvas(self, bg="#16181f", highlightthickness=0, width=390, height=520)
         self.canvas.pack(fill="both", expand=True, padx=4, pady=(0, 4))
         self._traces = [
