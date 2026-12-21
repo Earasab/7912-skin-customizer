@@ -68,6 +68,34 @@ class StableToolboxBackendTests(unittest.TestCase):
         self.assertEqual(backend.renderer_builds, 3)
         self.assertTrue(np.array_equal(odd, again))
 
+    def test_unsaved_ini_and_image_drafts_are_real_upstream_renders_without_writing_skin(self):
+        import tempfile
+        from PIL import Image
+        backend = StableToolboxBackend()
+        first = backend.render(REAL_SKIN, 4, 16 / 9, 0.0)
+        original_ini = open(os.path.join(REAL_SKIN, "skin.ini"), "rb").read()
+        with tempfile.TemporaryDirectory(prefix="stable-draft-source-") as src:
+            png = os.path.join(src, "draft-note1.png")
+            Image.new("RGBA", (237, 214), (255, 40, 220, 255)).save(png)
+            draft = {"images": {"mania-note1": png, "mania-noteS": png}, "ini": {"HitPosition": "430", "LightPosition": "430"}}
+            second = backend.render(REAL_SKIN, 4, 16 / 9, 0.0, draft=draft)
+            self.assertEqual(backend.renderer_builds, 2)
+            self.assertNotEqual(os.path.normcase(backend.last_effective_root), os.path.normcase(os.path.abspath(REAL_SKIN)))
+            self.assertTrue(backend.last_effective_root.startswith(tempfile.gettempdir()))
+            projected = open(os.path.join(backend.last_effective_root, "skin.ini"), encoding="utf-8").read()
+            self.assertIn("HitPosition: 430", projected)
+            actual = backend._config.note[0].replace("\\", "/") + ".png"
+            with open(os.path.join(backend.last_effective_root, actual), "rb") as f: saved = f.read()
+            with open(png, "rb") as f: self.assertEqual(saved, f.read())
+            self.assertNotEqual(int(np.any(first != second, axis=2).sum()), 0)
+            self.assertEqual(open(os.path.join(REAL_SKIN, "skin.ini"), "rb").read(), original_ini)
+            same = backend.render(REAL_SKIN, 4, 16 / 9, 50.0, draft=draft)
+            self.assertEqual(backend.renderer_builds, 2)
+            self.assertGreater(len(np.unique(same.reshape(-1, 3), axis=0)), 40)
+        temp_path = backend.last_effective_root
+        backend.close()
+        self.assertFalse(os.path.exists(temp_path))
+
     def test_bad_skin_raises_instead_of_falling_back_to_pillow(self):
         backend = StableToolboxBackend()
         with self.assertRaises(Exception) as caught:

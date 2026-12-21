@@ -730,20 +730,10 @@ class NotesTab(ttk.Frame):
         if getattr(self, "_preview", None) is not None and self._preview_root != root:
             self._preview = None
         self.app._shared_preview_mode = "notes"
-        self.app._stable_preview.mark_draft()
         self._preview_keys = self.app.preview_keys()
-        if getattr(self, "_preview", None) is None:
-            self._preview = sc.SkinPreview(self.preview_canvas, self._preview_ini,
-                                           root, keys=self._preview_keys, show_default=False)
-            self._preview_root = root
-        self._preview.ini = self._preview_ini
-        self._preview.note_overrides = ov
-        self._preview.aspect = sc.parse_preview_aspect(self.app.aspect_var.get())
-        self._preview.aspect_label = self.app.aspect_var.get()
-        self._preview.client = "stable"
-        self._preview.draw(keys=self._preview_keys)
-        # Cached images are keyed by path+mtime+size; keep them warm between redraws.
-        # Evicted preview directories are dropped only after the canvas has repainted.
+        # The candidate PNGs already exist in the preview cache; project them over a
+        # read-only copy of the applied skin and let the upstream renderer composite them.
+        self.app.show_stable_preview(self.preview_canvas, self._preview_keys, draft={"images": ov})
         self._flush_preview_drops()
 
     def _preview_error(self, e):

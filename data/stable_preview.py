@@ -6,13 +6,13 @@ import tkinter as tk
 from PIL import Image, ImageTk
 
 from data.i18n import get_lang
-from render.stable_toolbox_preview import BACKEND_NAME, StableToolboxBackend
+from render.stable_toolbox_preview import StableToolboxBackend
 
 FRAME_INTERVAL_MS = 110
+DRAFT_DEBOUNCE_MS = 180
 STABLE_STATUS = "Stable · OSU-Toolbox v0.3.3"
-DRAFT_STATUS_ZH = "草稿预览（非 Stable 渲染）"
-DRAFT_STATUS_EN = "Draft preview — not Stable rendering"
-DRAFT_STATUSES = (DRAFT_STATUS_ZH, DRAFT_STATUS_EN)
+STABLE_DRAFT_STATUS_ZH = "Stable · OSU-Toolbox v0.3.3 · 未应用草稿"
+STABLE_DRAFT_STATUS_EN = "Stable · OSU-Toolbox v0.3.3 · unsaved draft"
 
 
 class StablePreviewDock:
@@ -24,6 +24,7 @@ class StablePreviewDock:
         self._after = None
         self._photo = None
         self._started = 0.0
+        self._draft = None
         self.last_status = STABLE_STATUS
 
     def _cancel(self):
@@ -43,9 +44,17 @@ class StablePreviewDock:
         self.backend.invalidate()
 
     def mark_draft(self):
+        """Compatibility alias: a draft is still rendered by Stable, never by Pillow."""
+        self._draft = {"ini": {}}
+
+    def close(self):
         self.stop()
-        self.last_status = DRAFT_STATUS_ZH if get_lang() == "zh" else DRAFT_STATUS_EN
-        self.app.preview_status_var.set(self.last_status)
+        self.backend.close()
+
+    def _label(self):
+        if self._draft:
+            return STABLE_DRAFT_STATUS_ZH if get_lang() == "zh" else STABLE_DRAFT_STATUS_EN
+        return STABLE_STATUS
 
     def _set_status(self, text):
         self.last_status = text
@@ -54,14 +63,19 @@ class StablePreviewDock:
         except tk.TclError:
             pass
 
-    def show(self, canvas, root, keys, aspect):
+    def show(self, canvas, root, keys, aspect, draft=None):
+        reschedule_draft = bool(draft is not None and self.canvas is canvas and draft != self._draft)
         self._cancel()
         self.active = True
         self.canvas = canvas
+        self._draft = draft
         self._started = time.monotonic()
-        self._set_status(STABLE_STATUS)
-        if self._draw_once() and self.active:
-            self._after = canvas.after(FRAME_INTERVAL_MS, self._tick)
+        if reschedule_draft:
+            self._after = canvas.after(DRAFT_DEBOUNCE_MS, self._tick)
+        else:
+            self._set_status(self._label())
+            if self._draw_once() and self.active:
+                self._after = canvas.after(FRAME_INTERVAL_MS, self._tick)
 
     def _draw_once(self):
         if not self.active or self.canvas is None:
@@ -73,7 +87,7 @@ class StablePreviewDock:
             if cw < 32 or ch < 32:
                 return True
             elapsed_ms = (time.monotonic() - self._started) * 1000.0
-            frame = self.backend.render(self.app.output_root, self.app.preview_keys(), self.app.preview_aspect_value(), elapsed_ms)
+            frame = self.backend.render(self.app.output_root, self.app.preview_keys(), self.app.preview_aspect_value(), elapsed_ms, draft=self._draft)
             image = Image.fromarray(frame)
             scale = min((cw - 8) / image.width, (ch - 8) / image.height)
             size = (max(1, int(round(image.width * scale))), max(1, int(round(image.height * scale))))
@@ -82,7 +96,7 @@ class StablePreviewDock:
             self._photo = ImageTk.PhotoImage(image)
             self.canvas.delete("all")
             self.canvas.create_image(cw // 2, ch // 2, image=self._photo, anchor="center")
-            self._set_status(STABLE_STATUS)
+            self._set_status(self._label())
             return True
         except Exception as exc:
             self.active = False

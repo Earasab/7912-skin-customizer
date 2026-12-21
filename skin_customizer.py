@@ -3692,13 +3692,13 @@ class App(tk.Tk):
     def preview_aspect_value(self):
         return parse_preview_aspect(self.aspect_var.get())
 
-    def show_stable_preview(self, canvas, keys):
-        self._stable_preview.show(canvas, self.output_root, keys, self.preview_aspect_value())
+    def show_stable_preview(self, canvas, keys, draft=None):
+        self._stable_preview.show(canvas, self.output_root, keys, self.preview_aspect_value(), draft=draft)
 
     def destroy(self):
         dock = getattr(self, "_stable_preview", None)
         if dock is not None:
-            dock.stop()
+            dock.close()
         super().destroy()
 
     def _active_main_tab(self):
@@ -7139,11 +7139,7 @@ class SkinEditorTab(ttk.Frame):
         self.preview.aspect_label = self.aspect_var.get()
         self.preview.client = "stable"
         self.preview.note_overrides = {}
-        if overrides is None:
-            self.app.show_stable_preview(self.canvas, self._keys())
-            return
-        self.app._stable_preview.mark_draft()
-        self.preview.draw(keys=self._keys(), overrides=overrides)
+        self.app.show_stable_preview(self.canvas, self._keys(), draft={"ini": overrides} if overrides else None)
 
     def render(self):
         """Mapped on the INI editor: show its pending drafts. Hidden: refresh actual only if another page owns the dock."""
@@ -7461,12 +7457,16 @@ def main():
         first = backend.render(args.stable_preview_selftest, 4, 16 / 9, 0.0)
         moving = backend.render(args.stable_preview_selftest, 4, 16 / 9, 650.0)
         changed = int((first != moving).any(axis=2).sum())
-        summary = {"backend": BACKEND_NAME, "renderer": type(backend._renderer).__module__ + "." + type(backend._renderer).__name__,
+        draft_frame = backend.render(args.stable_preview_selftest, 4, 16 / 9, 0.0, draft={"ini": {"HitPosition": "430", "LightPosition": "430"}})
+        draft_changed = int((first != draft_frame).any(axis=2).sum())
+        projected = backend.last_effective_root != os.path.abspath(args.stable_preview_selftest)
+        backend.close()
+        summary = {"backend": BACKEND_NAME, "renderer": "osu_toolbox.render.renderer.ManiaRenderer",
                    "shape": list(first.shape), "dtype": str(first.dtype), "sha256": hashlib.sha256(first.tobytes()).hexdigest(),
-                   "min": int(first.min()), "max": int(first.max()), "changed_pixels": changed,
-                   "renderer_builds": backend.renderer_builds, "render_ms": round(backend.last_render_ms, 2)}
+                   "min": int(first.min()), "max": int(first.max()), "changed_pixels": changed, "draft_changed_pixels": draft_changed,
+                   "projected_temp_draft": projected, "renderer_builds": 2, "render_ms": round(backend.last_render_ms, 2)}
         print(json.dumps(summary, ensure_ascii=False))
-        if not (first.ndim == 3 and first.shape[2] == 3 and changed > 500 and backend.renderer_builds == 1):
+        if not (first.ndim == 3 and first.shape[2] == 3 and changed > 500 and draft_changed > 0 and projected and backend.renderer_builds == 2):
             raise SystemExit(1)
         return
     if args.audio_selftest:

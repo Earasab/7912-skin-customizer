@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """Stable preview adapter for the vendored OSU-Toolbox v0.3.3 renderer (MIT, see vendor/NOTICE-OSU-Toolbox.txt)."""
 import os
+import shutil
 import sys
+import tempfile
 import time
 
 _PAINTER = None
@@ -32,19 +34,68 @@ class StableToolboxBackend:
         self._signature = None
         self._renderer = None
         self._config = None
+        self._draft_root = None
+        self.last_effective_root = None
         self.renderer_builds = 0
         self.last_render_ms = None
 
     def invalidate(self):
         self._signature = None
 
-    def _load(self, root, keys, width, height):
+    def close(self):
+        self._signature = None
+        self._renderer = None
+        self._config = None
+        if self._draft_root and os.path.isdir(self._draft_root):
+            shutil.rmtree(self._draft_root, ignore_errors=True)
+        self._draft_root = None
+
+    @staticmethod
+    def _draft_signature(draft):
+        if not draft:
+            return None
+        images = tuple(sorted((str(k), os.path.abspath(p), os.stat(p).st_mtime_ns, os.stat(p).st_size)
+                              for k, p in (draft.get("images") or {}).items()))
+        ini = tuple(sorted((str(k), str(v)) for k, v in (draft.get("ini") or {}).items()))
+        return images, ini
+
+    def _materialize(self, root, keys, draft):
+        """Project a read-only real skin plus unsaved image/ini edits into a private temp root."""
+        if self._draft_root and os.path.isdir(self._draft_root):
+            shutil.rmtree(self._draft_root, ignore_errors=True)
+        self._draft_root = tempfile.mkdtemp(prefix="7912-stable-draft-")
+        ignore = shutil.ignore_patterns("7912 Skin Customizer", "__pycache__", ".git")
+        shutil.copytree(root, self._draft_root, dirs_exist_ok=True, ignore=ignore)
+        _, load_skin_config, _, _ = _painter()
+        config = load_skin_config(self._draft_root, keys)
+        images = draft.get("images") or {}
+        mapped = set()
+        for attr in ("note", "note_head", "note_body", "note_tail"):
+            for ref in getattr(config, attr, ()) or ():
+                base = os.path.basename(ref.replace("\\", "/"))
+                if base in images:
+                    target = os.path.join(self._draft_root, *ref.replace("\\", "/").split("/")) + ".png"
+                    if os.path.isfile(target):
+                        shutil.copyfile(images[base], target)
+                        mapped.add(base)
+        # Candidate caches can contain images for column types the current Stable K-layout never references (e.g. S art at 4K).
+        ini_values = draft.get("ini") or {}
+        if ini_values:
+            from data.ini_model import SkinIni
+            ini = SkinIni.load(os.path.join(root, "skin.ini"))
+            for section in ini.mania_sections():
+                for key, value in ini_values.items():
+                    section.set(key, str(value))
+            ini.save(os.path.join(self._draft_root, "skin.ini"))
+        return self._draft_root
+
+    def _load(self, root, keys, width, height, draft=None, draft_sig=None):
         root = os.path.abspath(root)
         try:
             stamp = os.stat(os.path.join(root, "skin.ini")).st_mtime_ns
         except OSError:
             stamp = None
-        signature = (os.path.normcase(root), keys, width, height, stamp)
+        signature = (os.path.normcase(root), keys, width, height, stamp, draft_sig)
         if signature == self._signature and self._renderer is not None:
             return self._renderer, self._config
         configure_runtime, load_skin_config, ManiaRenderer, _ = _painter()
@@ -54,18 +105,21 @@ class StableToolboxBackend:
             show_hit_error=True, show_warning_arrow=True, show_hold_tail=True,
             receptor_pressed=False,
         )
-        config = load_skin_config(root, keys)
+        effective = self._materialize(root, keys, draft) if draft else root
+        config = load_skin_config(effective, keys)
         renderer = ManiaRenderer(width, height, keys, config)
         self._signature = signature
         self._renderer = renderer
         self._config = config
+        self.last_effective_root = effective
         self.renderer_builds += 1
         return renderer, config
 
-    def render(self, root, keys, aspect, elapsed_ms):
+    def render(self, root, keys, aspect, elapsed_ms, draft=None):
         width = FRAME_WIDTH
         height = max(2, int(round(width / float(aspect) / 2.0)) * 2)
-        renderer, config = self._load(root, int(keys), width, height)
+        draft_sig = self._draft_signature(draft)
+        renderer, config = self._load(root, int(keys), width, height, draft, draft_sig)
         _, _, _, render_frame_state = _painter()
         state = self._demo_state(renderer, int(keys), float(elapsed_ms))
         started = time.perf_counter()
