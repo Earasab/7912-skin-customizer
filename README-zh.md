@@ -24,7 +24,7 @@
 | 免 Python 打包版 | `SkinCustomizer.exe`（单文件） | 不需要 |
 | **最新源码（本说明对应版本）** | `skin_customizer.py` | 需要 Python 3.10+（含 `tkinter`）和 `Pillow` |
 
-> **版本提示：** 随本目录提供的 `SkinCustomizer.exe` 已用当前源码重新打包（2026-12-21，32,253,568 字节，SHA-256 `8ECFB0F3F20AEE25C5BB9B3FAB5B3E64190BF26304CCBEE35A7844F91A70ACF9`），包含 dev9 界面精简、数据修复、预览优化、多步历史、音效编辑、独立 `.osk` 导出、共享预设编排及操作日志内的皮肤体检与诊断导出。exe 是构建产物，以后若只改源码不会自动重打包；以 `skin_customizer.py`、`data/`、`render/` 当前源码为准。打包版的皮肤体检会在 EXE 比同目录运行源码旧时给出提醒。
+> **版本提示：** 随本目录提供的 `SkinCustomizer.exe` 已用当前源码重新打包（2026-12-21 12:54:06，32,254,362 字节，SHA-256 `8F1E1EEB7249C179986F177F31D7246EF29ACA3743695815930B57310C7A8B3F`），包含 dev9 界面精简、数据修复、预览优化、多步历史、音效编辑、独立 `.osk` 导出、共享预设编排及操作日志内的皮肤体检与诊断导出。exe 是构建产物，以后若只改源码不会自动重打包；以 `skin_customizer.py`、`data/`、`render/` 当前源码为准。打包版的皮肤体检会在 EXE 比同目录运行源码旧时给出提醒。
 
 **放哪里：**
 
@@ -426,7 +426,7 @@
 **② 形状 — 几何与 LN 底型**
 
 - 位于 ① 配色框下方。虽然分区标题仍是 `② 形状 — 几何与 LN 底型`，但 LN 底型下拉已移入素材九格的 L 行右侧；本框现在只保留 `宽 Width` / `高 Height` / `圆角 Corner radius` 三个滑块，以及下方的 `锁定宽高比（可见 W:H）`。选 Tap / H 可调宽、高、圆角和锁定；选 LN 身体只显示宽，高、圆角、锁定隐藏。
-- 素材九格 L 行右侧的 `LN 底型` 下拉决定自定义 LN 形状的 **L 身体的形状母版**（用对应的内置 mask，再由 `render_ln_body` 按 L 宽度重采样）和该底型的默认宽度；保存 LN 形状时使用这个选择。H 归属由保存区的复选框显式决定，与 LN 底型无关；它也不是描边选项：L 不能描边不代表它没用。
+- 素材九格 L 行右侧的 `LN 底型` 下拉决定自定义 LN 形状的 **L 身体的形状母版**（用对应的内置 mask，再由 `render_ln_body` 按 L 宽度重采样）和该底型的默认宽度；保存 LN 形状时使用这个选择。**实际切换 LN 底型时，草稿的 `1L / 2L / SL` 三格宽度会一起改为新底型的原生宽度**（例如 `LN- line` 14.06%、`LN- dash` 13.28%、`LN- square` 95.24%），所以细线 / 虚线草稿预览与预设里的原生细长条一致，不会沿用上一底型（例如 current circle 的约 94%）的宽度而被拉粗；保存形状也使用这些新宽度。之后可照常手动改宽；同一底型的预览刷新或配色修改不会重置已调宽度，只有真正换底型才重新取默认值。H 归属由保存区的复选框显式决定，与 LN 底型无关；它也不是描边选项：L 不能描边不代表它没用。
 - **仅保存Tap形状** → 总是保存 Tap T + H 的九格几何与描边宽度，**不保存 LN 身体**；复选框不影响 Tap，Tap 形状总是带自己的 H 配方（自有 `heads`）。
 - **仅保存LN形状** → 默认只保存 L 的身体底型 / 宽度，不保存 Tap T，也不保存 H（`has_head=false`）；此时 H 由当前应用的 Tap 形状提供。只有先在保存框勾选 `将 Note H 保存到 LN 形状中`，再点 `保存形状 ▾` → `仅保存LN形状`，才会把九格 H 的配方一起存入该 LN（`has_head=true`、`heads` 为九格 H 几何）；之后应用该 LN 形状时，它的 H 会覆盖 Tap H。**与 LN 底型无关**：`LN- square / LN- nail / LN- circle / LN- classic` 等任何底型默认都不存 H，`LN- circle` / `LN- classic` 不再自动带入。
 - **实际应用的 H 优先级**：内置 Tap 形状都有 `head_mask`；内置 LN 中 `LN- circle / LN- gradient / LN- classic` 仍自带 H，其余内置 LN 无 `head_mask`、用 Tap H。自定义 LN 默认不带 H，勾选保存后 `has_head=true` 才算自带 H。应用时若 LN 形状自带 H（内置自带或自定义勾选保存），优先用它自己的 H 覆盖 Tap H；否则用当前应用 Tap 形状的 H（不写死成旧 LN 的 H）。H 的颜色和不透明度由配色的 H 槽决定。
@@ -632,7 +632,7 @@
     preset_apply.py     # App 应用预设与 .osk 导出共用的只读计划/操作顺序
     diagnostics.py      # 只读皮肤体检、脱敏 JSON 诊断报告
   tests/
-    test_*.py           # 52 项单元/合成回归：python -X utf8 -m unittest discover -s tests -p "test_*.py"
+    test_*.py           # 56 项单元/合成回归：python -X utf8 -m unittest discover -s tests -p "test_*.py"
     run_acceptance.py   # 统一串行运行 19 项真实 Tk 窗口验收（真实皮肤只复制不改）；-k 过滤、--verbose、--log-dir
   README-zh.md / README-eg.md
   presets/              # 预设（随程序走）

@@ -45,6 +45,7 @@ class NoteDesignerTab(ttk.Frame):
         for key in ("h", "s", "l"):
             self.outline_hsl[key].trace_add("write", lambda *_: self._on_outline_hsl())
         self.ln_base = tk.StringVar(value="LN- square")
+        self._last_ln_base = self.ln_base.get()
         self.percy_px_var = tk.IntVar(value=ns.PERCY_DEFAULT_THROW)
         self._percy_photo = None
         self._percy_panel_ready = False
@@ -67,7 +68,7 @@ class NoteDesignerTab(ttk.Frame):
     def attach(self, tw):
         self.tw = tw
         self.outline_pct.trace_add("write", lambda *_: self._refresh_preview())
-        self.ln_base.trace_add("write", lambda *_: self._refresh_preview())
+        self.ln_base.trace_add("write", lambda *_: self._on_ln_base_changed())
         self.outline_hex.trace_add("write", lambda *_: self._on_outline_hex())
         self.sync_percy_controls()
 
@@ -247,6 +248,35 @@ class NoteDesignerTab(ttk.Frame):
         finally:
             self._outline_hsl_busy = False
         self._refresh_preview()
+
+    def _on_ln_base_changed(self):
+        """Picking an LN base starts its three body cells at that base's natural width."""
+        if self.tw is None:
+            return
+        try:
+            chosen = self.ln_base.get() or "LN- square"
+            if chosen == self._last_ln_base:
+                self._refresh_preview()
+                return
+            self._last_ln_base = chosen
+            base = ns.BUILTIN_SHAPES.get(chosen)
+            if not isinstance(base, dict) or base.get("kind") != "ln":
+                self._refresh_preview()
+                return
+            self.tw._note_commit(refresh_hint=False)
+            natural = float(base.get("width", 95.24))
+            for slot in ns.BODY_TARGETS:
+                p = self.tw._note_controls.get(slot) or self.tw._note_defaults.get(slot)
+                if isinstance(p, dict):
+                    p = dict(p)
+                    p["width"] = natural
+                    self.tw._note_controls[slot] = p
+            if self.tw._note_cell in ns.BODY_TARGETS:
+                self.tw._note_sync_widgets()
+            else:
+                self.tw._note_preview_refresh()
+        except Exception:
+            self._refresh_preview()
 
     def _refresh_preview(self):
         if self.tw is not None:
