@@ -27,6 +27,7 @@ from PIL import Image, ImageFilter
 
 from data import note_custom as _nc
 from data import tweaks as _tw
+from data import column_colors as _cc
 
 STUDIO_DIR = "Custom/NoteStudio"
 RENDER_DIR = STUDIO_DIR + "/rendered"
@@ -1318,6 +1319,7 @@ def apply_schemes(root, tap_scheme_id=None, ln_scheme_id=None, dry_run=False):
 
     # build ini changes
     sc = _core()
+    mode_4k = _cc.mode_for_root(root)
     text, _bom, _crlf = _nc._read_ini(root)
     _head, sections = _nc._split_sections(text)
     changes = {}
@@ -1326,7 +1328,7 @@ def apply_schemes(root, tap_scheme_id=None, ln_scheme_id=None, dry_run=False):
         if k is None:
             continue
         try:
-            colors = sc._column_colors(k)
+            colors = sc._column_colors(k, mode_4k)
         except Exception:
             continue
         for i, c in enumerate(colors):
@@ -1377,7 +1379,7 @@ def apply_schemes(root, tap_scheme_id=None, ln_scheme_id=None, dry_run=False):
             if k is None:
                 continue
             try:
-                colors = sc._column_colors(k)
+                colors = sc._column_colors(k, mode_4k)
             except Exception:
                 continue
             for i, c in enumerate(colors):

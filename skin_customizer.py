@@ -87,6 +87,7 @@ try:
     from data.preset_apply import PresetOp, build_preset_plan, ring_fallback_messages
     from data.autohide import AutoHideScrollbar
     from data.scale_controls import bind_scale_keys, make_hsl_slider
+    from data import column_colors as _cc
     from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
 except ImportError:
@@ -741,23 +742,12 @@ def apply_scheme(root, scheme, dry_run=False, exclude_heads=False):
     return info
 
 
-def _column_colors(k):
-    """Column -> note colour index (1 / 2 / 'S'), symmetric left-to-right.
-
-    4K is the one key count the 1.4 skin overrides explicitly: columns 0/1 are
-    note1 (white) and columns 2/3 are note2 (blue) — not the default 1,2,2,1.
-    """
-    if k == 1:
-        return [1]
-    if k == 2:
-        return [1, 2]
-    if k == 3:
-        return [1, "S", 2]
-    if k == 4:
-        return [1, 1, 2, 2]
-    half = k // 2
-    left = [1 if i % 2 == 0 else 2 for i in range(half)]
-    return left + (["S"] if k % 2 else []) + left[::-1]
+def _column_colors(k, mode_4k=None):
+    """Column -> note colour index (1 / 2 / 'S'). 4K follows mode_4k (default inner/outer)."""
+    out = []
+    for c in _cc.pattern(k, _cc.normalize_mode(mode_4k)):
+        out.append(int(c) if str(c).isdigit() else c)
+    return out
 
 
 _NOTE_NAMES = {1: "mania-note1", 2: "mania-note2", "S": "mania-noteS"}
@@ -773,7 +763,7 @@ def _notes_prefix_and_dir(root):
 
 
 def _notes_block(k, palette, tap, ln, notes_prefix, notes_dir,
-                 head_mode="preserve", old_heads=None):
+                 head_mode="preserve", old_heads=None, mode_4k=None):
     """Build the NoteImage lines for one key count (v1.5 path form).
 
     L (hold body) uses the single per-scheme image (same as v1.4): the game
@@ -786,7 +776,7 @@ def _notes_block(k, palette, tap, ln, notes_prefix, notes_dir,
     """
     old_heads = old_heads or {}
     lines = []
-    for i, c in enumerate(_column_colors(k)):
+    for i, c in enumerate(_column_colors(k, mode_4k)):
         n = _NOTE_NAMES[c]
         lines.append("   NoteImage%d: %s/%s/%s/%s" % (i, notes_prefix, palette, tap, n))
         head = None
@@ -1287,7 +1277,8 @@ def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True
         cleaned = "\n".join(l for l in b.split("\n")
                             if not re.match(r"(?i)^\s*NoteImage\d+", l))
         block = _notes_block(k, palette, tap, ln, notes_prefix, notes_dir,
-                             head_mode=head_mode, old_heads=old_heads)
+                             head_mode=head_mode, old_heads=old_heads,
+                             mode_4k=_cc.mode_for_root(root))
         blines = block.split("\n")
         if old_custom:
             # 预设应用专用：预设自带的 Tweaks 染色列（Custom/notes/...）保持不动，
@@ -6441,13 +6432,12 @@ class TweaksTab(ttk.Frame):
         tk.Entry(row, textvariable=v["hex"], width=9).pack(side="left", padx=(2, 6))
         tk.Button(row, text=t("Pick…"), command=lambda p=prefix: self._pick(p)).pack(side="left")
         for key in ("h", "s", "l"):
-            tk.Label(row, text=key.upper()).pack(side="left", padx=(8 if key == "h" else (5 if prefix == "note" else 4), 0))
-            tk.Entry(row, textvariable=v[key], width=4 if prefix == "note" else 5, justify="right").pack(side="left", padx=(1, 0))
+            tk.Label(row, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 5, 0))
+            tk.Entry(row, textvariable=v[key], width=4, justify="right").pack(side="left", padx=(1, 0))
             tk.Label(row, text="%").pack(side="left", padx=(1, 0))
-            if prefix == "note":
-                slider = make_hsl_slider(row, key, v[key])
-                slider.pack(side="left", padx=(3, 0))
-                ctl["scales"][key] = slider
+            slider = make_hsl_slider(row, key, v[key])
+            slider.pack(side="left", padx=(3, 0))
+            ctl["scales"][key] = slider
         for key in ("hex", "h", "s", "l"):
             v[key].trace_add("write", lambda *a, p=prefix, k=key: self._on_input(p, k))
 

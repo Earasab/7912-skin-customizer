@@ -13,6 +13,7 @@ import os
 from data.ini_model import SkinIni
 from data import note_studio as ns
 from data import tweaks as tw
+from data import column_colors as cc
 
 TAP_TYPES = ("1", "2", "S")
 STAGE_LIGHT_IMAGE = "mania-stage-light-full"
@@ -49,9 +50,9 @@ def _keys(sec):
         return None
 
 
-def _column_types(k):
+def _column_types(k, mode_4k=None):
     import skin_customizer as sc
-    return sc._column_colors(k)
+    return sc._column_colors(k, mode_4k)
 
 
 def colors_from_palette(palette):
@@ -139,13 +140,14 @@ def apply_stage_light(root, opacity, tap_colors, mode="line", dry_run=False):
         raise ValueError("No current Tap colours (1 / 2 / S) are available.")
     effective = 0 if mode == "ring" else int(round(opacity * 255.0))
     ini = SkinIni.load(path)
+    mode_4k = cc.mode_for_ini(ini)
     changed = False
     sections = 0
     for sec in ini.mania_sections():
         k = _keys(sec)
         if not k:
             continue
-        types = _column_types(k)
+        types = _column_types(k, mode_4k)
         for i in range(k):
             rgb = tap_colors.get(str(types[i]))
             if not rgb:

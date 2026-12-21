@@ -10,6 +10,7 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 
 from data.i18n import get_lang
 from data import note_studio as ns
+from data import column_colors as cc
 from data.autohide import AutoHideScrollbar
 
 BG_DARK = "#181a20"
@@ -98,6 +99,10 @@ class NotesTab(ttk.Frame):
         ie.add_command(label=_tr("导出当前配色 JSON…", "Export current palette JSON…"), command=self.export_current_palette)
         import_export.configure(menu=ie)
         import_export.pack(side="left", padx=(0, 4))
+        self.column_mode_btn = tk.Button(tools, text="4K 分轨 ⇄", command=self.toggle_4k_column_mode,
+                                         relief="raised", padx=6)
+        self.column_mode_btn.pack(side="left", padx=(2, 4))
+        self._update_column_mode_button()
         self.hint_var = tk.StringVar(value="")
         self._hint_lbl = tk.Label(qf, textvariable=self.hint_var, fg="#a15c00", justify="left",
                                   anchor="w", wraplength=560)
@@ -270,9 +275,44 @@ class NotesTab(ttk.Frame):
                 self._restore_shape_selection()
             self._initialized = True
             self._prev_applied = dict(applied)
+            self._update_column_mode_button()
         finally:
             self._busy = False
         self.refresh_preview()
+
+    def _update_column_mode_button(self):
+        mode = cc.mode_for_root(self.app.output_root)
+        if mode is None:
+            text = _tr("4K 分轨：自定义 ⇄", "4K lanes: Custom ⇄")
+        else:
+            text = _tr("4K 分轨：%s ⇄", "4K lanes: %s ⇄") % cc.label(mode, get_lang() == "zh")
+        self.column_mode_btn.configure(text=text)
+
+    def toggle_4k_column_mode(self):
+        """Swap lanes 2 and 4 in the live 4K skin.ini; node/light/key mappings move together."""
+        root = self.app.output_root
+        before = cc.mode_for_root(root)
+        if before is None:
+            messagebox.showinfo(_tr("4K 分轨设色", "4K lane colours"),
+                                _tr("当前 skin.ini 的 4K 分轨不是标准的左右分色或内外分色，未改动。",
+                                    "The current 4K skin.ini is neither standard Left/Right nor Inside/Outside; nothing changed."))
+            return None
+        target = cc.other_mode(before)
+        label = _tr("切换 4K 分轨设色：%s → %s", "Switch 4K lane colours: %s → %s") % (
+            cc.label(before, get_lang() == "zh"), cc.label(target, get_lang() == "zh"))
+
+        def op(r):
+            from data.ini_model import SkinIni
+            path = os.path.join(r, "skin.ini")
+            ini = SkinIni.load(path)
+            info = cc.toggle_ini(ini)
+            if not info.get("ok"):
+                raise ValueError(info.get("error") or "4K lane colour switch failed")
+            ini.save(path)
+            info["written"] = ["skin.ini"]
+            return info
+
+        return self._finish_studio_apply(label, op, tag="notes.column_colors.toggle")
 
     def _palette_id_for_snapshot(self, pal):
         if not isinstance(pal, dict):

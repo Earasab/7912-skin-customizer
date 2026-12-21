@@ -71,7 +71,9 @@ try:
     osl = d.outline_hsl_scales
     check(set(osl) == {"h", "s", "l"} and isinstance(osl["h"], HueSpectrumScale) and osl["s"].winfo_class() == "Scale" and osl["l"].winfo_class() == "Scale", "Outline HSL also gets its own H spectrum + S/L Scale sliders")
     check(all(osl[k].winfo_ismapped() and osl[k].winfo_rootx() >= d.outline_hsl_entries[k].winfo_rootx() for k in ("h", "s", "l")), "all three outline sliders are visible after their numeric entries")
-    check(tw._ctrls["combo"]["scales"] == {} and tw._ctrls["hit"]["scales"] == {}, "Combo/Hit colour rows remain unchanged without new sliders")
+    for prefix in ("combo", "hit"):
+        cs = tw._ctrls[prefix]["scales"]
+        check(set(cs) == {"h", "s", "l"} and isinstance(cs["h"], HueSpectrumScale) and cs["s"].winfo_class() == "Scale" and cs["l"].winfo_class() == "Scale", "%s colour row also has H spectrum + S/L short sliders" % prefix)
     check(isinstance(scales["h"], tk.Canvas) and scales["h"].type(scales["h"]._image_item) == "image" and int(scales["h"].cget("width")) == 60, "H slider is a compact canvas with the painted spectrum image")
     check(float(scales["s"].cget("from")) == 0.0 and float(scales["s"].cget("to")) == 100.0 and int(float(scales["s"].cget("length"))) <= 60, "S slider is a short 0–100% Scale")
     check(float(scales["l"].cget("from")) == 0.0 and float(scales["l"].cget("to")) == 100.0 and int(float(scales["l"].cget("length"))) <= 60, "L slider is a short 0–100% Scale")
@@ -142,9 +144,29 @@ try:
     check(center > 10.0 and d.outline_hsl_entries["h"].winfo_ismapped() and d.outline_hsl_entries["l"].winfo_ismapped(), "outline H indicator and numeric fields follow Hex edits (center x=%.1f)" % center)
     check(open(os.path.join(skin, "tweaks.json"), "rb").read() == before_state, "outline HSL slider moves still only edit the draft before Save palette")
 
+    print("== 3c. Combo 与 Hit 的 HSL 滑条同样可见、联动颜色并支持键盘 ==")
+    app.notebook.select(tw); settle(app, .35)
+    for prefix, attr in (("combo", "_c_rgb"), ("hit", "_h_rgb")):
+        ctl2 = tw._ctrls[prefix]; v2 = ctl2["vars"]; hs2 = ctl2["scales"]
+        check(all(hs2[k].winfo_ismapped() for k in ("h", "s", "l")), "%s H/S/L sliders are visible beside their entries" % prefix)
+        v2["hex"].set("#ff0000"); app.update()
+        hs2["h"].event_generate("<Button-1>", x=31, y=8); app.update(); rgb = tuple(getattr(tw, attr))
+        check(46 <= float(v2["h"].get()) <= 56 and rgb[1] > rgb[0] + 80 and rgb[2] > rgb[0] + 60, "%s H spectrum click changes its RGB to a green-cyan hue (%r)" % (prefix, rgb))
+        check(hs2["h"].focus_get() is hs2["h"], "%s H spectrum takes keyboard focus on click" % prefix)
+        a = int(round(float(v2["h"].get()))); key(hs2["h"], app, "<Right>"); check(int(round(float(v2["h"].get()))) == min(100, a + 1), "%s Right nudges hue by 1%%" % prefix)
+        v2["hex"].set("#808080"); app.update()
+        for k2 in ("s", "l"):
+            sl2 = hs2[k2]; sl2.event_generate("<Button-1>", x=25, y=8); app.update()
+            check(sl2.focus_get() is sl2, "%s %s slider gets keyboard focus" % (prefix, k2.upper()))
+            a = int(round(float(v2[k2].get()))); rgb0 = tuple(getattr(tw, attr)); key(sl2, app, "<Right>"); rgb1 = tuple(getattr(tw, attr))
+            check(int(round(float(v2[k2].get()))) == min(100, a + 1) and rgb1 != rgb0, "%s Right nudges %s and updates RGB (%r → %r)" % (prefix, k2.upper(), rgb0, rgb1))
+            a = int(round(float(v2[k2].get()))); key(sl2, app, "<Left>"); check(int(round(float(v2[k2].get()))) == a - 1, "%s Left nudges %s back" % (prefix, k2.upper()))
+        check(open(os.path.join(skin, "tweaks.json"), "rb").read() == before_state, "%s sliders remain draft-only before Apply" % prefix)
+
     print("== 4. 原有百分比滑条同样保留键盘微调 ==")
+    app.notebook.select(app.tab_notes); settle(app, .25)
     old = tw._n_opacity_sc; old.focus_force(); app.update(); old.set(50); app.update(); base = int(round(float(tw._n_opacity.get())))
-    key(old, app, "<Right>"); check(int(round(float(tw._n_opacity.get()))) == base + 1, "existing shared percent-scale helper still nudges with Right")
+    key(old, app, "<Right>"); nxt = int(round(float(tw._n_opacity.get()))); check(nxt == base + 1, "existing shared percent-scale helper still nudges with Right (base=%r next=%r focus=%r)" % (base, nxt, old.focus_get()))
     key(old, app, "<Left>"); check(int(round(float(tw._n_opacity.get()))) == base, "existing helper nudges back with Left")
 finally:
     try:

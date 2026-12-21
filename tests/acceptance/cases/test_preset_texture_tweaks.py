@@ -9,6 +9,7 @@ from data.i18n import set_lang
 from data import tweaks as tk
 from data import note_studio as ns
 from data import stage_light as sl
+from data import column_colors as cc
 from data.ini_model import SkinIni
 from migrate_presets_stage_light import migrate
 
@@ -119,10 +120,11 @@ try:
         if abs((tw.get("stage_light") or {}).get("opacity",-1)-0.5)>1e-6: mig_bad.append((p["name"],"opacity")); continue
         if set(tw.keys())!={"stage_light"}: mig_bad.append((p["name"],"keys",sorted(tw.keys()))); continue
         ini=sc.SkinIni.load(os.path.join(d,"skin.ini")); pid=colors_map[(p.get("notes") or {}).get("palette")]; tap_cols=sl.colors_from_palette(ns.BUILTIN_PALETTES[pid])
+        pmode=cc.mode_for_ini(ini)
         for sec in ini.mania_sections():
             k=int(sec.get("Keys"))
             if sec.get("StageLight")!="mania-stage-light-full": mig_bad.append((p["name"],"stage",k)); break
-            for i,typ in enumerate(sc._column_colors(k)):
+            for i,typ in enumerate(sc._column_colors(k,pmode)):
                 got=rgba(sec.get("ColourLight%d"%(i+1)))
                 if got!=tap_cols[str(typ)]+(128,): mig_bad.append((p["name"],"color",k,i,got,tap_cols[str(typ)])); break
     check(not mig_bad, "all 9 migrated presets: metadata + tweaks.json 0.5 + skin.ini StageLight/ColourLight RGBA(alpha128) consistent (%d issues) %r" % (len(mig_bad),mig_bad[:2]))
@@ -136,11 +138,11 @@ try:
     msgs.clear(); app.apply_preset(pm); app.update(); time.sleep(.8); app.update()
     twroot=tk.load_tweaks(skin); ini=sc.SkinIni.load(os.path.join(skin,"skin.ini")); pastel=sl.colors_from_palette(ns.BUILTIN_PALETTES["pastel"])
     check(abs((twroot.get("stage_light") or {}).get("opacity",-1)-0.5)<1e-6, "applying migrated old preset restores stage_light opacity 0.5")
-    bad=[]
+    bad=[]; rmode=cc.mode_for_ini(ini)
     for sec in ini.mania_sections():
         k=int(sec.get("Keys"))
         if sec.get("StageLight")!="mania-stage-light-full": bad.append(("stage",k))
-        for i,typ in enumerate(sc._column_colors(k)):
+        for i,typ in enumerate(sc._column_colors(k,rmode)):
             if rgba(sec.get("ColourLight%d"%(i+1))) != pastel[str(typ)]+(128,): bad.append((k,i,rgba(sec.get("ColourLight%d"%(i+1))),pastel[str(typ)]))
     check(not bad, "applying migrated old preset yields Pastel Tap colours + alpha128 + full baseline across all K sections (%d bad) %r" % (len(bad),bad[:2]))
     check(all(float(sec.get("LightPosition"))==float(sec.get("HitPosition")) for sec in ini.mania_sections()), "migrated preset keeps LightPosition aligned with HitPosition")

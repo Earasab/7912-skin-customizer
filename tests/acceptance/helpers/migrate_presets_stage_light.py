@@ -23,6 +23,7 @@ def migrate(presets_dir, repo_dir, skin_root, log=print):
     import skin_customizer as sc
     from data import note_studio as ns
     from data import stage_light as sl
+    from data import column_colors as cc
     from data.ini_model import SkinIni
 
     full_light = os.path.join(skin_root, sl.STAGE_LIGHT_IMAGE + ".png")
@@ -50,9 +51,10 @@ def migrate(presets_dir, repo_dir, skin_root, log=print):
         ini_path = os.path.join(pdir, "skin.ini")
         if os.path.isfile(ini_path):
             ini = SkinIni.load(ini_path)
+            ini_mode = cc.mode_for_ini(ini)
             for sec in ini.mania_sections():
                 keys = int(float(sec.get("Keys") or 0))
-                for i, typ in enumerate(sc._column_colors(keys)):
+                for i, typ in enumerate(sc._column_colors(keys, ini_mode)):
                     r, g, b = colors[str(typ)]
                     sec.set("ColourLight%d" % (i + 1), "%d,%d,%d,128" % (r, g, b))
                 sec.set("StageLight", sl.STAGE_LIGHT_IMAGE)

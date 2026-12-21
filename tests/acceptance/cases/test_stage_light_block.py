@@ -9,6 +9,7 @@ from data.i18n import set_lang
 from data import note_studio as ns
 from data import tweaks as tweaks_mod
 from data import stage_light as sl
+from data import column_colors as cc
 from data.ini_model import SkinIni
 
 fails = []
@@ -79,10 +80,10 @@ try:
     check("横线" in tw._sl_mode_hint.cget("text") and "生效" in tw._sl_mode_hint.cget("text"), "line mode hint says stage light is active")
     # set opacity to 60 and Apply
     tw._sl_opacity.set(60.0); app.update(); tw.apply_stage_light(); app.update(); time.sleep(.2); app.update()
-    ini = SkinIni.load(os.path.join(skin, "skin.ini")); secs = ini.mania_sections()
+    ini = SkinIni.load(os.path.join(skin, "skin.ini")); secs = ini.mania_sections(); mode4 = cc.mode_for_ini(ini)
     expected = {}
     for sec in secs:
-        k = int(sec.get("Keys")); types = sc._column_colors(k)
+        k = int(sec.get("Keys")); types = sc._column_colors(k, mode4)
         for i, t in enumerate(types):
             expected[(k, i)] = tap[str(t)]
     bad = []; bad_alpha = []; missing = []
@@ -136,9 +137,9 @@ try:
     check(sc.current_judge_style(skin)=="ring" and float(tw._sl_opacity.get())==0.0, "ring again before palette-change apply")
     tw.apply_stage_light(); app.update(); time.sleep(.2); app.update()
     ini_p = SkinIni.load(os.path.join(skin, "skin.ini"))
-    pp_sections = []
+    pp_sections = []; mode_p = cc.mode_for_ini(ini_p)
     for sec in ini_p.mania_sections():
-        k=int(sec.get("Keys")); types=sc._column_colors(k)
+        k=int(sec.get("Keys")); types=sc._column_colors(k, mode_p)
         for i,t in enumerate(types):
             got=rgba(sec.get("ColourLight%d"%(i+1)))
             if got[:3]!=pp[str(t)] or got[3]!=0: pp_sections.append((k,i,got,str(t)))

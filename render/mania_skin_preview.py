@@ -17,7 +17,7 @@ import re
 
 from PIL import Image, ImageChops, ImageTk
 
-from data.commands import NOTE_LAYOUT
+from data import column_colors as _cc
 
 HAS_PIL = True
 
@@ -822,7 +822,7 @@ class SkinPreview:
 
         keys = int(_num(vals.get("Keys"), 4))
         keys = max(1, min(18, keys))
-        layout = NOTE_LAYOUT.get(keys, ["1"] * keys)
+        layout = _cc.pattern(keys, _cc.mode_from_values(vals))
 
         # 画面比例（16:9 / 16:10），据此在画布内拟合一块“屏幕”
         aspect = self.aspect if (self.aspect and self.aspect > 0) else (16.0 / 9.0)
