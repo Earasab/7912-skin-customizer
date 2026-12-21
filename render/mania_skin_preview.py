@@ -480,7 +480,9 @@ class SkinPreview:
         elif tile_h >= target_h:
             # 单张足够：按样式取向一侧裁剪（避免处理超长图）——
             # 从顶取源图顶部，从底取源图底部
-            src_h = int(target_h / k) if k > 0 else 1
+            # 横向缩放系数是 k*scale；纵向裁切的源行数必须除以同一个系数，
+            # 否则小窗时会只裁到圆顶尖端并把它按 k（而非 k*scale）纵向放大，轮廓随预览尺寸变形。
+            src_h = int(target_h / (k * scale)) if k > 0 and scale > 0 else 1
             src_h = max(1, min(src_h, ih))
             if note_body_style == 2:
                 body_img = img.crop((0, ih - src_h, iw, ih))
