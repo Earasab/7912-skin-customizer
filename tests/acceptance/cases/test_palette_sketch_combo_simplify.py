@@ -49,7 +49,7 @@ try:
     check([w.cget("text") for w in sections] == ["素材 — 九格（点格选择要改的内容）", "① 配色", "② 形状 — 几何与 LN 底型", "保存"], "sections remain material → ① Palette → ② Shape → Save; LN L panel is a sibling of material")
     pal = sections[1]
     pal_lfs = [w for w in walk(pal) if w.winfo_class().lower() == "labelframe"]
-    check([w.cget("text") for w in pal_lfs] == ["Note 本体", "描边", "透明度", "已有配色"], "palette contains Note body / Outline / Opacity / Existing palette boxes: %r" % [w.cget("text") for w in pal_lfs])
+    check([w.cget("text") for w in pal_lfs] == ["Note 本体", "描边", "透明度"], "palette contains only Note body / Outline / Opacity boxes (Existing palette removed): %r" % [w.cget("text") for w in pal_lfs])
     body_box = tw._n_color_wrap; out_box = next(w for w in pal_lfs if w.cget("text") == "描边"); op_box = tw._n_opacity_sc.master
     check(str(body_box).startswith(str(pal)) and body_box.cget("text") == "Note 本体", "Note body box is the palette's left-top box")
     for box in (body_box, out_box, op_box):
@@ -72,9 +72,7 @@ try:
     left_col = body_box.master
     check(out_box.winfo_rooty() >= body_box.winfo_rooty() + body_box.winfo_height() - 4, "left column stacks Note body above Outline")
     check(op_box.winfo_rootx() >= left_col.winfo_rootx() + left_col.winfo_width() - 4 and op_box.winfo_height() >= left_col.winfo_height() - 4, "middle Opacity box sits beside both left boxes and spans their height (op %d vs left %d)" % (op_box.winfo_height(), left_col.winfo_height()))
-    edit_box = d.palette_edit_cb.master
-    check(edit_box.winfo_class().lower() == "labelframe" and edit_box.cget("text") == "已有配色", "new 已有配色 box is at the right")
-    check(edit_box.winfo_rootx() >= op_box.winfo_rootx() + op_box.winfo_width() - 4, "已有配色 box is to the right of Opacity (opacity pushed left)")
+    check(not hasattr(d, "palette_edit_cb") and not any(w.winfo_class() == "TCombobox" for w in walk(tw._n_opacity_sc.master.master)), "no Existing palette combobox remains in the palette frame; editing comes from right-click on preset-page cards")
 
     print("== 2. 保存区按钮同尺寸；菜单仅保存Tap形状 / 仅保存LN形状；H 复选框 ==")
     save = sections[3]

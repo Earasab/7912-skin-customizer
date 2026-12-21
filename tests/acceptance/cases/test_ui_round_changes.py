@@ -37,7 +37,7 @@ try:
     btn_apply_pal=next(b for b in walk(nt) if b.winfo_class()=="Button" and txt(b)=="应用配色")
     check(nt._hint_lbl is not btn_apply_pal.master, "hint label no longer shares the tools button row (moved to its own full-width row)")
     nt.refresh_preview(); app.update(); time.sleep(.2); app.update()
-    check(nt.hint_var.get()!="" and int(nt._hint_lbl.winfo_reqheight())<=24, "candidate preview hint stays on one line (h=%d text=%r)" % (int(nt._hint_lbl.winfo_reqheight()),nt.hint_var.get()))
+    check(nt.hint_var.get()=="" and not nt._hint_lbl.winfo_manager(), "normal candidate preview shows no redundant 'preview only / nothing written' hint")
     pv_notes=[txt(w) for w in labels_in(ws.preview_canvas.master) if "其他调整项见" in txt(w)]
     check(len(pv_notes)==1 and "贴图调整" in pv_notes[0], "big preview frame contains note: %r" % pv_notes)
     sf_buttons=[b for b in walk(nt) if b.winfo_class()=="Button" and "导入外部专用方案" in txt(b)]

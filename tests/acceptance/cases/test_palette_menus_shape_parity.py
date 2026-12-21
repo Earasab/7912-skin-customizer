@@ -40,18 +40,13 @@ try:
     check(tabs[1] == "note 方案" and tabs == ["预设", "note 方案", ".ini 编辑器", "贴图调整", "操作日志"], "top-level Notes tab is renamed to note 方案: %r" % tabs)
     mbs = [w for w in walk(t) if w.winfo_class() == "Menubutton"]
     mbt = {m.cget("text"): m for m in mbs}
-    check("当前配色… ▾" in mbt and "导入导出 ▾" in mbt and "更多配色… ▾" not in mbt, "palette toolbar now has 当前配色… and 导入导出 menus (旧更多配色 gone)")
-    check(menu_labels(mbt["当前配色… ▾"]) == ["重命名当前配色…", "删除当前配色…"], "当前配色… contains rename / delete only; 编辑当前配色 removed")
-    check(not hasattr(t, "edit_current_palette"), "edit_current_palette method removed from NotesTab")
+    check("当前配色… ▾" not in mbt and "当前形状… ▾" not in mbt and "导入导出 ▾" in mbt and "更多配色… ▾" not in mbt, "palette/shape toolbars no longer carry Current… dropdown buttons; only Import / Export remains")
+    check(hasattr(t, "_show_palette_menu") and hasattr(t, "_show_shape_menu") and hasattr(t, "edit_palette_by_id") and hasattr(t, "edit_shape_by_id"), "palette/shape actions moved to right-click handlers with edit/rename/delete")
     all_ie = [m for m in mbs if m.cget("text") == "导入导出 ▾" and any("配色" in x for x in menu_labels(m))]
     check(len(all_ie) == 1 and menu_labels(all_ie[0]) == ["导入配色 JSON…", "导出当前配色 JSON…"], "palette 导入导出 contains import / export only")
     btns = [w.cget("text") for w in walk(t) if w.winfo_class() == "Button"]
     check("新建配色…" not in btns and not hasattr(t, "new_palette"), "redundant 新建配色 button + method removed")
-    # shape toolbar also has the same two-menu pattern
-    sh_mbs = [m for m in mbs if m.cget("text") in ("当前形状… ▾", "导入导出 ▾")]
-    check(any(m.cget("text") == "当前形状… ▾" for m in mbs), "shape toolbar has a 当前形状… menu")
-    scm = next(m for m in mbs if m.cget("text") == "当前形状… ▾")
-    check(menu_labels(scm) == ["重命名当前形状…", "删除选中形状…"], "当前形状… contains rename / delete")
+    # shape toolbar only keeps Import / Export; edit/rename/delete are right-click menus on rows.
     sio = [m for m in mbs if m.cget("text") == "导入导出 ▾" and any("形状" in x for x in menu_labels(m))]
     check(len(sio) == 1 and menu_labels(sio[0]) == ["导入形状 JSON…", "导出当前形状 JSON…"], "shape 导入导出 contains import / export JSON")
 

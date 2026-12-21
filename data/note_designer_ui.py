@@ -51,6 +51,8 @@ class NoteDesignerTab(ttk.Frame):
         self._percy_panel_ready = False
         self.save_h_ln = tk.BooleanVar(value=False)
         self.edit_palette_id = None
+        self.edit_shape_id = None
+        self.edit_shape_kind = None
         self._edit_placeholder = _tr("（新建配色）", "(new palette)")
         self.edit_palette_var = tk.StringVar(value=self._edit_placeholder)
 
@@ -90,11 +92,14 @@ class NoteDesignerTab(ttk.Frame):
         row = tk.Frame(right)
         row.pack(anchor="w")
         tk.Label(row, text=_tr("投出：", "Inset:")).pack(side="left")
+        from data.scale_controls import bind_scale_keys
         self._percy_scale = tk.Scale(
             row, from_=ns.PERCY_MIN_THROW, to=ns.PERCY_MAX_THROW, orient="horizontal",
             variable=self.percy_px_var, resolution=1, showvalue=False, length=112,
-            highlightthickness=0, command=self._on_percy_scale)
+            highlightthickness=0, takefocus=True, command=self._on_percy_scale)
         self._percy_scale.pack(side="left", padx=(4, 4))
+        bind_scale_keys(self._percy_scale, self.percy_px_var, self._on_percy_scale,
+                        ns.PERCY_MIN_THROW, ns.PERCY_MAX_THROW)
         self._percy_val_lbl = tk.Label(row, text="95 px", width=6, anchor="w",
                                        font=("Segoe UI", 9, "bold"))
         self._percy_val_lbl.pack(side="left")
@@ -354,6 +359,55 @@ class NoteDesignerTab(ttk.Frame):
         except Exception:
             pass
 
+    def load_shape(self, shape, kind, shape_id):
+        """Load a saved geometric shape into the nine-grid draft for in-place editing."""
+        if self.tw is None or kind not in ("tap", "ln") or not isinstance(shape, dict):
+            return False
+        tw = self.tw
+        tw._note_commit(refresh_hint=False)
+        try:
+            self.outline_pct.set(str(float(shape.get("outline_pct", 0.0))))
+        except (TypeError, ValueError):
+            pass
+        controls = tw._note_controls
+
+        def put(slot, rec, fields):
+            target = controls.get(slot)
+            if not isinstance(target, dict) or not isinstance(rec, dict):
+                return
+            for field in fields:
+                try:
+                    target[field] = float(rec[field])
+                except (KeyError, TypeError, ValueError):
+                    pass
+
+        if kind == "tap":
+            for typ in ns.TAP_TYPES:
+                put(typ, (shape.get("taps") or {}).get(typ), ("width", "height", "radius"))
+                put(typ + "H", (shape.get("heads") or {}).get(typ), ("width", "height", "radius"))
+            first = "1"
+        else:
+            base = shape.get("ln_base") if shape.get("ln_base") in ns.LN_BASE_CHOICES else "LN- square"
+            self.ln_base.set(base)
+            widths = shape.get("widths") or {}
+            has_head = bool(shape.get("has_head"))
+            self.save_h_ln.set(has_head)
+            for typ in ns.TAP_TYPES:
+                target = controls.get(typ + "L")
+                if isinstance(target, dict):
+                    try:
+                        target["width"] = round(max(1.0, min(100.0, float(widths.get(typ, target.get("width", 95.24))))), 2)
+                    except (TypeError, ValueError):
+                        pass
+                if has_head:
+                    put(typ + "H", (shape.get("heads") or {}).get(typ), ("width", "height", "radius"))
+            first = "1L"
+        self.edit_shape_id = shape_id
+        self.edit_shape_kind = kind
+        tw._note_cell = first
+        tw._note_sync_widgets()
+        return True
+
     def refresh_edit_palette_choices(self):
         if not hasattr(self, "palette_edit_cb"):
             return
@@ -429,23 +483,31 @@ class NoteDesignerTab(ttk.Frame):
             controls = self._controls(); op = self._outline_pct_value()
         except Exception as e:
             messagebox.showwarning(_tr("Note 设计", "Note designer"), str(e)); return
-        if kind == "tap":
-            title = _tr("保存为 Tap 形状", "Save as Tap shape"); default = "My Tap Shape"
+        state = ns.load_state(self.app.output_root)
+        editing_id = self.edit_shape_id if self.edit_shape_kind == kind else None
+        raw = (state.get("custom_shapes") or {}).get(editing_id) if editing_id else None
+        if raw is None or raw.get("kind") != kind or raw.get("builtin"):
+            editing_id = None
+        if editing_id:
+            name = raw["name"]
         else:
-            title = _tr("保存为 LN 形状", "Save as LN shape"); default = "My LN Shape"
-        name = self._ask_name(title, default)
-        if not name:
-            return
+            if kind == "tap":
+                title = _tr("保存为 Tap 形状", "Save as Tap shape"); default = "My Tap Shape"
+            else:
+                title = _tr("保存为 LN 形状", "Save as LN shape"); default = "My LN Shape"
+            name = self._ask_name(title, default)
+            if not name:
+                return
         base = self.ln_base.get() or "LN- square"
         include_head = bool(self.save_h_ln.get())
         if kind == "tap":
             label = _tr("保存 Tap 形状：%s", "Save Tap shape: %s") % name
-            fn = lambda root: ns.shape_from_tap_design(root, name, controls, outline_pct=op)
+            fn = lambda root: ns.shape_from_tap_design(root, name, controls, outline_pct=op, shape_id=editing_id)
         else:
             label = _tr("保存 LN 形状：%s", "Save LN shape: %s") % name
             fn = lambda root: ns.shape_from_ln_design(root, name, controls, base_ln=base,
-                                                       include_head=include_head, outline_pct=op)
-        res = self._run_import("note_studio.import_shape", label, fn)
+                                                       include_head=include_head, outline_pct=op, shape_id=editing_id)
+        res = self._run_import("note_studio.update_shape" if editing_id else "note_studio.import_shape", label, fn)
         if res:
             try:
                 nt = getattr(getattr(self.app, "tab_notes", None), "notes", None)
@@ -458,15 +520,23 @@ class NoteDesignerTab(ttk.Frame):
                     nt.refresh_all()
             except Exception:
                 pass
-            if kind == "tap":
-                self.app.set_status(_tr("已保存 Tap 形状：%s（含 Tap T + H 几何；LN 身体未保存）",
-                                        "Saved Tap shape: %s (Tap T + H geometry; LN bodies not saved)") % res["name"])
-            elif include_head:
-                self.app.set_status(_tr("已保存 LN 形状：%s（底型 %s，已勾选；Note H 一并存入 LN）",
-                                        "Saved LN shape: %s (base %s; Note H saved into LN as requested)") % (res["name"], base))
+            if editing_id:
+                self.edit_shape_id = res["id"]
+                self.edit_shape_kind = kind
+                self.app.set_status(_tr("已更新形状：%s（原记录已更新；回预设页点「应用形状」应用到贴图）",
+                                        "Updated shape: %s (saved in place; use Apply shape on Preset Note schemes to apply it)") % res["name"])
             else:
-                self.app.set_status(_tr("已保存 LN 形状：%s（底型 %s；Note H 未存入，仍用当前 Tap 形状的 H）",
-                                        "Saved LN shape: %s (base %s; Note H not saved — the applied Tap shape's H is used)") % (res["name"], base))
+                self.edit_shape_id = None
+                self.edit_shape_kind = None
+                if kind == "tap":
+                    self.app.set_status(_tr("已保存 Tap 形状：%s（含 Tap T + H 几何；LN 身体未保存）",
+                                            "Saved Tap shape: %s (Tap T + H geometry; LN bodies not saved)") % res["name"])
+                elif include_head:
+                    self.app.set_status(_tr("已保存 LN 形状：%s（底型 %s，已勾选；Note H 一并存入 LN）",
+                                            "Saved LN shape: %s (base %s; Note H saved into LN as requested)") % (res["name"], base))
+                else:
+                    self.app.set_status(_tr("已保存 LN 形状：%s（底型 %s；Note H 未存入，仍用当前 Tap 形状的 H）",
+                                            "Saved LN shape: %s (base %s; Note H not saved — the applied Tap shape's H is used)") % (res["name"], base))
 
     def import_palette(self):
         try:

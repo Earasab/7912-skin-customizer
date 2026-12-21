@@ -85,6 +85,8 @@ try:
     from data import stage_light as _sl
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
     from data.preset_apply import PresetOp, build_preset_plan, ring_fallback_messages
+    from data.autohide import AutoHideScrollbar
+    from data.scale_controls import HueSpectrumScale, bind_scale_keys
     from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
 except ImportError:
@@ -3283,9 +3285,10 @@ class OperationLogTab(ttk.Frame):
         self.history_list = tk.Listbox(hrow, height=5, exportselection=False,
                                        font=("Consolas", 9), activestyle="dotbox")
         hsb = ttk.Scrollbar(hrow, orient="vertical", command=self.history_list.yview)
-        self.history_list.configure(yscrollcommand=hsb.set)
         hsb.pack(side="right", fill="y")
         self.history_list.pack(side="left", fill="x", expand=True)
+        self._history_scroll = AutoHideScrollbar(hsb)
+        self.history_list.configure(yscrollcommand=self._history_scroll.set)
         self.history_list.bind("<<ListboxSelect>>", lambda _e: self._update_history_button())
         self.history_list.bind("<Double-Button-1>", lambda _e: self.on_restore_history())
         hbtns = tk.Frame(hrow)
@@ -3303,9 +3306,10 @@ class OperationLogTab(ttk.Frame):
                             relief="flat", bd=0, wrap="word", font=("Consolas", 10),
                             padx=10, pady=8, spacing1=1, spacing3=1, state="disabled")
         sb = tk.Scrollbar(console, command=self.text.yview)
-        self.text.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.text.pack(side="left", fill="both", expand=True)
+        self._text_scroll = AutoHideScrollbar(sb)
+        self.text.configure(yscrollcommand=self._text_scroll.set)
         tags = {
             "title": {"foreground": "#7fd7ff", "font": ("Consolas", 11, "bold")},
             "section": {"foreground": "#ffd166"},
@@ -3669,7 +3673,6 @@ class App(tk.Tk):
         bar = tk.Frame(self)
         self._global_bar = bar        # 让 _build() 重建时能销毁旧栏，避免叠加/丢按钮
         bar.pack(side="bottom", fill="x")
-        tk.Button(bar, text=t("Restore last backup"), command=self.open_restore_log).pack(side="right", padx=8, pady=4)
         tk.Button(bar, text=t("Settings…"), command=self.open_settings).pack(side="right", padx=8, pady=4)
         tk.Button(bar, text=t("Hitsounds…"), command=self.open_hitsound_editor).pack(side="right", padx=8, pady=4)
         self._root_label = tk.Label(bar, text="", anchor="w")
@@ -3800,9 +3803,11 @@ class App(tk.Tk):
         body.pack(side="top", fill="both", expand=True)
         canvas = tk.Canvas(body, highlightthickness=0, bd=0, bg=dlg.cget("bg"))
         scrollbar = ttk.Scrollbar(body, orient="vertical", command=canvas.yview)
-        canvas.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side="right", fill="y")
         canvas.pack(side="left", fill="both", expand=True)
+        settings_scroll = AutoHideScrollbar(scrollbar)
+        canvas.configure(yscrollcommand=settings_scroll.set)
+        dlg._settings_scroll = settings_scroll
         inner = tk.Frame(canvas)
         inner_id = canvas.create_window((0, 0), window=inner, anchor="nw")
         inner.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
@@ -4253,7 +4258,8 @@ class PresetTab(ttk.Frame):
         self.listbox.bind("<<ListboxSelect>>", lambda e: self._show_details())
         sb = ttk.Scrollbar(lf, orient="vertical", command=self.listbox.yview)
         sb.pack(side="left", fill="y")
-        self.listbox.configure(yscrollcommand=sb.set)
+        self._preset_scroll = AutoHideScrollbar(sb)
+        self.listbox.configure(yscrollcommand=self._preset_scroll.set)
 
         # right: details (cover + summary)
         rf = tk.LabelFrame(body, text=t("Details"))
@@ -5476,9 +5482,10 @@ class TweaksTab(ttk.Frame):
         self._scroll_wrap.pack(fill="both", expand=True, padx=8, pady=(4, 0))
         self._scroll = tk.Canvas(self._scroll_wrap, highlightthickness=0, borderwidth=0)
         self._vbar = ttk.Scrollbar(self._scroll_wrap, orient="vertical", command=self._scroll.yview)
-        self._scroll.configure(yscrollcommand=self._vbar.set)
         self._vbar.pack(side="right", fill="y")
         self._scroll.pack(side="left", fill="both", expand=True)
+        self._page_scroll = AutoHideScrollbar(self._vbar)
+        self._scroll.configure(yscrollcommand=self._page_scroll.set)
         self._content = tk.Frame(self._scroll)
         self._content_win = self._scroll.create_window((0, 0), window=self._content, anchor="nw")
         self._content.bind("<Configure>", lambda e: self._scroll.configure(scrollregion=self._scroll.bbox("all")))
@@ -5665,6 +5672,12 @@ class TweaksTab(ttk.Frame):
         orow_w.pack(fill="x", padx=6, pady=(3, 0))
         tk.Label(orow_w, text=t("Width %:")).pack(side="left")
         tk.Entry(orow_w, textvariable=d.outline_pct, width=5).pack(side="left", padx=(2, 6))
+        d.outline_width_scale = tk.Scale(
+            orow_w, from_=0, to=int(_ns.OUTLINE_PCT_MAX), orient="horizontal", variable=d.outline_pct,
+            resolution=1, showvalue=False, length=104, width=10, sliderlength=14,
+            highlightthickness=0, takefocus=True)
+        d.outline_width_scale.pack(side="left", padx=(0, 6))
+        bind_scale_keys(d.outline_width_scale, d.outline_pct, None, 0, int(_ns.OUTLINE_PCT_MAX))
         tk.Label(orow_w, text=t("0 = off")).pack(side="left")
         orow_h = tk.Frame(out_lf)
         orow_h.pack(fill="x", padx=6, pady=(3, 5))
@@ -5684,13 +5697,8 @@ class TweaksTab(ttk.Frame):
         op_lf.pack(side="left", anchor="n", fill="y", padx=(6, 0))
         self._n_opacity_sc = self._pct_scale(op_lf, self._n_opacity,
                                              lambda: self._note_on_scale("opacity"), 0, 100, 130)
-        edit_lf = tk.LabelFrame(pal_cols, text=t("Existing palette"))
-        edit_lf.pack(side="left", anchor="n", fill="y", padx=(6, 0))
-        tk.Label(edit_lf, text=t("Edit from an existing palette:")).pack(anchor="w", padx=6, pady=(8, 2))
-        d.palette_edit_cb = ttk.Combobox(edit_lf, textvariable=d.edit_palette_var, state="readonly", width=16)
-        d.palette_edit_cb.pack(fill="x", padx=6, pady=(0, 6))
-        d.palette_edit_cb.bind("<<ComboboxSelected>>", d._on_edit_palette_select)
-        d.refresh_edit_palette_choices()
+        # Palette editing is entered from a right-click on a palette card on the preset page;
+        # this page no longer carries a second "Existing palette" selector.
 
         # ---------------- ② 形状：几何 + LN 底型（在 ① 配色 下方） ----------------
         shape_lf = tk.LabelFrame(parent, text=t("② Shape — geometry and LN base"))
@@ -6323,20 +6331,7 @@ class TweaksTab(ttk.Frame):
         var.trace_add("write", upd)
         upd()
         tk.Label(row, textvariable=lbl, width=5, anchor="w").pack(side="left", padx=(2, 0))
-        def nudge(d):
-            try:
-                v = float(var.get())
-            except (ValueError, tk.TclError):
-                v = float(lo)
-            v = max(lo, min(hi, round(v + d)))
-            var.set(v)
-            refresh()
-            return "break"
-        sc.bind("<Left>", lambda e: nudge(-1))
-        sc.bind("<Right>", lambda e: nudge(1))
-        sc.bind("<Down>", lambda e: nudge(-1))
-        sc.bind("<Up>", lambda e: nudge(1))
-        sc.bind("<Button-1>", lambda e: sc.focus_set(), add="+")
+        bind_scale_keys(sc, var, refresh, lo, hi)
         return sc
 
     # -- 参数 -------------------------------------------------------------- #
@@ -6426,7 +6421,7 @@ class TweaksTab(ttk.Frame):
     def _build_color_inputs(self, parent, prefix, rgb):
         """Hex + 取色器，右侧直接跟 H/S/L 三个百分比输入框（各 0–100%）。"""
         self._ctrls = getattr(self, "_ctrls", {})
-        ctl = {"frames": {}, "vars": {}}
+        ctl = {"frames": {}, "vars": {}, "scales": {}}
         self._ctrls[prefix] = ctl
         v = ctl["vars"]
         v["hex"] = tk.StringVar(value="#ffffff")
@@ -6442,9 +6437,19 @@ class TweaksTab(ttk.Frame):
         tk.Entry(row, textvariable=v["hex"], width=9).pack(side="left", padx=(2, 6))
         tk.Button(row, text=t("Pick…"), command=lambda p=prefix: self._pick(p)).pack(side="left")
         for key in ("h", "s", "l"):
-            tk.Label(row, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 4, 0))
-            tk.Entry(row, textvariable=v[key], width=5, justify="right").pack(side="left", padx=(1, 0))
+            tk.Label(row, text=key.upper()).pack(side="left", padx=(8 if key == "h" else (5 if prefix == "note" else 4), 0))
+            tk.Entry(row, textvariable=v[key], width=4 if prefix == "note" else 5, justify="right").pack(side="left", padx=(1, 0))
             tk.Label(row, text="%").pack(side="left", padx=(1, 0))
+            if prefix == "note":
+                if key == "h":
+                    slider = HueSpectrumScale(row, v[key], length=60, height=16)
+                else:
+                    slider = tk.Scale(row, from_=0, to=100, orient="horizontal", variable=v[key],
+                                      resolution=1, showvalue=False, length=54, width=10,
+                                      sliderlength=13, highlightthickness=0, takefocus=True)
+                    bind_scale_keys(slider, v[key], None, 0, 100)
+                slider.pack(side="left", padx=(3, 0))
+                ctl["scales"][key] = slider
         for key in ("hex", "h", "s", "l"):
             v[key].trace_add("write", lambda *a, p=prefix, k=key: self._on_input(p, k))
 
@@ -6723,10 +6728,11 @@ class SkinEditorTab(ttk.Frame):
         self.tree.column("value", width=100)
         self.tree.column("remark", width=270, stretch=True)
         sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=sb.set)
         self.tree.tag_configure("missing", foreground="#c62828")
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
+        self._tree_scroll = AutoHideScrollbar(sb)
+        self.tree.configure(yscrollcommand=self._tree_scroll.set)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_select())
         self.tree.bind("<Double-1>", self._on_tree_double_click)
         self._item_keys = {}

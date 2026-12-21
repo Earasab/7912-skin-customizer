@@ -10,6 +10,7 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 
 from data.i18n import get_lang
 from data import note_studio as ns
+from data.autohide import AutoHideScrollbar
 
 BG_DARK = "#181a20"
 PREVIEW_CACHE_LIMIT = 24
@@ -77,9 +78,10 @@ class NotesTab(ttk.Frame):
         quick_wrap.pack(fill="x", padx=6, pady=(3, 1))
         self._quick_canvas = tk.Canvas(quick_wrap, height=35, highlightthickness=0, borderwidth=0)
         self._quick_xbar = ttk.Scrollbar(quick_wrap, orient="horizontal", command=self._quick_canvas.xview)
-        self._quick_canvas.configure(xscrollcommand=self._quick_xbar.set)
         self._quick_canvas.pack(fill="x")
         self._quick_xbar.pack(fill="x")
+        self._quick_xscroll = AutoHideScrollbar(self._quick_xbar)
+        self._quick_canvas.configure(xscrollcommand=self._quick_xscroll.set)
         self._quick_row = tk.Frame(self._quick_canvas)
         self._quick_win = self._quick_canvas.create_window((0, 0), window=self._quick_row, anchor="nw")
         self._quick_row.bind("<Configure>", lambda e: self._quick_canvas.configure(scrollregion=self._quick_canvas.bbox("all")))
@@ -89,12 +91,7 @@ class NotesTab(ttk.Frame):
         tools.pack(fill="x", padx=6, pady=(0, 3))
         tk.Button(tools, text=_tr("应用配色", "Apply palette"), command=self.apply_palette,
                   bg="#2e7d32", fg="white", font=("Segoe UI", 9, "bold"), padx=12).pack(side="left", padx=(0, 4))
-        current = tk.Menubutton(tools, text=_tr("当前配色… ▾", "Current palette… ▾"), relief="raised")
-        cm = tk.Menu(current, tearoff=0)
-        cm.add_command(label=_tr("重命名当前配色…", "Rename current palette…"), command=self.rename_current_palette)
-        cm.add_command(label=_tr("删除当前配色…", "Delete current palette…"), command=self.delete_current_palette)
-        current.configure(menu=cm)
-        current.pack(side="left", padx=(0, 4))
+        # Edit / rename / delete are right-click actions on a palette card.
         import_export = tk.Menubutton(tools, text=_tr("导入导出 ▾", "Import / Export ▾"), relief="raised")
         ie = tk.Menu(import_export, tearoff=0)
         ie.add_command(label=_tr("导入配色 JSON…", "Import palette JSON…"), command=self.import_palette)
@@ -104,7 +101,7 @@ class NotesTab(ttk.Frame):
         self.hint_var = tk.StringVar(value="")
         self._hint_lbl = tk.Label(qf, textvariable=self.hint_var, fg="#a15c00", justify="left",
                                   anchor="w", wraplength=560)
-        self._hint_lbl.pack(fill="x", padx=8, pady=(0, 3))
+        # Packed only while there is a real warning/status to show; preview baselines stay silent.
 
         # ② 形状（同属一个“形状”框：Tap 形状 + LN 形状两半） #
         shf = tk.LabelFrame(self, text=_tr("② 形状 — Tap + LN 各选一个，合成一套",
@@ -118,12 +115,16 @@ class NotesTab(ttk.Frame):
         self.tap_lb = tk.Listbox(taphalf, width=24, height=6, exportselection=False)
         self.tap_lb.pack(fill="x", padx=0, pady=(2, 0))
         self.tap_lb.bind("<<ListboxSelect>>", lambda e: self._on_shape_select("tap"))
+        self.tap_lb.bind("<Button-3>", lambda e: self._show_shape_menu(e, "tap"))
+        self.tap_lb.bind("<Control-Button-1>", lambda e: self._show_shape_menu(e, "tap"))
         lnhalf = tk.Frame(shbody); lnhalf.pack(side="left", fill="both", expand=True, padx=(6, 0))
         tk.Label(lnhalf, text=_tr("LN 形状", "LN shapes"),
                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
         self.ln_lb = tk.Listbox(lnhalf, width=24, height=6, exportselection=False)
         self.ln_lb.pack(fill="x", padx=0, pady=(2, 0))
         self.ln_lb.bind("<<ListboxSelect>>", lambda e: self._on_shape_select("ln"))
+        self.ln_lb.bind("<Button-3>", lambda e: self._show_shape_menu(e, "ln"))
+        self.ln_lb.bind("<Control-Button-1>", lambda e: self._show_shape_menu(e, "ln"))
         tk.Label(shf, text=_tr(
             "Tap 形状含 Tap 与 H；LN 形状含 H 与 L。两者都有 H 时，用 LN 的 H。",
             "Tap shapes cover Tap + H; LN shapes cover H + L. If both include H, the LN head wins."),
@@ -131,12 +132,7 @@ class NotesTab(ttk.Frame):
         shrow = tk.Frame(shf); shrow.pack(fill="x", padx=4, pady=(2, 3))
         tk.Button(shrow, text=_tr("应用形状", "Apply shape"), command=self.apply_shape,
                   bg="#2e7d32", fg="white", font=("Segoe UI", 9, "bold"), padx=12).pack(side="left", padx=(0, 4))
-        shape_current = tk.Menubutton(shrow, text=_tr("当前形状… ▾", "Current shape… ▾"), relief="raised")
-        scm = tk.Menu(shape_current, tearoff=0)
-        scm.add_command(label=_tr("重命名当前形状…", "Rename current shape…"), command=self.rename_current_shape)
-        scm.add_command(label=_tr("删除选中形状…", "Delete selected shape…"), command=self.delete_selected_shape)
-        shape_current.configure(menu=scm)
-        shape_current.pack(side="left", padx=(0, 4))
+        # Shape actions are right-click menus on the Tap / LN rows; built-ins omit Edit.
         shape_io = tk.Menubutton(shrow, text=_tr("导入导出 ▾", "Import / Export ▾"), relief="raised")
         sio = tk.Menu(shape_io, tearoff=0)
         sio.add_command(label=_tr("导入形状 JSON…", "Import shape JSON…"), command=self.import_shape_json)
@@ -146,7 +142,7 @@ class NotesTab(ttk.Frame):
 
         # -- 大预览（7K）：在 NotesWorkspace 里由两个子标签共用；单独实例化时回退本地 -- #
         if preview_canvas is None:
-            rf = tk.LabelFrame(self, text=_tr("大预览（7K，共用；只预览，不写盘）", "Big preview (7K, shared; preview only)"))
+            rf = tk.LabelFrame(self, text=_tr("大预览（7K，共用）", "Big preview (7K, shared)"))
             rf.pack(side="right", fill="both", expand=True)
             preview_canvas = tk.Canvas(rf, bg="#16181f", highlightthickness=0, width=520, height=430)
             preview_canvas.pack(fill="both", expand=True, padx=4, pady=(4, 0))
@@ -294,6 +290,9 @@ class NotesTab(ttk.Frame):
         for w in self._quick_btns:
             w.destroy()
         self._quick_btns = []
+        if getattr(self, "_quick_add_btn", None) is not None:
+            self._quick_add_btn.destroy()
+            self._quick_add_btn = None
         for p in self._palettes:
             sel = (p["id"] == self.palette_id)
             edge = "#1565c0" if sel else "#c4c4c4"
@@ -317,18 +316,161 @@ class NotesTab(ttk.Frame):
             lab.pack(side="left", padx=(0, 7), pady=3)
             for w in (card, inner, cv, lab):
                 w.bind("<Button-1>", lambda e, pid=p["id"]: self._select_palette(pid))
+                w.bind("<Button-3>", lambda e, pid=p["id"]: self._show_palette_menu(e, pid))
+                w.bind("<Control-Button-1>", lambda e, pid=p["id"]: self._show_palette_menu(e, pid))
             card.pack(side="left", padx=(0, 6), pady=1)
             self._quick_btns.append(card)
         if not self._palettes:
             tk.Label(self._quick_row, text=_tr("（暂无配色）", "(no palettes)")).pack(side="left")
+        add = tk.Button(self._quick_row, text="+", width=3, height=1, padx=0, pady=0,
+                        bg="#e4e4e4", activebackground="#d0d0d0", fg="#555555",
+                        font=("Segoe UI", 11, "bold"), relief="groove", bd=1,
+                        command=self._goto_new_palette)
+        add.pack(side="left", padx=(2, 6), pady=1)
+        self._quick_add_btn = add
+
+    def _set_hint(self, text):
+        """Show a hint only when it carries real information (not 'preview does not save')."""
+        self.hint_var.set(text)
+        try:
+            if text:
+                if not self._hint_lbl.winfo_manager():
+                    self._hint_lbl.pack(fill="x", padx=8, pady=(0, 3))
+            elif self._hint_lbl.winfo_manager():
+                self._hint_lbl.pack_forget()
+        except Exception:
+            pass
+
+    def _goto_new_palette(self):
+        """The palette “+” opens the designer in new-palette mode without saving anything."""
+        ws = getattr(self.app, "tab_notes", None)
+        if ws is None or not hasattr(ws, "show_designer"):
+            return
+        ws.show_designer()
+        designer = getattr(ws, "designer", None)
+        if designer is not None:
+            designer.edit_palette_id = None
+            try:
+                designer.edit_palette_var.set(designer._edit_placeholder)
+            except Exception:
+                pass
+
+    def _goto_new_shape(self):
+        ws = getattr(self.app, "tab_notes", None)
+        if ws is not None and hasattr(ws, "show_designer"):
+            designer = getattr(ws, "designer", None)
+            if designer is not None:
+                designer.edit_shape_id = None
+                designer.edit_shape_kind = None
+            ws.show_designer()
+
+    def _show_palette_menu(self, event, pid):
+        """Right-click a palette card: edit / rename / delete that palette."""
+        if self._busy:
+            return "break"
+        self._select_palette(pid)
+        pal = ns.palette_by_id(self._state(), pid)
+        if not pal:
+            return "break"
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label=_tr("编辑配色…", "Edit palette…"),
+                         command=lambda: self.edit_palette_by_id(pid))
+        menu.add_command(label=_tr("重命名配色…", "Rename palette…"),
+                         command=self.rename_current_palette)
+        menu.add_command(label=_tr("删除配色…", "Delete palette…"),
+                         command=self.delete_current_palette)
+        self._context_menu = menu
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            try:
+                menu.grab_release()
+            except Exception:
+                pass
+        return "break"
+
+    def edit_palette_by_id(self, pid):
+        """Open Custom Note schemes with the chosen palette loaded; built-ins stay read-only."""
+        pal = ns.palette_by_id(self._state(), pid)
+        ws = getattr(self.app, "tab_notes", None)
+        designer = getattr(ws, "designer", None) if ws is not None else None
+        if not pal or designer is None:
+            return None
+        ws.show_designer()
+        designer.edit_palette_id = None
+        designer.edit_palette_var.set(pal["name"])
+        designer._on_edit_palette_select()
+        return pal
+
+    def _raw_shape(self, shape):
+        sid = (shape or {}).get("id")
+        if not sid:
+            return None
+        raw = (self._state().get("custom_shapes") or {}).get(sid)
+        return raw if isinstance(raw, dict) and not raw.get("builtin") else None
+
+    def _shape_editable(self, shape):
+        raw = self._raw_shape(shape)
+        return bool(raw and raw.get("kind") in ("tap", "ln") and raw.get("kind") == shape.get("kind"))
+
+    def _show_shape_menu(self, event, which):
+        """Right-click a real shape row; built-ins (alpha masks) omit Edit entirely."""
+        lb = self.tap_lb if which == "tap" else self.ln_lb
+        arr = self._tap_shapes if which == "tap" else self._ln_shapes
+        idx = lb.nearest(event.y)
+        if idx < 0 or idx >= len(arr):
+            return "break"
+        lb.selection_clear(0, tk.END)
+        lb.selection_set(idx)
+        lb.activate(idx)
+        if not self._busy:
+            self._on_shape_select(which)
+        shape = arr[idx]
+        menu = tk.Menu(self, tearoff=0)
+        if self._shape_editable(shape):
+            menu.add_command(label=_tr("编辑形状…", "Edit shape…"),
+                             command=lambda: self.edit_shape_by_id(which, shape.get("id")))
+        menu.add_command(label=_tr("重命名形状…", "Rename shape…"), command=self.rename_current_shape)
+        menu.add_command(label=_tr("删除形状…", "Delete shape…"), command=self.delete_selected_shape)
+        self._context_menu = menu
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            try:
+                menu.grab_release()
+            except Exception:
+                pass
+        return "break"
+
+    def edit_shape_by_id(self, which, shape_id):
+        """Load a saved geometric custom shape into the designer for in-place editing."""
+        arr = self._tap_shapes if which == "tap" else self._ln_shapes
+        shape = next((s for s in arr if s.get("id") == shape_id), None)
+        if shape is None or not self._shape_editable(shape):
+            return None
+        ws = getattr(self.app, "tab_notes", None)
+        designer = getattr(ws, "designer", None) if ws is not None else None
+        if designer is None:
+            return None
+        ws.show_designer()
+        if not designer.load_shape(shape, which, shape_id):
+            return None
+        self.app.set_status(_tr("正在编辑形状「%s」；点「保存形状 ▾」→ 对应类型会更新原记录，回预设页点「应用形状」生效。",
+                                "Editing shape “%s”; choose Save shape ▾ for the same side to update it in place, then Apply shape here.") % shape.get("name", ""))
+        return shape
 
     def _fill_shapes(self):
+        label = _tr("新建形状…", "New shape…")
         self.tap_lb.delete(0, tk.END)
         for s in self._tap_shapes:
             self.tap_lb.insert(tk.END, s["name"])
+        self.tap_lb.insert(tk.END, label)
+        self.tap_lb.itemconfig(tk.END, foreground="#1565c0")
         self.ln_lb.delete(0, tk.END)
         for s in self._ln_shapes:
             self.ln_lb.insert(tk.END, s["name"])
+        self.ln_lb.insert(tk.END, label)
+        self.ln_lb.itemconfig(tk.END, foreground="#1565c0")
 
     def _fill_fixed(self):
         vals = [f["name"] for f in self._fixed]
@@ -357,15 +499,20 @@ class NotesTab(ttk.Frame):
     def _on_shape_select(self, which):
         if self._busy:
             return
+        lb = self.tap_lb if which == "tap" else self.ln_lb
+        arr = self._tap_shapes if which == "tap" else self._ln_shapes
+        sel = lb.curselection()
+        if not sel:
+            return
+        if sel[0] >= len(arr):
+            # Last row is an action, not a shape: jump to the designer and keep the current choice.
+            self._goto_new_shape()
+            self._restore_shape_selection()
+            return
         was_fixed = bool(self.fixed_id)
         self._rebuild_palette_cards()
         self._notes_dirty = True
         self._active_shape = which
-        lb = self.tap_lb if which == "tap" else self.ln_lb
-        arr = self._tap_shapes if which == "tap" else self._ln_shapes
-        sel = lb.curselection()
-        if not sel or sel[0] >= len(arr):
-            return
         name = arr[sel[0]]["name"]
         if which == "tap":
             self.tap_choice = ("shape", name)
@@ -585,7 +732,7 @@ class NotesTab(ttk.Frame):
                     "ln": {"shape": spec["ln"], "palette": spec["palette"]},
                     "palette": spec["palette"]}
             self._draw_overrides(ov, cand)
-            self.hint_var.set(_tr("自定义 Note 方案预览：只改预览，不写盘", "Custom Note scheme preview: preview only, nothing written"))
+            self._set_hint("")
         except Exception as e:
             self._preview_error(e)
 
@@ -606,7 +753,7 @@ class NotesTab(ttk.Frame):
 
     def _update_hint(self, cand):
         if cand.get("fixed"):
-            self.hint_var.set(_tr("专用方案预览（固定美术，不可改配色）", "Special preview (fixed artwork)"))
+            self._set_hint(_tr("专用方案预览（固定美术，不可改配色）", "Special preview (fixed artwork)"))
             return
         pal = (cand.get("tap") or {}).get("palette") or cand.get("palette")
         shape = (cand.get("tap") or {}).get("shape") or {}
@@ -614,10 +761,10 @@ class NotesTab(ttk.Frame):
             cols = pal.get("colors") or {}
             rgb = {k: ns.norm_hex_rgba(cols.get(k), "#ffffffff")[:7] for k in ("1", "2", "S")}
             if rgb["1"] == rgb["2"] == rgb["S"]:
-                self.hint_var.set(_tr("提示：Tap 1/2/S 同色，建议改用留缝形状（如 Tap- bold (Separated)）",
-                                      "Hint: Tap 1/2/S share one colour — use a separated/gapped shape (e.g. Tap- bold (Separated))"))
+                self._set_hint(_tr("提示：Tap 1/2/S 同色，建议改用留缝形状（如 Tap- bold (Separated)）",
+                                   "Hint: Tap 1/2/S share one colour — use a separated/gapped shape (e.g. Tap- bold (Separated))"))
                 return
-        self.hint_var.set(_tr("候选预览：只改预览，不写盘", "Candidate preview: preview only, nothing written"))
+        self._set_hint("")
 
     # ------------------------------------------------------------------ #
     # 应用配色 / 应用形状（分别写盘，相互叠加）
@@ -1099,7 +1246,7 @@ class NotesWorkspace(ttk.Frame):
         self.paned = ttk.Panedwindow(self, orient="horizontal")
         self.paned.pack(fill="both", expand=True)
         # 共用大预览：右侧常驻，两个子标签都看到同一块；左侧子标签只放各自的控件
-        pf = tk.LabelFrame(self.paned, text=_tr("大预览（7K，共用；只预览，不写盘）", "Big preview (7K, shared; preview only)"))
+        pf = tk.LabelFrame(self.paned, text=_tr("大预览（7K，共用）", "Big preview (7K, shared)"))
         tk.Label(pf, text=_tr("其他调整项见“贴图调整”标签页", "Other adjustments are on the “Tweaks” tab"),
                  fg="#888", font=("Segoe UI", 8), anchor="w").pack(side="bottom", anchor="w", padx=6, pady=(0, 3))
         self.preview_canvas = tk.Canvas(pf, bg="#16181f", highlightthickness=0, width=470, height=500)

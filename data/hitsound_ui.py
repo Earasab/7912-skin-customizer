@@ -6,6 +6,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from data.i18n import t
 from data import hitsounds as hs
+from data.autohide import AutoHideScrollbar
 
 
 class HitsoundEditor:
@@ -31,9 +32,10 @@ class HitsoundEditor:
             self.tree.heading(c, text=headings[c])
             self.tree.column(c, width=widths[c], anchor="w" if c in ("group", "file", "status") else "center")
         sb = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.tree.pack(side="left", fill="both", expand=True)
+        self._table_scroll = AutoHideScrollbar(sb)
+        self.tree.configure(yscrollcommand=self._table_scroll.set)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._selection_changed())
         self.tree.bind("<Double-Button-1>", lambda _e: self.preview())
         self.detail_var = tk.StringVar(value=t("Select a hitsound."))

@@ -1,0 +1,124 @@
+# -*- coding: utf-8 -*-
+"""Percy + every palette slider: click focuses, arrows nudge; outline 0–50; HSL 0–100; H spectrum."""
+import os, sys, shutil, tempfile, time
+from pathlib import Path as _Path
+D = str(_Path(__file__).resolve().parents[3]); R = str(_Path(__file__).resolve().parents[4]); sys.path.insert(0, D)
+import tkinter as tk
+import skin_customizer as sc
+from data.i18n import set_lang
+from data import note_studio as ns
+from data.scale_controls import HueSpectrumScale
+
+fails = []
+def check(cond, msg):
+    print(("  OK   " if cond else "  FAIL ") + msg)
+    if not cond: fails.append(msg)
+def settle(app, seconds=.2):
+    end = time.time() + seconds
+    while time.time() < end:
+        app.update(); time.sleep(.02)
+def key(widget, app, name):
+    widget.focus_force(); app.update_idletasks(); widget.event_generate(name); app.update()
+
+tmp = tempfile.mkdtemp(prefix="palette-sliders-test-"); app = None
+try:
+    set_lang("zh"); skin = os.path.join(tmp, "skin"); shutil.copytree(R, skin, ignore=shutil.ignore_patterns("7912 Skin Customizer"))
+    settings = sc.Settings(os.path.join(tmp, "settings.json"), base_dir=tmp)
+    for k, v in (("skin_root", skin), ("source_root", os.path.join(skin, "Assets")), ("presets_dir", os.path.join(D, "presets")), ("language", "zh")):
+        settings.set(k, v)
+    state = sc.State(os.path.join(tmp, "state.json")); state.save()
+    app = sc.App(sc.SkinModel(os.path.join(skin, "Assets")), skin, state, os.path.join(tmp, "backup"), settings, os.path.join(D, "presets"))
+    app.geometry("1280x900+0+0"); settle(app, .8); app.notebook.select(app.tab_notes); settle(app, .5)
+    ws = app.tab_notes; tw = app.tab_tweaks; d = ws.designer
+    ws.show_designer(); settle(app, .4)
+
+    print("== 1. LN L 显示长度：点一下滑块后左右/上下键每次 1 px，边界夹紧且只改预览 ==")
+    ps = d._percy_scale
+    check(str(ps.cget("takefocus")) in ("1", "True", "true"), "Percy length slider is keyboard-focusable")
+    before_state = open(os.path.join(skin, "tweaks.json"), "rb").read()
+    ps.event_generate("<Button-1>", x=56, y=8); app.update()
+    check(ps.focus_get() is ps, "clicking Percy slider gives it keyboard focus (focus=%r)" % (ps.focus_get(),))
+    v0 = int(round(float(d.percy_px_var.get())))
+    key(ps, app, "<Right>"); vr = int(round(float(d.percy_px_var.get()))); check(vr == min(ns.PERCY_MAX_THROW, v0 + 1) and d._percy_val_lbl.cget("text") == "%d px" % min(ns.PERCY_MAX_THROW, v0 + 1), "Right increases Percy length and updates its px label (v0=%d vr=%d label=%r)" % (v0, vr, d._percy_val_lbl.cget("text")))
+    v1 = int(round(float(d.percy_px_var.get())))
+    key(ps, app, "<Left>"); vl = int(round(float(d.percy_px_var.get()))); check(vl == v1 - 1, "Left decreases Percy length by one (v1=%d vl=%d)" % (v1, vl))
+    key(ps, app, "<Up>"); vu = int(round(float(d.percy_px_var.get()))); check(vu == vl + 1, "Up also increases by one (vl=%d vu=%d)" % (vl, vu))
+    key(ps, app, "<Down>"); vd = int(round(float(d.percy_px_var.get()))); check(vd == vu - 1, "Down also decreases by one (vu=%d vd=%d)" % (vu, vd))
+    d.percy_px_var.set(ns.PERCY_MAX_THROW); key(ps, app, "<Right>"); check(d.percy_px_var.get() == ns.PERCY_MAX_THROW, "Percy upper bound clamps at %d px" % ns.PERCY_MAX_THROW)
+    d.percy_px_var.set(ns.PERCY_MIN_THROW); key(ps, app, "<Left>"); check(d.percy_px_var.get() == ns.PERCY_MIN_THROW, "Percy lower bound clamps at %d px" % ns.PERCY_MIN_THROW)
+    check(open(os.path.join(skin, "tweaks.json"), "rb").read() == before_state and ns.get_percy_throw_px(skin) == ns.PERCY_DEFAULT_THROW, "keyboard movement is preview-only until Apply")
+    d.sync_percy_controls()
+
+    print("== 2. 描边宽度：数值框配 0–45% 短滑条，支持四方向键及夹紧 ==")
+    ws.show_designer(); settle(app, .35)
+    ow = d.outline_width_scale
+    check(ow.winfo_class() == "Scale" and float(ow.cget("from")) == 0.0 and float(ow.cget("to")) == 45.0 and str(ow.cget("orient")) == "horizontal", "outline Width %% has a short horizontal 0–45%% Scale: len=%s" % ow.cget("length"))
+    check(int(float(ow.cget("length"))) <= 110, "outline slider is compact (length %s px)" % ow.cget("length"))
+    ow.event_generate("<Button-1>", x=50, y=8); app.update()
+    check(ow.focus_get() is ow, "clicking outline width slider gives it keyboard focus")
+    a = int(round(float(d.outline_pct.get()))); key(ow, app, "<Right>"); b = int(round(float(d.outline_pct.get())))
+    check(b == min(45, a + 1), "Right nudges outline width by 1%% (%d → %d)" % (a, b))
+    key(ow, app, "<Left>"); check(int(round(float(d.outline_pct.get()))) == b - 1, "Left nudges outline width back by 1%%")
+    d.outline_pct.set("44"); key(ow, app, "<Right>"); check(float(d.outline_pct.get()) == 45.0, "outline slider reaches 45%")
+    key(ow, app, "<Right>"); check(float(d.outline_pct.get()) == 45.0, "outline slider stops at 45%")
+    d.outline_pct.set("0"); key(ow, app, "<Left>"); check(float(d.outline_pct.get()) == 0.0, "outline slider stops at 0%")
+    check(ns.norm_outline_pct(45) == 45.0 and ns.norm_outline_pct(50) == 45.0 and ns.norm_outline_pct(-3) == 0.0, "backend normalizes outline width to 0–45% (including 45% saves unchanged)")
+    check(ns.OUTLINE_PCT_MAX == 45.0, "renderer/shape outline cap shares the 45% limit")
+
+    print("== 3. H/S/L：输入框后各有 0–100% 短滑条；H 自带光谱并支持拖动/键盘 ==")
+    ctl = tw._ctrls["note"]; vars_ = ctl["vars"]; scales = ctl["scales"]
+    check(set(scales) == {"h", "s", "l"} and isinstance(scales["h"], HueSpectrumScale) and scales["s"].winfo_class() == "Scale" and scales["l"].winfo_class() == "Scale", "only note palette gets H spectrum + S/L Scale sliders")
+    check(tw._ctrls["combo"]["scales"] == {} and tw._ctrls["hit"]["scales"] == {}, "Combo/Hit colour rows remain unchanged without new sliders")
+    check(isinstance(scales["h"], tk.Canvas) and scales["h"].type(scales["h"]._image_item) == "image" and int(scales["h"].cget("width")) == 60, "H slider is a compact canvas with the painted spectrum image")
+    check(float(scales["s"].cget("from")) == 0.0 and float(scales["s"].cget("to")) == 100.0 and int(float(scales["s"].cget("length"))) <= 60, "S slider is a short 0–100% Scale")
+    check(float(scales["l"].cget("from")) == 0.0 and float(scales["l"].cget("to")) == 100.0 and int(float(scales["l"].cget("length"))) <= 60, "L slider is a short 0–100% Scale")
+    hue = scales["h"]
+    vars_["hex"].set("#ff0000"); app.update()
+    # A mid-track click on the spectrum paints a green/cyan-ish hue, not greyscale.
+    hue.event_generate("<Button-1>", x=31, y=8); app.update()
+    hv = float(vars_["h"].get()); r, g, b = tw._n_rgb
+    check(46 <= hv <= 56 and g > r + 100 and b > r + 80, "clicking mid-spectrum chooses its hue (H%%=%.1f RGB=%r)" % (hv, (r, g, b)))
+    check(hue.focus_get() is hue, "click focuses H spectrum slider for keyboard control")
+    h0 = int(round(float(vars_["h"].get()))); key(hue, app, "<Right>"); h1 = int(round(float(vars_["h"].get())))
+    check(h1 == min(100, h0 + 1) and vars_["hex"].get().startswith("#"), "Right nudges H by 1%% and updates Hex (%d → %d, %s)" % (h0, h1, vars_["hex"].get()))
+    key(hue, app, "<Left>"); check(int(round(float(vars_["h"].get()))) == h1 - 1, "Left nudges H back by 1%%")
+    vars_["h"].set("99"); key(hue, app, "<Right>"); check(float(vars_["h"].get()) == 100.0, "H spectrum clamps at 100%")
+    vars_["h"].set("0"); key(hue, app, "<Left>"); check(float(vars_["h"].get()) == 0.0, "H spectrum clamps at 0%")
+
+    # S and L: start from neutral grey so both directions have room.
+    vars_["hex"].set("#808080"); app.update()
+    ss = scales["s"]; ss.event_generate("<Button-1>", x=25, y=8); app.update()
+    check(ss.focus_get() is ss, "clicking S slider gives it keyboard focus")
+    s0 = int(round(float(vars_["s"].get()))); rgb0 = tuple(tw._n_rgb); key(ss, app, "<Right>")
+    check(int(round(float(vars_["s"].get()))) == min(100, s0 + 1) and tuple(tw._n_rgb) != rgb0, "Right nudges Saturation by 1%% and changes RGB")
+    s1 = int(round(float(vars_["s"].get()))); key(ss, app, "<Left>"); check(int(round(float(vars_["s"].get()))) == s1 - 1, "Left nudges Saturation back by 1%%")
+    vars_["s"].set("99"); key(ss, app, "<Right>"); check(float(vars_["s"].get()) == 100.0, "Saturation slider reaches and stops at 100%")
+    vars_["s"].set("0"); key(ss, app, "<Left>"); check(float(vars_["s"].get()) == 0.0, "Saturation slider stops at 0%")
+
+    vars_["hex"].set("#808080"); app.update(); ls = scales["l"]; ls.event_generate("<Button-1>", x=25, y=8); app.update()
+    check(ls.focus_get() is ls, "clicking L slider gives it keyboard focus")
+    l0 = int(round(float(vars_["l"].get()))); rgb0 = tuple(tw._n_rgb); key(ls, app, "<Right>")
+    check(int(round(float(vars_["l"].get()))) == min(100, l0 + 1) and tuple(tw._n_rgb) != rgb0, "Right nudges Lightness by 1%% and changes RGB")
+    l1 = int(round(float(vars_["l"].get()))); key(ls, app, "<Left>"); check(int(round(float(vars_["l"].get()))) == l1 - 1, "Left nudges Lightness back by 1%%")
+    vars_["l"].set("99"); key(ls, app, "<Right>"); check(float(vars_["l"].get()) == 100.0, "Lightness slider reaches and stops at 100%")
+    vars_["l"].set("0"); key(ls, app, "<Left>"); check(float(vars_["l"].get()) == 0.0, "Lightness slider stops at 0%")
+    vars_["hex"].set("#c86432"); app.update()
+    thumb = hue.coords(hue._thumb); x = (float(thumb[0]) + float(thumb[2])) / 2.0
+    check(3.0 <= x <= 5.5, "H spectrum thumb follows Hex edits (center x=%.1f h=%s for orange)" % (x, vars_["h"].get()))
+    check(tw._note_controls[tw._note_cell]["color"].lower() == vars_["hex"].get().lower(), "palette draft follows slider edits (%s)" % tw._note_controls[tw._note_cell]["color"])
+    check(open(os.path.join(skin, "tweaks.json"), "rb").read() == before_state, "moving palette sliders only updates the preview/draft; nothing is written until Save palette")
+
+    print("== 4. 原有百分比滑条同样保留键盘微调 ==")
+    old = tw._n_opacity_sc; old.focus_force(); app.update(); old.set(50); app.update(); base = int(round(float(tw._n_opacity.get())))
+    key(old, app, "<Right>"); check(int(round(float(tw._n_opacity.get()))) == base + 1, "existing shared percent-scale helper still nudges with Right")
+    key(old, app, "<Left>"); check(int(round(float(tw._n_opacity.get()))) == base, "existing helper nudges back with Left")
+finally:
+    try:
+        if app is not None: app.destroy()
+    except Exception: pass
+    shutil.rmtree(tmp, ignore_errors=True)
+
+print("\nFAILS:", len(fails))
+for f in fails: print(" -", f)
+if fails: sys.exit(1)
+print("PERCY + PALETTE SLIDERS KEYBOARD TEST OK")

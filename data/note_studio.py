@@ -55,6 +55,7 @@ TARGET_LABELS = {
     "1L": "LN 1L", "2L": "LN 2L", "SL": "LN SL",
 }
 OUTLINE_DEFAULT = "#ffffff"
+OUTLINE_PCT_MAX = 45.0
 NOTE_BASE = {"1": "mania-note1", "2": "mania-note2", "S": "mania-noteS"}
 
 
@@ -343,7 +344,7 @@ def norm_outline_pct(value, default=0.0):
         v = float(default)
     if not math.isfinite(v):
         v = float(default)
-    return round(max(0.0, min(45.0, v)), 2)
+    return round(max(0.0, min(OUTLINE_PCT_MAX, v)), 2)
 
 
 def _palette_desc(pal, builtin=False):
@@ -662,9 +663,11 @@ def prepare_imported_shape(data):
     return desc
 
 
-def shape_from_tap_design(root, name, controls, outline_pct=0.0, gap=False):
+def shape_from_tap_design(root, name, controls, outline_pct=0.0, gap=False, shape_id=None):
     """Nine-grid controls → 可复用 Tap 形状（几何/描边宽度；不含颜色/透明度）。"""
     desc = _tap_desc_from_controls(name, controls, outline_pct, gap)
+    if shape_id:
+        desc["id"] = shape_id
     return save_custom_shape(root, desc)
 
 
@@ -681,15 +684,17 @@ def _tap_desc_from_controls(name, controls, outline_pct=0.0, gap=False):
                       "radius": round(float(h.get("radius", 0.0)), 2)}
     desc = {"kind": "tap", "name": (name or "").strip() or "Custom Tap",
             "taps": taps, "heads": heads, "has_head": True,
-            "outline_pct": round(max(0.0, min(45.0, float(outline_pct or 0.0))), 2),
+            "outline_pct": norm_outline_pct(outline_pct),
             "gap": bool(gap)}
     return desc
 
 
 def shape_from_ln_design(root, name, controls, base_ln="LN- square",
-                         include_head=False, outline_pct=0.0):
+                         include_head=False, outline_pct=0.0, shape_id=None):
     """保存 LN 形状；H 默认不存入（留在 Tap），只有 include_head=True 时才把九格 H 一并保存。"""
     desc = _ln_desc_from_controls(name, controls, base_ln, bool(include_head), outline_pct)
+    if shape_id:
+        desc["id"] = shape_id
     return save_custom_shape(root, desc)
 
 
@@ -699,7 +704,7 @@ def shape_from_design(root, name, controls, base_ln="LN- square",
     tap = _tap_desc_from_controls(name, controls, outline_pct, False)
     ln = _ln_desc_from_controls(name, controls, base_ln, include_head, outline_pct)
     desc = {"kind": "both", "name": name, "tap": tap, "ln": ln,
-            "outline_pct": round(max(0.0, min(45.0, float(outline_pct or 0.0))), 2)}
+            "outline_pct": norm_outline_pct(outline_pct)}
     return save_custom_shape(root, desc)
 
 
@@ -713,7 +718,7 @@ def _ln_desc_from_controls(name, controls, base_ln="LN- square",
     desc = {"kind": "ln", "name": (name or "").strip() or "Custom LN",
             "ln_base": base_ln if base_ln in LN_BASE_CHOICES else "LN- square",
             "widths": widths, "has_head": bool(include_head),
-            "heads": {}, "outline_pct": round(max(0.0, min(45.0, float(outline_pct or 0.0))), 2),
+            "heads": {}, "outline_pct": norm_outline_pct(outline_pct),
             "gap": True}
     if include_head:
         for typ in TAP_TYPES:
@@ -977,7 +982,7 @@ def render_recipe(recipe, rgb, outline_rgb, alpha, outline_pct=0.0):
     outside = np.sqrt(np.maximum(dx, 0.0) ** 2 + np.maximum(dy, 0.0) ** 2)
     dist = outside + np.minimum(np.maximum(dx, dy), 0.0) - rad
     outer = np.clip(0.5 - dist, 0.0, 1.0)
-    stroke_px = max(0.0, min(45.0, float(outline_pct or 0.0))) / 100.0 * min(content_w, ch)
+    stroke_px = norm_outline_pct(outline_pct) / 100.0 * min(content_w, ch)
     body = np.clip(0.5 - (dist + stroke_px), 0.0, 1.0) if stroke_px > 0 else outer
     body = np.minimum(body, outer)
     return _compose_alpha_masks(outer, body, rgb, outline_rgb, op)

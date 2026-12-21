@@ -33,17 +33,19 @@ try:
     ws = app.tab_notes; t = ws.notes; tw = app.tab_tweaks
     ws.show_designer(); app.update(); time.sleep(.3); app.update(); d = ws.designer
 
-    print("== 1. 右侧已有配色栏：列出占位 + 内置 + 自定义 ==")
-    vals = d.palette_edit_cb.cget("values")
-    check(vals[0] == d._edit_placeholder and "Nurture Old" in vals and "Pastel" in vals, "dropdown has 新建配色 placeholder + existing palettes incl. custom Nurture Old")
+    print("== 1. 自定义页已移除“已有配色”选择框 ==")
+    def walk(w):
+        for c in w.winfo_children():
+            yield c
+            yield from walk(c)
+    check(not hasattr(d, "palette_edit_cb") and not any(w.winfo_class() == "TLabelframe" and w.cget("text") == "已有配色" for w in walk(d)), "Custom Note schemes no longer contains the Existing palette box")
     check(d.edit_palette_var.get() == d._edit_placeholder and d.edit_palette_id is None, "default is new-palette placeholder, no edit target")
-    edit_box = d.palette_edit_cb.master
-    check(edit_box.winfo_class().lower() == "labelframe" and edit_box.cget("text") == "已有配色", "existing-palette column is a 已有配色 LabelFrame")
-    check(str(edit_box).startswith(str(tw._n_opacity_sc.master.master)) and edit_box.winfo_rootx() > tw._n_opacity_sc.master.winfo_rootx(), "已有配色 column is to the right of Opacity")
 
-    print("== 2. 选择自定义配色：载入全部颜色/描边/宽度（旧配色缺 outline_pct 视为 0） ==")
-    d.edit_palette_var.set("Nurture Old"); d._on_edit_palette_select(); app.update(); time.sleep(.15); app.update()
-    check(d.edit_palette_id == ent["id"], "choosing custom Nurture Old sets edit target to its id")
+    print("== 2. 从预设页右键编辑自定义配色：载入全部颜色/描边/宽度（旧配色缺 outline_pct 视为 0） ==")
+    ws.show_notes(); app.update(); time.sleep(.2); app.update()
+    picked = t.edit_palette_by_id(ent["id"]); app.update(); time.sleep(.2); app.update()
+    check(picked is not None and ws.is_designer_active(), "choosing Edit palette on custom Nurture Old jumps to Custom Note schemes")
+    check(d.edit_palette_id == ent["id"], "editing custom Nurture Old sets edit target to its id")
     loaded = ns._palette_colors_from_controls(tw._note_controls)
     check(loaded == p0["colors"], "all 9 slot colours (RGBA) loaded into the nine-grid controls")
     check(d.outline_pct.get() == "0" and d.outline_color == "#ffffff" and d.outline_hex.get() == "#ffffff", "legacy palette without outline_pct loads outline width 0 + saved outline colour")
@@ -70,9 +72,9 @@ try:
     check(d.edit_palette_id == ent["id"] and d.edit_palette_var.get() == "Nurture Old" and "已更新配色" in app.status.get() and "应用配色" in app.status.get(), "edit target stays selected; status says updated in place + Apply palette to write")
     check(not [m for m in msgs if m[0] in ("showerror", "showwarning")], "no error/warning dialogs during in-place update")
 
-    print("== 4. 选回占位“新建配色”: 保存配色重新弹名并新建记录 ==")
-    d.edit_palette_var.set(d._edit_placeholder); d._on_edit_palette_select(); app.update()
-    check(d.edit_palette_id is None, "choosing 新建配色 clears edit target")
+    print("== 4. 点配色加号开始新建：保存配色重新弹名并新建记录 ==")
+    ws.show_notes(); app.update(); time.sleep(.2); app.update(); t._quick_add_btn.invoke(); app.update(); time.sleep(.15); app.update()
+    check(ws.is_designer_active() and d.edit_palette_id is None, "palette + clears edit target and opens designer for a new palette")
     old_ask = ndui.simpledialog.askstring; ndui.simpledialog.askstring = lambda *a, **k: "Fresh Palette"
     try:
         d.import_palette(); app.update(); time.sleep(.15); app.update()
@@ -83,8 +85,9 @@ try:
     check(d.edit_palette_id is None and d.edit_palette_var.get() == d._edit_placeholder and "新配色" in app.status.get(), "after new save dropdown returns to placeholder + status marks new palette")
 
     print("== 5. 内置配色可当起点，但保存为新的自定义配色（不改内置） ==")
-    d.edit_palette_var.set("Pastel"); d._on_edit_palette_select(); app.update(); time.sleep(.15); app.update()
-    check(d.edit_palette_id is None and ns._palette_colors_from_controls(tw._note_controls) == p0["colors"], "built-in Pastel loads its colours as a starting point but has no overwrite target")
+    ws.show_notes(); app.update(); time.sleep(.15); app.update()
+    t.edit_palette_by_id("pastel"); app.update(); time.sleep(.2); app.update()
+    check(ws.is_designer_active() and d.edit_palette_id is None and ns._palette_colors_from_controls(tw._note_controls) == p0["colors"], "editing built-in Pastel jumps to designer as a starting point without overwrite target")
     check("内置配色" in app.status.get() and "新的自定义配色" in app.status.get(), "status explains saving from a built-in will create a new custom palette")
     before = ns.load_state(skin); n_before = len(ns.all_palettes(before))
     old_ask = ndui.simpledialog.askstring; ndui.simpledialog.askstring = lambda *a, **k: "Pastel Copy"
