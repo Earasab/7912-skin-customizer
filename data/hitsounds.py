@@ -23,8 +23,10 @@ ORIG_PARTS = tuple(_tw.ORIG_DIR.split("/")) + ("hitsounds",)
 
 _BASE_RE = re.compile(r"^(normal|soft|drum)-hit[a-z0-9]+(?:@2x)?$")
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
-_MCI_ALIAS = "skin_mm_preview"
 _preview_state = {"backend": None}
+_PREVIEW_RATE = 44100
+_PREVIEW_CHANNELS = 2
+_PREVIEW_FRAME_BYTES = 2 * _PREVIEW_CHANNELS  # signed 16-bit stereo
 
 
 def _coerce_path(value):
@@ -727,27 +729,29 @@ def _on_windows():
     return sys.platform.startswith("win")
 
 
-def _mci_command(command):
-    import ctypes
-    from ctypes import wintypes
+def _load_miniaudio():
+    """Load the vendored decoder in source mode; PyInstaller bundles the same top-level module."""
+    vendor = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vendor")
+    if os.path.isdir(vendor) and vendor not in sys.path:
+        sys.path.insert(0, vendor)
+    import miniaudio
+    return miniaudio
 
-    winmm = ctypes.windll.winmm
-    send = winmm.mciSendStringW
-    send.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.UINT, wintypes.HANDLE]
-    send.restype = wintypes.UINT
-    buffer = ctypes.create_unicode_buffer(512)
-    code = send(command, buffer, len(buffer), None)
-    if not code:
-        return 0, buffer.value
-    message = ctypes.create_unicode_buffer(512)
-    winmm.mciGetErrorStringW.argtypes = [wintypes.UINT, wintypes.LPWSTR, wintypes.UINT]
-    winmm.mciGetErrorStringW.restype = wintypes.BOOL
-    winmm.mciGetErrorStringW(code, message, len(message))
-    return int(code), message.value or ("MCI 错误码 %s" % code)
+
+def _pcm_chunks(pcm, frame_bytes=_PREVIEW_FRAME_BYTES):
+    """Feed decoded little-endian PCM to PlaybackDevice one requested frame block at a time."""
+    data = pcm if isinstance(pcm, (bytes, bytearray)) else pcm.tobytes()
+    required = yield b""
+    offset = 0
+    while offset < len(data):
+        frames = required or 1024
+        chunk = data[offset:offset + frames * frame_bytes]
+        offset += len(chunk)
+        required = yield chunk
 
 
 def preview_audio(path):
-    """Windows 小型异步试听：WAV 用 winsound，OGG/MP3 尝试 winmm MCI。"""
+    """Windows async audition: WAV uses winsound; OGG/MP3 use the bundled miniaudio decoder."""
     result = {"ok": False, "available": False, "backend": None, "format": None, "error": None}
     checked = validate_import(path)
     result["format"] = checked["format"]
@@ -756,7 +760,7 @@ def preview_audio(path):
         return result
     fmt = checked["format"]
     if not _on_windows():
-        result["error"] = "试听仅支持 Windows（WAV 用 winsound，OGG/MP3 用 winmm MCI）"
+        result["error"] = "试听仅支持 Windows（WAV 用 winsound，OGG/MP3 用内置解码器）"
         return result
     if _preview_state.get("backend"):
         stopped = stop_preview()
@@ -781,37 +785,53 @@ def preview_audio(path):
         result["ok"] = True
         return result
 
-    result["backend"] = "mci"
-    if any(ch in path for ch in ('"', "\r", "\n", "\x00")):
-        result["error"] = "路径包含不能用于 MCI 的字符"
-        return result
+    result["backend"] = "miniaudio"
     try:
-        code, message = _mci_command('open "%s" type mpegvideo alias %s' % (path, _MCI_ALIAS))
+        mm = _load_miniaudio()
     except Exception as exc:
-        result["error"] = "winmm MCI 不可用：%s" % exc
+        result["error"] = "内置音频解码器不可用：%s" % exc
         return result
     result["available"] = True
-    if code:
-        result["error"] = "MCI 无法打开 %s（需要 Windows 提供对应解码器）：%s" % (fmt.upper(), message)
-        return result
     try:
-        play_code, play_message = _mci_command("play %s from 0" % _MCI_ALIAS)
+        decoded = mm.decode_file(path, output_format=mm.SampleFormat.SIGNED16,
+                                 nchannels=_PREVIEW_CHANNELS, sample_rate=_PREVIEW_RATE)
+        raw = decoded.samples.tobytes()
+        if not raw:
+            result["error"] = "内置解码器没有得到音频数据"
+            return result
     except Exception as exc:
-        play_code, play_message = -1, str(exc)
-    if play_code:
+        result["error"] = "内置解码器无法解码 %s：%s" % (fmt.upper(), exc)
+        return result
+    device = None
+    stream = None
+    try:
+        device = mm.PlaybackDevice(mm.SampleFormat.SIGNED16, nchannels=_PREVIEW_CHANNELS,
+                                   sample_rate=_PREVIEW_RATE, app_name="7912 Skin Customizer")
+        if str(getattr(device, "backend", "")).lower() == "null":
+            raise RuntimeError("没有可用的音频输出设备")
+        stream = _pcm_chunks(raw)
+        next(stream)
+        device.start(stream)
+    except Exception as exc:
         try:
-            _mci_command("close %s" % _MCI_ALIAS)
+            if device is not None:
+                device.close()
         except Exception:
             pass
-        result["error"] = "MCI 播放失败：%s" % play_message
+        try:
+            if stream is not None:
+                stream.close()
+        except Exception:
+            pass
+        result["error"] = "无法播放试听音频：%s" % exc
         return result
-    _preview_state["backend"] = "mci"
+    _preview_state.update(backend="miniaudio", device=device, stream=stream)
     result["ok"] = True
     return result
 
 
 def stop_preview():
-    """停止本工具启动的异步试听；没有活动试听时幂等返回 stopped=False。"""
+    """停止本工具启动的试听；没有活动试听时幂等返回 stopped=False。"""
     result = {"ok": True, "stopped": False, "error": None}
     backend = _preview_state.get("backend")
     if not backend:
@@ -823,14 +843,17 @@ def stop_preview():
         except Exception as exc:
             result.update({"ok": False, "error": "winsound 停止失败：%s" % exc})
             return result
-    elif backend == "mci":
+    elif backend == "miniaudio":
+        device = _preview_state.pop("device", None)
+        stream = _preview_state.pop("stream", None)
         try:
-            code, message = _mci_command("close %s" % _MCI_ALIAS)
+            if device is not None:
+                device.close()
+            if stream is not None:
+                stream.close()
         except Exception as exc:
-            result.update({"ok": False, "error": "MCI 停止失败：%s" % exc})
-            return result
-        if code:
-            result.update({"ok": False, "error": "MCI 停止失败：%s" % message})
+            result.update({"ok": False, "error": "停止内置试听失败：%s" % exc})
+            _preview_state["backend"] = None
             return result
     _preview_state["backend"] = None
     result["stopped"] = True

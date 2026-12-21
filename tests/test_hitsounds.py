@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Synthetic tests for hitsound replacement (only system tempfiles; never plays audio)."""
+import array
 import hashlib
 import json
 import os
@@ -480,7 +481,7 @@ class HitsoundPreview(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
         hs._preview_state["backend"] = None
-        self.addCleanup(hs._preview_state.update, backend=None)
+        self.addCleanup(hs._preview_state.update, backend=None, device=None, stream=None)
 
     def put(self, name, data):
         path = self.base / name
@@ -490,12 +491,12 @@ class HitsoundPreview(unittest.TestCase):
     def test_non_windows_declines_without_calling_backend(self):
         path = self.put("a.wav", wav())
         with mock.patch.object(hs, "_on_windows", return_value=False), \
-                mock.patch.object(hs, "_mci_command", side_effect=AssertionError("must not be called")) as mci:
+                mock.patch.object(hs, "_load_miniaudio", side_effect=AssertionError("must not be called")) as loader:
             info = hs.preview_audio(path)
         self.assertEqual((info["ok"], info["available"], info["backend"], info["format"]),
                          (False, False, None, "wav"))
         self.assertIn("Windows", info["error"])
-        mci.assert_not_called()
+        loader.assert_not_called()
         self.assertEqual(hs.stop_preview(), {"ok": True, "stopped": False, "error": None})
 
     def test_wav_uses_async_winsound_and_stop_is_idempotent(self):
@@ -528,60 +529,96 @@ class HitsoundPreview(unittest.TestCase):
         self.assertIn("device busy", info["error"])
         self.assertEqual(hs.stop_preview()["stopped"], False)
 
-    def test_ogg_and_mp3_use_mci_alias_and_stop_closes_it(self):
+    def test_ogg_and_mp3_decode_to_pcm_and_play_via_bundled_device(self):
         for name, payload in (("voice.ogg", ogg()), ("tag.mp3", mp3_id3()), ("sync.mp3", mp3_sync())):
             with self.subTest(name=name):
                 path = self.put(name, payload)
-                commands = []
-
-                def fake_mci(command):
-                    commands.append(command)
-                    return 0, ""
-
+                class SampleFormat:
+                    SIGNED16 = "s16"
+                class Device:
+                    instances = []
+                    def __init__(self, fmt, nchannels, sample_rate, app_name=""):
+                        self.args = (fmt, nchannels, sample_rate, app_name); self.backend = "wasapi"
+                        self.closed = False; self.frames = []; self.stream = None; Device.instances.append(self)
+                    def start(self, stream):
+                        self.stream = stream
+                        try:
+                            while True: self.frames.append(next(stream))
+                        except StopIteration:
+                            pass
+                    def close(self):
+                        self.closed = True
+                calls = []
+                def decode_file(filename, **kwargs):
+                    calls.append((filename, kwargs))
+                    return types.SimpleNamespace(samples=array.array("h", range(1000)))
+                fake = types.SimpleNamespace(SampleFormat=SampleFormat, PlaybackDevice=Device, decode_file=decode_file)
                 with mock.patch.object(hs, "_on_windows", return_value=True), \
-                        mock.patch.object(hs, "_mci_command", side_effect=fake_mci):
+                        mock.patch.object(hs, "_load_miniaudio", return_value=fake):
                     info = hs.preview_audio(path)
-                    self.assertEqual((info["ok"], info["available"], info["backend"], info["format"]),
-                                     (True, True, "mci", name.rsplit(".", 1)[1]))
-                    self.assertEqual(commands, [
-                        'open "%s" type mpegvideo alias %s' % (os.path.abspath(str(path)), hs._MCI_ALIAS),
-                        "play %s from 0" % hs._MCI_ALIAS,
-                    ])
+                    self.assertEqual((info["ok"], info["available"], info["backend"], info["format"], info["error"]),
+                                     (True, True, "miniaudio", name.rsplit(".", 1)[1], None))
+                    self.assertEqual(calls, [(os.path.abspath(str(path)), {"output_format": "s16", "nchannels": 2, "sample_rate": 44100})])
+                    dev = Device.instances[-1]
+                    self.assertEqual(dev.backend, "wasapi")
+                    self.assertEqual(b"".join(dev.frames), array.array("h", range(1000)).tobytes())
+                    self.assertEqual(dev.args[:3], ("s16", 2, 44100))
                     stopped = hs.stop_preview()
-                    self.assertEqual((stopped["ok"], stopped["stopped"]), (True, True))
-                    self.assertEqual(commands[-1], "close %s" % hs._MCI_ALIAS)
+                    self.assertEqual((stopped["ok"], stopped["stopped"], stopped["error"]), (True, True, None))
+                    self.assertTrue(dev.closed)
                 self.assertEqual(hs.stop_preview()["stopped"], False)
 
-    def test_mci_failures_report_capability_and_close_partial_alias(self):
+    def test_decoder_missing_or_bad_audio_reports_reason_without_starting_device(self):
         ogg_path = self.put("voice.ogg", ogg())
         with mock.patch.object(hs, "_on_windows", return_value=True), \
-                mock.patch.object(hs, "_mci_command", return_value=(263, "codec unavailable")):
-            failed_open = hs.preview_audio(ogg_path)
-        self.assertEqual((failed_open["ok"], failed_open["available"], failed_open["backend"]),
-                         (False, True, "mci"))
-        self.assertIn("codec unavailable", failed_open["error"])
-        commands = []
-
-        def fail_play(command):
-            commands.append(command)
-            if command.startswith("play "):
-                return 1, "play refused"
-            return 0, ""
-
-        with mock.patch.object(hs, "_on_windows", return_value=True), \
-                mock.patch.object(hs, "_mci_command", side_effect=fail_play):
-            failed_play = hs.preview_audio(ogg_path)
-        self.assertEqual((failed_play["ok"], failed_play["available"], failed_play["backend"]),
-                         (False, True, "mci"))
-        self.assertIn("play refused", failed_play["error"])
-        self.assertEqual(commands[-1], "close %s" % hs._MCI_ALIAS)
-        self.assertEqual(hs.stop_preview()["stopped"], False)
-        with mock.patch.object(hs, "_on_windows", return_value=True), \
-                mock.patch.object(hs, "_mci_command", side_effect=OSError("winmm missing")):
+                mock.patch.object(hs, "_load_miniaudio", side_effect=ImportError("missing _miniaudio")):
             unavailable = hs.preview_audio(ogg_path)
         self.assertEqual((unavailable["ok"], unavailable["available"], unavailable["backend"]),
-                         (False, False, "mci"))
-        self.assertIn("winmm missing", unavailable["error"])
+                         (False, False, "miniaudio"))
+        self.assertIn("missing _miniaudio", unavailable["error"])
+        class SampleFormat:
+            SIGNED16 = "s16"
+        class Device:
+            started = False
+            def __init__(self, *a, **k): raise AssertionError("no device after decode error")
+        def bad_decode(*a, **k):
+            raise RuntimeError("bad vorbis data")
+        fake = types.SimpleNamespace(SampleFormat=SampleFormat, PlaybackDevice=Device, decode_file=bad_decode)
+        with mock.patch.object(hs, "_on_windows", return_value=True), \
+                mock.patch.object(hs, "_load_miniaudio", return_value=fake):
+            failed = hs.preview_audio(ogg_path)
+        self.assertEqual((failed["ok"], failed["available"], failed["backend"]), (False, True, "miniaudio"))
+        self.assertIn("bad vorbis data", failed["error"])
+        self.assertEqual(hs.stop_preview()["stopped"], False)
+
+    def test_output_device_failure_closes_partial_resources(self):
+        path = self.put("voice.ogg", ogg())
+        class SampleFormat:
+            SIGNED16 = "s16"
+        class Device:
+            closed = False; created = 0
+            def __init__(self, *a, **k):
+                Device.created += 1; self.backend = "wasapi"; self.closed = False
+            def start(self, stream): raise RuntimeError("output unplugged")
+            def close(self): self.closed = True
+        def ok_decode(*a, **k):
+            return types.SimpleNamespace(samples=array.array("h", [1, 2, 3, 4]))
+        fake = types.SimpleNamespace(SampleFormat=SampleFormat, PlaybackDevice=Device, decode_file=ok_decode)
+        with mock.patch.object(hs, "_on_windows", return_value=True), \
+                mock.patch.object(hs, "_load_miniaudio", return_value=fake):
+            failed = hs.preview_audio(path)
+        self.assertEqual((failed["ok"], failed["available"], failed["backend"]), (False, True, "miniaudio"))
+        self.assertIn("output unplugged", failed["error"])
+        self.assertEqual(Device.created, 1)
+        self.assertEqual(hs.stop_preview()["stopped"], False)
+
+    def test_vendored_miniaudio_decodes_real_ogg_and_mp3_fixtures(self):
+        mm = hs._load_miniaudio()
+        for name in ("preview-tone.ogg", "preview-tone.mp3"):
+            path = Path(__file__).parent / "fixtures" / name
+            decoded = mm.decode_file(str(path), output_format=mm.SampleFormat.SIGNED16, nchannels=2, sample_rate=44100)
+            self.assertGreater(decoded.num_frames, 1000, name)
+            self.assertGreater(len(decoded.samples.tobytes()), 4000, name)
 
     def test_preview_rejects_invalid_file_before_platform_backend(self):
         path = self.put("fake.mp3", b"not mp3")

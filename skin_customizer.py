@@ -7382,7 +7382,20 @@ def main():
     parser = argparse.ArgumentParser(description="7912 Skin Customizer")
     parser.add_argument("--skin-root", help="Override skin root (for testing).")
     parser.add_argument("--selftest", action="store_true", help="Scan + dry-run, no GUI.")
+    parser.add_argument("--audio-selftest", metavar="AUDIO_FILE",
+                        help="Decode and briefly audition one WAV/OGG/MP3 with the bundled backend, then stop; no GUI.")
     args = parser.parse_args()
+    if args.audio_selftest:
+        import time
+        from data import hitsounds as hs
+        info = hs.preview_audio(args.audio_selftest)
+        if info.get("ok"):
+            time.sleep(0.18)
+        stopped = hs.stop_preview()
+        print(json.dumps({"preview": info, "stop": stopped}, ensure_ascii=False))
+        if not (info.get("ok") and stopped.get("ok")):
+            raise SystemExit(1)
+        return
 
     program_dir = _program_dir()
     settings_path = os.path.join(program_dir, "settings.json")

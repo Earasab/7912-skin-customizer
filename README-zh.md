@@ -24,7 +24,7 @@
 | 免 Python 打包版 | `SkinCustomizer.exe`（单文件） | 不需要 |
 | **最新源码（本说明对应版本）** | `skin_customizer.py` | 需要 Python 3.10+（含 `tkinter`）和 `Pillow` |
 
-> **版本提示：** 随本目录提供的 `SkinCustomizer.exe` 最近一次构建为 2026-12-21 12:54:06（32,254,362 字节，SHA-256 `8F1E1EEB7249C179986F177F31D7246EF29ACA3743695815930B57310C7A8B3F`），包含到细线 LN 底型草稿宽度修复为止的上一批功能。**此后源码新增的内容按要求暂未重新打包进 EXE**：窗口缩放防护与按需显示滚动条、设置滚动区域、移除重复恢复按钮、配色加号与形状列表“新建形状…”入口、配色/形状右键菜单与自定义几何形状原地编辑、自定义配色宽度与 HSL 滑条及 Percy 滑条键盘操作、去掉多余的“只改预览／不写盘”提示。直接运行旧 EXE 看不到这些新改动，运行 `skin_customizer.py` 源码即可使用。EXE 是构建产物，不会随源码自动重打包；打包版的皮肤体检会在 EXE 比同目录运行源码旧时提醒。
+> **版本与构建：** 当前源码快照的 Git 发布标签为 **`v1.5_dev10`**（开发代号 dev10，并非正式版 v1.5）。同目录的 `SkinCustomizer.exe` 已由这次源码重新打包：**2026-12-21 14:03:02，34,155,096 字节，SHA-256 `4C24AA161A057686DE22169180509267EC8F24754DAA6558FE056989A6CB7144`**。它在 dev9 精简、数据修复、预览优化、多步历史、音效替换、独立 `.osk`、体检诊断与细线 LN 修复之后，还包含：窗口缩放防护与统一的按需滚动条、移除重复恢复按钮、配色 `+` 与形状列表 `新建形状…`、配色/形状右键编辑且内置形状不显示编辑、自定义几何形状原地更新、描边宽度 0–45% 与 Note 本体/描边两组 H/S/L 0–100% 短滑条（H 为真实光谱）、Percy 滑条键盘微调、正常预览不显示废话提示，以及随 EXE 打包的 miniaudio 解码器：OGG/MP3 试听不再依赖 Windows MCI 或另装系统解码器。EXE 是构建产物，以后若只改源码不会自动重打包；打包版皮肤体检会在 EXE 比同目录运行源码旧时提醒。
 
 **放哪里：**
 
@@ -566,7 +566,7 @@
 - **替换音频…**：只接受本地 `.wav / .ogg / .mp3`，检查非空、大小合理、基本文件头与扩展匹配，**不转码**，所以导入 OGG 就写成 `.ogg`，不会把 OGG 字节塞进 `.wav`。同一 basename 原本有多种格式时，先全部归档再从根目录移走，写入新格式，避免同名多格式优先级不明。替换经统一快照事务，一次替换记一条历史。
 - **原件与还原**：第一次替换某键前，把根目录出厂文件按原文件名备份到 `Custom/orig/hitsounds/`；之后再换、换格式都不覆盖这份最初原件。`还原此音效` 删除工具当前格式并还原最初存在的全部格式/字节；原本缺失的键被新增后，还原就是删掉工具新增的音频。`还原全部音效` 在一个操作里还原所有受管键。归档损坏或缺失时会报错，不会拿 `backup/latest` 的着色后快照冒充出厂原件；也能用快照历史 / 恢复上次备份撤销替换。
 - **状态**：`tweaks.json → hitsounds → <键>` 只记 `originals`（最初文件名、大小、SHA-256）与 `current`（当前文件名、格式、大小、SHA-256）；不改 `skin.ini` 的采样组设置。
-- **试听**：WAV 用 Windows 标准库异步播放，`停止` 可中断；OGG/MP3 尝试系统 MCI 解码器，取决于本机组件，解码器不可用时会明确提示（已测试替换/还原与假后端逻辑，**没有在 osu! 实机或真实声卡上验收试听**）。替换/还原写入的是根目录音频，切换皮肤后由 osu! 重新加载；lazer 仍需重新导入。
+- **试听（dev10 修复）**：WAV 用 Windows 标准库 `winsound` 异步播放；**OGG/MP3 改用随程序携带的轻量 `miniaudio 1.73`（`vendor/miniaudio.py` + `_miniaudio.pyd`，依赖已打包的 `cffi`）在内存解码成 PCM，再通过 Windows WASAPI 输出**。不再调用系统 MCI，不再要求系统预装 Vorbis/MP3 解码器。`停止` 会关闭播放设备，再次试听会先停止上一段，关闭音效窗口也会停止；解码/播放只发生在内存，不改写或转码根目录里的音频文件。试听只支持明确校验过的本地 WAV/OGG/MP3。验证：58 项单元/合成回归含真实小型 OGG/MP3 文件解码；源码与冻结单文件 EXE 的 `--audio-selftest` 均实际打开 WASAPI 设备播放 OGG、MP3、转换后的 `normal-hitnormal.ogg` 并成功停止（是后端/设备实测，不是人工听感评分）。当前随附皮肤 12 个标准 hitsound 均为 `.ogg`：唯一的 `normal-hitnormal.wav` 以 ffmpeg libvorbis q6 转为同采样率/声道/时长的 OGG，原先的 WAV 字节归档在 `Custom/orig/hitsounds/normal-hitnormal.wav`，可按原件还原或从快照历史恢复。替换/还原写入根目录音频；osu! stable 切皮肤/重载后生效，lazer 仍需重新导入。
 
 ---
 
@@ -628,13 +628,19 @@
     note_designer_ui.py # 自定义 Note 方案（九格素材、配色、形状与保存区）
     note_masks/*.png    # 内置形状 alpha 蒙版（约 85 KB）
     backup.py           # latest/pending/history、完整性校验、恢复
-    hitsounds.py        # hitsound 列表、魔数校验、替换/原件还原、试听后端
+    hitsounds.py        # hitsound 列表、魔数校验、替换/原件还原；WAV winsound / OGG·MP3 内置 miniaudio 解码试听
     hitsound_ui.py      # 独立音效编辑窗口
     osk_export.py       # 隔离副本套用预设并原子打包 .osk
     preset_apply.py     # App 应用预设与 .osk 导出共用的只读计划/操作顺序
     diagnostics.py      # 只读皮肤体检、脱敏 JSON 诊断报告
+    autohide.py         # 统一按内容溢出显隐滚动条并恢复原布局顺序
+    scale_controls.py   # 滑条方向键微调、共享光谱 H 滑条与紧凑百分比滑条
+  vendor/
+    miniaudio.py        # pyminiaudio 1.73（MIT）：OGG/MP3 内存解码与播放设备
+    _miniaudio.pyd      # 随 EXE 打包的原生解码/播放扩展
+    LICENSE-miniaudio.txt
   tests/
-    test_*.py           # 56 项单元/合成回归：python -X utf8 -m unittest discover -s tests -p "test_*.py"
+    test_*.py           # 58 项单元/合成回归（含 miniaudio 真实 OGG/MP3 解码）：python -X utf8 -m unittest discover -s tests -p "test_*.py"
     run_acceptance.py   # 统一串行运行 23 项真实 Tk 窗口验收（真实皮肤只复制不改）；-k 过滤、--verbose、--log-dir
   README-zh.md / README-eg.md
   presets/              # 预设（随程序走）
