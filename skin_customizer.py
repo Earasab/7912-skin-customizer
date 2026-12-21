@@ -87,6 +87,7 @@ try:
     from data.preset_apply import PresetOp, build_preset_plan, ring_fallback_messages
     from data.autohide import AutoHideScrollbar
     from data.preview_pane import PreviewPane
+    from data.stable_preview import StablePreviewDock, STABLE_STATUS
     from data.scale_controls import bind_scale_keys, make_hsl_slider
     from data import column_colors as _cc
     from render.mania_skin_preview import SkinPreview
@@ -3550,6 +3551,9 @@ class App(tk.Tk):
         """(Re)build the notebook + global bar. Safe to call again after the
         skin folder changes, to rebuild every tab against the new model."""
         self.title(t("7912 Skin Customizer — v1.5"))
+        stable_dock = getattr(self, "_stable_preview", None)
+        if stable_dock is not None:
+            stable_dock.stop()
         old_sounds = getattr(self, "_hitsound_editor", None)
         if old_sounds is not None:
             try:
@@ -3577,6 +3581,9 @@ class App(tk.Tk):
             self.aspect_var = tk.StringVar(value="16:9")
         if not hasattr(self, "preview_keys_var"):
             self.preview_keys_var = tk.StringVar(value="4")
+        if not hasattr(self, "_stable_preview"):
+            self._stable_preview = StablePreviewDock(self)
+        self.preview_status_var = tk.StringVar(value=STABLE_STATUS)
         self._shared_preview_mode = "actual"
 
         style = ttk.Style(self)
@@ -3681,6 +3688,18 @@ class App(tk.Tk):
         except (AttributeError, tk.TclError, ValueError):
             k = 4
         return max(1, min(18, k))
+
+    def preview_aspect_value(self):
+        return parse_preview_aspect(self.aspect_var.get())
+
+    def show_stable_preview(self, canvas, keys):
+        self._stable_preview.show(canvas, self.output_root, keys, self.preview_aspect_value())
+
+    def destroy(self):
+        dock = getattr(self, "_stable_preview", None)
+        if dock is not None:
+            dock.stop()
+        super().destroy()
 
     def _active_main_tab(self):
         try:
@@ -6914,6 +6933,7 @@ class SkinEditorTab(ttk.Frame):
 
     def reload_ini(self):
         self._pending.clear()
+        self.app._stable_preview.invalidate()
         p = self.ini_path()
         self._ini = SkinIni.load(p) if os.path.isfile(p) else None
         self._seed_rule_remarks()
@@ -7109,6 +7129,7 @@ class SkinEditorTab(ttk.Frame):
     # -- 预览（实际绘制统一落到主窗口右侧常驻画布） -------------------------
     def _draw_shared(self, overrides):
         if self._ini is None:
+            self.app._stable_preview.stop()
             self.canvas.delete("all")
             self.canvas.create_text(10, 10, anchor="nw", fill="#888",
                                     text="skin.ini not found")
@@ -7118,6 +7139,10 @@ class SkinEditorTab(ttk.Frame):
         self.preview.aspect_label = self.aspect_var.get()
         self.preview.client = "stable"
         self.preview.note_overrides = {}
+        if overrides is None:
+            self.app.show_stable_preview(self.canvas, self._keys())
+            return
+        self.app._stable_preview.mark_draft()
         self.preview.draw(keys=self._keys(), overrides=overrides)
 
     def render(self):
@@ -7426,7 +7451,24 @@ def main():
     parser.add_argument("--selftest", action="store_true", help="Scan + dry-run, no GUI.")
     parser.add_argument("--audio-selftest", metavar="AUDIO_FILE",
                         help="Decode and briefly audition one WAV/OGG/MP3 with the bundled backend, then stop; no GUI.")
+    parser.add_argument("--stable-preview-selftest", metavar="SKIN_ROOT",
+                        help="Render two real OSU-Toolbox Stable preview frames read-only, print a JSON summary; no GUI.")
     args = parser.parse_args()
+    if args.stable_preview_selftest:
+        import hashlib
+        from render.stable_toolbox_preview import BACKEND_NAME, StableToolboxBackend
+        backend = StableToolboxBackend()
+        first = backend.render(args.stable_preview_selftest, 4, 16 / 9, 0.0)
+        moving = backend.render(args.stable_preview_selftest, 4, 16 / 9, 650.0)
+        changed = int((first != moving).any(axis=2).sum())
+        summary = {"backend": BACKEND_NAME, "renderer": type(backend._renderer).__module__ + "." + type(backend._renderer).__name__,
+                   "shape": list(first.shape), "dtype": str(first.dtype), "sha256": hashlib.sha256(first.tobytes()).hexdigest(),
+                   "min": int(first.min()), "max": int(first.max()), "changed_pixels": changed,
+                   "renderer_builds": backend.renderer_builds, "render_ms": round(backend.last_render_ms, 2)}
+        print(json.dumps(summary, ensure_ascii=False))
+        if not (first.ndim == 3 and first.shape[2] == 3 and changed > 500 and backend.renderer_builds == 1):
+            raise SystemExit(1)
+        return
     if args.audio_selftest:
         import time
         from data import hitsounds as hs

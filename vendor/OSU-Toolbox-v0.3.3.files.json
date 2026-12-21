@@ -1,0 +1,24 @@
+{
+  "tag": "v0.3.3",
+  "commit": "616a86536c24c836506eda04c906af671276513e",
+  "files": {
+    "osu_toolbox/__init__.py": "3dbaddeb8a2b8842a5f2c3fd6e622e94196d8dec998dbac2c6c11b19de5a2e78",
+    "osu_toolbox/config.py": "412650fc7dccb5a611c0e28652e4411a59222ef1d30e9bb9e4e390e56f25f569",
+    "osu_toolbox/external_tools.py": "d4d93eb82f99923351e0aeed695e72184364cd387369a006b150de0323e09038",
+    "osu_toolbox/legacy_constants.py": "2238d9db0c907e87741e22448e3dc8d3ec8bdb9fd063e531a8a9c49bb076e675",
+    "osu_toolbox/legacy_math.py": "eeb6e0433fcb9e38bc9d07d7b5461f940a826e534824f806bd43e5fd1dbed4f9",
+    "osu_toolbox/mania/__init__.py": "9cdc22b7aecd75646e561b8d351385036d0eb35eeee9b75e3667797cc07bfb5a",
+    "osu_toolbox/mania/timeline.py": "5d61f6b85960cb0e8010ad266c1129334783c86a5c95474ce6c65ca40b8aa71b",
+    "osu_toolbox/render/__init__.py": "61efcce4e701c444b5e48b26c006b306fe5bf382e8fca90f0c2d3b92df35f99b",
+    "osu_toolbox/render/geometry.py": "7772faf8499932114223b7f4247f4b3767e20f0c2017238807da726458e3f4f1",
+    "osu_toolbox/render/renderer.py": "f76beea9a226db748b20bd173ab0c77a3cc259d9bf886fb417cbf5f511a3a6b2",
+    "osu_toolbox/schema.py": "12ed756dd2e27e5dd9b9605bb1042adf196e55591d3569873ed1ba405413ff6b",
+    "osu_toolbox/skin/__init__.py": "225d968a688afb7ff5282e9aeebe3569c5d3e2c23a2b48f2c07f52dcd6ed1ca9",
+    "osu_toolbox/skin/assets.py": "d525b2fe07042927cd887f2fb4a5b2284015b0aa23bd05d96a7f75c32fbc95b3",
+    "osu_toolbox/skin/ini.py": "0f08f2828eeb58d3e1aaad9bbc2ad0696b099c49c446c4c19c7d8a6f76423469",
+    "osu_toolbox/video/__init__.py": "4090d33c01ac41c98d066b1bd8c4782e65a089ed7fa94e97b3256c8274df1593",
+    "osu_toolbox/video/ffmpeg.py": "a748a88d4f23562b6ab00b926067f8a508aebc87c750d802924eb1210f7e05f7",
+    "osu_toolbox/video/recorder.py": "9bd5f1c2e4a9f212d7ad0be8292b0fd52fd0120f22b8a6b46bb258b36c7bb5a6",
+    "LICENSE-OSU-Toolbox.txt": "b42917e141fa1c44ce0588ae11f24f40d1e415520073a05581a4e298888c3df1"
+  }
+}

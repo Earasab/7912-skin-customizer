@@ -1,0 +1,80 @@
+# -*- coding: utf-8 -*-
+"""The Stable dock must delegate to the real vendored OSU-Toolbox renderer, with attribution intact."""
+import hashlib
+import json
+import os
+import sys
+import unittest
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from render.stable_toolbox_preview import StableToolboxBackend
+VENDOR = os.path.join(HERE, "vendor")
+REAL_SKIN = os.path.dirname(HERE)
+
+
+class StableToolboxBackendTests(unittest.TestCase):
+    def test_vendored_sources_match_recorded_mit_snapshot(self):
+        manifest = json.load(open(os.path.join(VENDOR, "OSU-Toolbox-v0.3.3.files.json"), encoding="utf-8"))
+        self.assertEqual(manifest["tag"], "v0.3.3")
+        self.assertEqual(manifest["commit"], "616a86536c24c836506eda04c906af671276513e")
+        self.assertGreaterEqual(len(manifest["files"]), 18)
+        for rel, digest in manifest["files"].items():
+            with self.subTest(rel=rel):
+                with open(os.path.join(VENDOR, rel), "rb") as handle:
+                    self.assertEqual(hashlib.sha256(handle.read()).hexdigest(), digest)
+        license_text = open(os.path.join(VENDOR, "LICENSE-OSU-Toolbox.txt"), encoding="utf-8").read()
+        self.assertIn("MIT License", license_text)
+        self.assertIn("Copyright (c) 2026 Difficile", license_text)
+
+    def test_real_skin_frame_is_produced_by_upstream_renderer(self):
+        from osu_toolbox.video.ffmpeg import render_frame_state
+        backend = StableToolboxBackend()
+        frame = backend.render(REAL_SKIN, 4, 16 / 9, 0.0)
+        renderer = backend._renderer
+        self.assertEqual(type(renderer).__module__, "osu_toolbox.render.renderer")
+        self.assertEqual(type(renderer).__name__, "ManiaRenderer")
+        self.assertEqual(frame.shape, (360, 640, 3))
+        self.assertEqual(str(frame.dtype), "uint8")
+        self.assertGreater(int(frame.max()) - int(frame.min()), 180)
+        self.assertGreater(len(np.unique(frame.reshape(-1, 3), axis=0)), 40)
+        self.assertEqual(backend.renderer_builds, 1)
+        self.assertGreater(backend.last_render_ms, 0.0)
+        # The adapter adds only the built-in inspection timeline. Pixel composition is exactly upstream's production draw order.
+        state = backend._demo_state(renderer, 4, 0.0)
+        expected = render_frame_state(renderer, backend._config, state)
+        self.assertTrue(np.array_equal(frame, expected))
+
+    def test_demo_timeline_animates_and_reuses_one_renderer(self):
+        backend = StableToolboxBackend()
+        first = backend.render(REAL_SKIN, 4, 16 / 9, 0.0)
+        moving = backend.render(REAL_SKIN, 4, 16 / 9, 650.0)
+        self.assertEqual(backend.renderer_builds, 1)
+        self.assertGreater(int(np.any(first != moving, axis=2).sum()), 500)
+
+    def test_key_count_aspect_and_explicit_invalidation_rebuild(self):
+        backend = StableToolboxBackend()
+        wide = backend.render(REAL_SKIN, 4, 16 / 9, 100.0)
+        self.assertEqual(wide.shape, (360, 640, 3))
+        odd = backend.render(REAL_SKIN, 7, 5 / 3, 100.0)
+        self.assertEqual(odd.shape, (384, 640, 3))
+        self.assertEqual(backend._renderer.key_count, 7)
+        self.assertEqual(backend.renderer_builds, 2)
+        backend.invalidate()
+        again = backend.render(REAL_SKIN, 7, 5 / 3, 100.0)
+        self.assertEqual(backend.renderer_builds, 3)
+        self.assertTrue(np.array_equal(odd, again))
+
+    def test_bad_skin_raises_instead_of_falling_back_to_pillow(self):
+        backend = StableToolboxBackend()
+        with self.assertRaises(Exception) as caught:
+            backend.render(os.path.join(HERE, "no-such-skin-root"), 4, 16 / 9, 0.0)
+        self.assertIn("skin directory", str(caught.exception).lower())
+        self.assertIsNone(backend._renderer)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,25 @@
+OSU-Toolbox — vendored legacy Stable renderer subset
+Upstream: https://github.com/XYboxl/OSU-Toolbox
+Version/tag: v0.3.3
+Commit: 616a86536c24c836506eda04c906af671276513e
+Copyright (c) 2026 Difficile
+License: MIT (see LICENSE-OSU-Toolbox.txt)
+
+Unmodified upstream files under vendor/osu_toolbox/:
+
+  __init__.py
+  config.py
+  schema.py
+  legacy_constants.py
+  legacy_math.py
+  render/__init__.py
+  render/renderer.py
+  render/geometry.py
+  skin/__init__.py
+  skin/assets.py
+  skin/ini.py
+  mania/__init__.py
+  mania/timeline.py
+
+Only the legacy Stable renderer, its direct dependencies and the pure frame-state compositor (video/ffmpeg.py) are vendored. No GUI, chart converter, replay editor, speed changer, encoder process or external FFmpeg binary is included or invoked by the preview.
+pygame 2.6.1 is a separate runtime dependency; see pygame-2.6.1.dist-info/METADATA.

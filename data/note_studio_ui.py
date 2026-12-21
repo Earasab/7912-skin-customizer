@@ -730,6 +730,7 @@ class NotesTab(ttk.Frame):
         if getattr(self, "_preview", None) is not None and self._preview_root != root:
             self._preview = None
         self.app._shared_preview_mode = "notes"
+        self.app._stable_preview.mark_draft()
         self._preview_keys = self.app.preview_keys()
         if getattr(self, "_preview", None) is None:
             self._preview = sc.SkinPreview(self.preview_canvas, self._preview_ini,

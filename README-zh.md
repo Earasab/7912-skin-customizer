@@ -22,9 +22,9 @@
 | 方式 | 文件 | 需要 Python 吗 |
 |---|---|---|
 | 免 Python 打包版 | `SkinCustomizer.exe`（单文件） | 不需要 |
-| **最新源码（本说明对应版本）** | `skin_customizer.py` | 需要 Python 3.10+（含 `tkinter`）、`Pillow`；随仓库的 OGG/MP3 试听原生扩展 `vendor/_miniaudio.pyd` 匹配 **CPython 3.12 / Windows x64**。其他 Python 版本可运行其余功能，但需自行安装匹配的 `miniaudio` 才能试听压缩音频；直接用免 Python 的打包 EXE 最省事 |
+| **最新源码（本说明对应版本）** | `skin_customizer.py` | 需要 Python 3.10+（含 `tkinter`）、`Pillow`、`numpy`；Stable 预览随仓库携带 `vendor/osu_toolbox`（MIT）与 `vendor/pygame` 2.6.1（LGPL，原生扩展匹配 **CPython 3.12 / Windows x64**），OGG/MP3 试听扩展 `vendor/_miniaudio.pyd` 同样匹配 CPython 3.12 / Windows x64。其他 Python 版本可运行其余功能，但需自行安装匹配的原生依赖；直接用免 Python 的打包 EXE 最省事 |
 
-> **版本与构建：** 当前源码快照是 **`v1.5_dev11`** 基线（开发代号 dev11，并非正式版 v1.5）：它等同已验证并交付的 dev10 最终代码与界面，双客户端真实渲染后端尚未合入。同目录的 `SkinCustomizer.exe` 已由最终源码重新打包：**2026-12-21 20:17:34，34,167,752 字节，SHA-256 `4DFA1EE06517EAD8BAEBECF389A3FC72EF18A4CD8104D293151F70E84D58DC24`**。包含 dev9 精简、数据修复、预览优化、多步历史、独立 `.osk`、体检诊断、细线 LN、窗口缩放与按需滚动条、配色 `+` 与形状 `新建形状…`、右键编辑/重命名/删除及几何形状原地编辑、Percy 键盘微调、正常预览不显示废话提示，以及随 EXE 打包的 miniaudio 1.73（OGG/MP3 试听不依赖系统 MCI）。最终版还补齐了 **Note 本体、描边、Combo、Hit 四组 H/S/L 滑条**（H 为色相光谱；S/L 0–100%），描边宽度短滑条仍为 **0–45%**；预设 Note 方案新增 **`4K 分轨：内外／左右分色 ⇄`** 快捷按钮。随附皮肤的 12 个 hitsound 均为 OGG，转换后的 `normal-hitnormal.ogg` 已定为**原有**状态，不再记作已替换。这个最终构建还包含两项针对 osu! stable 实机画面的修复：**环线生成器先剥离 `//` 行尾注释再读 HitPosition，真实 475 不再误退回 402，旧 h402 环图重指为匹配当前尺寸的 h475；舞台灯光透明度真正烘焙进受管 `mania-stage-light-baked.png`，环形模式全透明实际关闭，横线按记忆百分比恢复**。最终界面又把 Note 方案与 `.ini 编辑器` 的两块自绘画布合并为**主窗口右侧跨五个一级标签页常驻的预览栏**：顶部一套 `键数`（1–18K）+ `画面比例` 控件，Note 候选、九格草稿、Tweaks 内嵌 Note 草稿、INI 未应用参数与其他页的实际已应用皮肤按当前页切换；旧的固定“大预览（7K，共用）”标题/脚注和从未改变渲染分支的 INI 顶部 `stable/lazer` 假下拉已移除。EXE 是构建产物，以后只改源码不会自动重打包；打包版皮肤体检会在 EXE 比同目录源码旧时提醒。
+> **版本与构建：** 当前源码为 **`v1.5_dev11`**（开发代号 dev11，并非正式版 v1.5）：在已验证的 dev10 稳定交付基线上，已把右侧常驻预览的“实际已应用皮肤”视图接到 **MIT 许可的 OSU-Toolbox v0.3.3 Stable legacy 渲染器**。本轮只做 Stable；Lazer 尚未实现，不提供可选择的 Lazer 入口。同目录的 `SkinCustomizer.exe` 已由最终源码重新打包：**2026-12-21 22:27:14，38,044,810 字节，SHA-256 `65013D2ACA1C056C51CA7A0655E0BD71428F6B089AA4A780A0FCEA39357BEA61`**。包含 dev9 精简、数据修复、预览优化、多步历史、独立 `.osk`、体检诊断、细线 LN、窗口缩放与按需滚动条、配色 `+` 与形状 `新建形状…`、右键编辑/重命名/删除及几何形状原地编辑、Percy 键盘微调、正常预览不显示废话提示，以及随 EXE 打包的 miniaudio 1.73（OGG/MP3 试听不依赖系统 MCI）。最终版还补齐了 **Note 本体、描边、Combo、Hit 四组 H/S/L 滑条**（H 为色相光谱；S/L 0–100%），描边宽度短滑条仍为 **0–45%**；预设 Note 方案新增 **`4K 分轨：内外／左右分色 ⇄`** 快捷按钮。随附皮肤的 12 个 hitsound 均为 OGG，转换后的 `normal-hitnormal.ogg` 已定为**原有**状态，不再记作已替换。这个最终构建还包含两项针对 osu! stable 实机画面的修复：**环线生成器先剥离 `//` 行尾注释再读 HitPosition，真实 475 不再误退回 402，旧 h402 环图重指为匹配当前尺寸的 h475；舞台灯光透明度真正烘焙进受管 `mania-stage-light-baked.png`，环形模式全透明实际关闭，横线按记忆百分比恢复**。最终界面又把 Note 方案与 `.ini 编辑器` 的两块自绘画布合并为**主窗口右侧跨五个一级标签页常驻的预览栏**：顶部一套 `键数`（1–18K）+ `画面比例` 控件，Note 候选、九格草稿、Tweaks 内嵌 Note 草稿、INI 未应用参数与其他页的实际已应用皮肤按当前页切换；旧的固定“大预览（7K，共用）”标题/脚注和从未改变渲染分支的 INI 顶部 `stable/lazer` 假下拉已移除。dev11 成品 EXE 的隔离自检 `--stable-preview-selftest <皮肤目录>` 已实际由 vendored `ManiaRenderer` 渲出两帧（640×360 RGB，运动变化 16,078 像素），并核对皮肤文件前后哈希不变；完整 `--selftest` 与真实 OGG `--audio-selftest` 同时通过。EXE 是构建产物，以后只改源码不会自动重打包；打包版皮肤体检会在 EXE 比同目录源码旧时提醒。
 
 **放哪里：**
 
@@ -42,7 +42,7 @@
 窗口从上到下：
 
 - **主窗口 = 上方 5 个一级标签页 + 右侧整个主窗口常驻的预览栏**（标签从左到右：预设 / note 方案 / .ini 编辑器 / 贴图调整 / 操作日志）。右侧不再是 Note 方案页内部的一块固定 7K 预览，而是与一级标签页并列的全局预览 `PreviewPane`：切到任何一级页都看得见；旧的 **`大预览（7K，共用）`** 标题和 **`其他调整项见“贴图调整”标签页`** 脚注都已删除。预览栏顶部只有一套控件：**`键数：`（1–18K，只读下拉）** 与 **`画面比例：`（可选的预置比例或手输）**；竖向分隔条可拖动，初始约占工作区宽度的 25%（250–390 px 夹紧），1024×680 最小窗口下仍给左侧主要页保留约 750 px。
-
+- **主窗口 = 上方 5 个一级标签页 + 右侧常驻真实 Stable 预览栏。** 标签为预设 / note 方案 / .ini 编辑器 / 贴图调整 / 操作日志。右侧 `PreviewPane` 顶部只有一套 `键数`（1–18K，默认 4K）与 `画面比例`（预置或手输），下面的状态行在实际皮肤页显示 **`Stable · OSU-Toolbox v0.3.3`**。实际已应用皮肤由 vendored 上游 `osu_toolbox.render.renderer.ManiaRenderer` 经其生产成帧顺序 `render_frame_state` 合成 RGB 帧，约 110 ms 更新一次；它不是 `SkinPreview` 自绘，也不是官方 osu!lazer。1024×680 下右栏仍约 250 px、左侧主要页约 750 px，竖向分隔条可拖动。
 | 标签页 | 对应档位 | 一句话 |
 |---|---|---|
 | **预设** | 第一档 | 直接选一套现成搭配 |
@@ -167,7 +167,7 @@
 - **形状右键菜单：** 在 Tap / LN 列表的实际形状行上右键（或 Ctrl+单击），该行被选中并作为操作目标。**用户保存或导入的几何形状**（kind `tap` / `ln`）菜单为 **`编辑形状…` / `重命名形状…` / `删除形状…`**；**内置形状使用 Alpha 蒙版，菜单不显示 `编辑形状…`**，只保留原有的重命名/删除项，点后仍按既有规则提示内置形状不可改。`新建形状…` 是操作行，不弹右键菜单。
 - **导入导出 ▾：** `导入形状 JSON…`、`导出当前形状 JSON…`，只导出当前选中的自定义/导入形状，内置形状提示不能导出。导入会校验并新增一条自定义形状记录。
 - **与主窗口共用的常驻预览：** `预设 Note 方案` 与 `自定义 Note 方案` 都画到主窗口右侧同一块 `SkinPreview` 画布；键数不再写死 7K 或自动回退，而是由预览栏顶部 `键数` 下拉决定（1–18K，默认 4K），画面比例由同一栏的 `画面比例` 决定。`预设 Note 方案` 显示候选配色／形状，九格编辑器显示 Tap + LN + 描边的实时草稿；草稿只进预览、不写盘。把 `贴图调整` 页里的自定义 Note 控件调到草稿时也会路由到这块画布。切离 Note／草稿来源后，预览恢复磁盘上实际已应用的皮肤，不残留候选。预览本质仍是自绘近似渲染，不是 osu! 官方渲染器。
-- **预览切片优化（不改功能或画面）：** 以前预览专用的 `preview_overrides` 每次草稿 / 滑条变化都会渲染并 PNG 编码 3 张完整的 237×32800 LN 身体，而 `SkinPreview` 实际只取顶部 / 底部约最多两千行。现在预览临时图按当前 7K（缺 7K 时 4K）的 `NoteBodyStyle` 只生成 **8192 行顶部切片（`style=1`，默认）** 或 **8192 行底部切片（`style=2`）**，文件名带内部标记 `.__pvslice_top_32800.png` / `.__pvslice_bottom_32800.png`；`SkinPreview` 按虚拟全高 32800 计算并按原方向裁剪，`style=0`（拉伸）不裁剪、仍用整张。切片合成像素与完整图逐字节一致；正式应用形状 / 预设 / 真正写入的自定义方案图仍输出完整 237×32800，完全不变。本机参考：设计师预览约 0.7–0.8 s 降到约 0.21–0.26 s（仅作参考，不是绝对保证）。
+- **实际皮肤用真实 Stable 后端，草稿只作明确标注的示意：** `预设 Note 方案` 的未应用候选、`自定义 Note 方案` 的九格草稿、贴在 Tweaks 里的自定义 Note 草稿，以及 `.ini 编辑器` 的未应用参数，仍由旧 `SkinPreview`（Pillow/Tk）即时表现，并在状态行显示 **`草稿预览（非 Stable 渲染）`**（English `Draft preview — not Stable rendering`）；停止 Stable 动画，不把这些近似像素称作 Stable 结果。清空 INI 暂存或离开草稿来源后，常驻栏恢复磁盘上实际已应用皮肤的 `OSU-Toolbox ManiaRenderer` 输出。内置演示时间线在 1–18K 皮肤上放入下落 Tap、LN、按键与 HUD，供观察皮肤；它不是导入的谱面或回放，不作为分数、判定或实机成绩证据。
 - **底部专用方案（不可改配色）**有下拉框和 `预览专用方案` / `应用专用方案` / `导入外部专用方案（选文件夹）…`。专用方案是固定彩色位图：内置 `O2jam style`、外部 PNG 文件夹导入，以及旧状态里已有的专用方案；它们仍可预览、应用并随预设保存，不参与配色、描边或形状替换。自定义 Note 方案只保存配色或形状，不能新建专用方案。`应用专用方案` 会真正写入皮肤，同样走统一整状态快照。
 - **专用方案会清除形状列表的蓝色高亮：** 在 `预设 Note 方案` 中通过下拉选择、点 `预览专用方案` 或 `应用专用方案` 时，上方 `Tap 形状` / `LN 形状` 两个形状列表的蓝色选中高亮都会清除，不再让人误以为这两个形状还参与专用方案；点 `应用专用方案` 后的刷新也保持两列无高亮。之前的形状选择仍保留在内存里：点任意配色卡或点选一个形状，会离开专用方案、恢复普通候选，两列高亮随之回到各自当前对应的 Tap / LN 形状（点形状离开专用模式时两列同步恢复）。
 - **导入外部专用方案（选文件夹）…** 只选**一个文件夹**，不能多选文件。「专用方案」框下方直接显示精简后的格式说明灰字：`导入：选一个扁平文件夹（不要子文件夹），放入 mania-note1.png、mania-note2.png、mania-noteS.png，以及 mania-note1L.png、mania-note2L.png、mania-noteSL.png（或从 mania-note1L-0.png 起各自连续编号的动画帧）。mania-note1H.png、mania-note2H.png、mania-noteSH.png 可选，缺失时用对应 Tap 图。` 不需要 Assets 式目录结构，直接把 PNG 放在所选扁平文件夹即可；后端仍只检查这些文件名是否存在，不校验图片尺寸。只进专用库：位图复制到皮肤的 `Custom/NoteStudio/fixed/<fx-id>/`，不引用原文件夹（之后可移动或删除它）；应用时再复制到 `Custom/NoteStudio/rendered/<fx-id>/`，切换方案不删源库；预设会打包源位图。
@@ -303,6 +303,14 @@
 
 旧 `Assets/Notes/<palette>/<scheme>/` 仍随皮供旧预设/旧皮肤兼容，相关素材已同步更新。`LN- gradient` 的 L 保留并恢复竖向 alpha 渐变（透明 tip → 峰值归一到 50% / 128，颜色取 L 槽）；`LN- square / nail / percy / circle` 的 L 归一保持上表规格。`LN- line / LN- dash / LN- classic` 的 L 已恢复原本的颜色与 alpha，和 H 槽一致（Monochrome 下为 `#99ccff`、100%），不再是深蓝 50%。
 
+### Stable 预览后端（OSU-Toolbox v0.3.3，MIT）
+
+- **来源与许可：** [XYboxl/OSU-Toolbox](https://github.com/XYboxl/OSU-Toolbox)，tag `v0.3.3`，commit `616a86536c24c836506eda04c906af671276513e`，Copyright (c) 2026 Difficile，MIT License。随仓库 [vendor/LICENSE-OSU-Toolbox.txt](vendor/LICENSE-OSU-Toolbox.txt)、[vendor/NOTICE-OSU-Toolbox.txt](vendor/NOTICE-OSU-Toolbox.txt) 与逐文件 SHA-256 清单 [vendor/OSU-Toolbox-v0.3.3.files.json](vendor/OSU-Toolbox-v0.3.3.files.json)。
+- **复用了什么：** `vendor/osu_toolbox/` 中 18 个上游 Python 源码文件保持原样（渲染器、皮肤 ini/资源解析、legacy 常量与数学、mania 时间线、纯成帧函数 `video/ffmpeg.py` 等）。未引入其 GUI、WebView、转谱、变速、回放编辑或外部 FFmpeg 可执行文件；预览不写文件、不生成视频。
+- **适配层：** `render/stable_toolbox_preview.py` 只负责按当前皮肤目录/键数/比例加载上游渲染器、提供内置演示动作状态并取得 RGB；`data/stable_preview.py` 只负责节流显示到 Tk。像素由上游渲染器完成，测试会对比适配器返回与直接调用上游 `render_frame_state` 的数组完全一致。
+- **依赖：** pygame 2.6.1（LGPLv2.1，原文在 `vendor/pygame-licenses/`，元数据在 `vendor/pygame-2.6.1.dist-info/METADATA`）已裁剪文档、测试、头文件和类型存根后随包，仅作离屏 Surface 图像处理；仍需要 numpy/Pillow。后端错误会在预览栏直接报错，绝不悄悄退回 Pillow。
+- **适用范围：** 本轮仅实际已应用皮肤的 Stable legacy 预览；未接入官方 lazer、导入 `.osu/.osr` 播放或候选草稿的真实渲染。Lazer 留待后续。
+
 ### .ini 编辑器（.ini editor）
 
 右边整个工作区都是**参数表区域（上）+ 参数说明（下）**，中间一条横分隔条可拖动；不再在本页重复一块左侧预览。预览统一在主窗口右侧常驻预览栏，和所有一级页共用同一块画布与实际尺寸。
@@ -312,7 +320,7 @@
 | 控件/按钮 | 作用 |
 |---|---|
 > dev10 最终预览改造后，原 INI 顶部的 **客户端 stable/lazer** 下拉已移除：自绘 `SkinPreview` 的 `client` 只是未参与任何分支的标签，不能声称按两个客户端真实渲染；键数／比例控件也统一到右侧预览栏。原 `Client` 选择从未改变像素或参数说明，移除的是误导入口，不是兼容功能。
-| **键数（Keys，在右侧常驻预览栏顶部）** | 1–18K；这是全局预览的键数，切换后本页参数表也随之切到该键数的 `[Mania]` 段，并清掉上一 K 的未应用草稿 |
+> dev11 渲染状态：旧的无效 `stable/lazer` 下拉仍然删除；现在实际皮肤页由 **OSU-Toolbox Stable legacy** 渲染，状态行如实写出后端。仅当以后接入真实 Lazer 后端时才增加独立 Lazer 选项；当前没有可点的 Lazer，不用自绘像素冒充。INI 未应用参数属于草稿，状态行会明确提示不是 Stable 渲染。
 | **画面比例（Aspect，在右侧常驻预览栏顶部）** | 预览屏幕宽高比：`16:9` `16:10` `4:3` `5:4` `5:3` `25:16`，也可手输 `1600x1024` / `1.5625`；Note、INI 草稿和其他页实际皮肤预览立即共用 |
 | **布局（Layout）** | 选择 **应用布局** / **列宽一键生成器** 使用的基准：`Fixed Lane` / `Fixed Playfield`（见下表）；不识别当前 ini，也不自动改预览或文件 |
 | **4+6K** | 配合上述按钮：仅 10K 使用 4+6 特殊布局（10 轨 100 宽 + 负间距重叠）。打开/刷新 ini 时会反映文件里 10K 是否已有负 `ColumnSpacing`；Layout 下拉不自动同步 |
@@ -530,7 +538,7 @@
 - **默认与记忆：** 没保存过透明度时默认 50%：横线启动会烘焙约半透明并记住 0.5；环形启动只记住期望 0.5，实际贴图仍全透明。已有保存值（如 60%）启动保留；环形期间记住 60%，切回横线按 153 恢复。环形下换 Tap 配色再应用只更新 RGB、重新确认透明贴图，不把记住的期望值覆盖成 0。
 - **切换与恢复：** 三处入口一致：判定线面板点应用、`.ini 编辑器` 改布局/判定相关参数、预设/备份恢复后同步，都按当前样式重新烘焙。切到环形→全透明光束；切回横线→按记住百分比恢复。若基准 PNG 缺失或烘焙失败会报错/自动回横线，不再把失败伪装成已关闭。
 - **预览与验收：** 软件预览读取的是实际受管 `StageLight` 贴图的 alpha（ColourLight alpha固定255，不再重复相乘），因此环形下隐藏、百分比变化与 stable 应一致；但预览仍是自绘近似，不是 osu 官方渲染器。本次是在 Windows 上启动真实 osu! stable、查看玩家提供的实机画面，并直接核对根目录 ini、生成 PNG 的尺寸/alpha；自动化未接管原生游戏内键鼠，最终实机视觉复测需重载皮肤后由玩家确认。
-
+- **预览与验收：** 实际皮肤视图已改用 OSU-Toolbox v0.3.3 的 Stable legacy 渲染器（见下节），不再用旧 Pillow 近似当作实际结果；未应用草稿仍只是编辑辅助并会明示。上游 README 也说明其 legacy 视频渲染未完整还原 Stable 的全部表现，分数、判定边界和部分 HUD 可不同，尚不支持背景视频／故事板，MOD 不完整；本软件仅复用其离线渲染核心，没有官方实机证明。StageLight 的透明烘焙仍以真实文件与玩家实机截图核对：环形下透明、横线按记忆百分比；原生游戏最终视觉仍由玩家重载后确认。
 
 #### Combo 数字（一组）
 
@@ -568,7 +576,7 @@
 - **替换音频…**：只接受本地 `.wav / .ogg / .mp3`，检查非空、大小合理、基本文件头与扩展匹配，**不转码**，所以导入 OGG 就写成 `.ogg`，不会把 OGG 字节塞进 `.wav`。同一 basename 原本有多种格式时，先全部归档再从根目录移走，写入新格式，避免同名多格式优先级不明。替换经统一快照事务，一次替换记一条历史。
 - **原件与还原**：第一次替换某键前，把根目录出厂文件按原文件名备份到 `Custom/orig/hitsounds/`；之后再换、换格式都不覆盖这份最初原件。`还原此音效` 删除工具当前格式并还原最初存在的全部格式/字节；原本缺失的键被新增后，还原就是删掉工具新增的音频。`还原全部音效` 在一个操作里还原所有受管键。归档损坏或缺失时会报错，不会拿 `backup/latest` 的着色后快照冒充出厂原件；也能用快照历史 / 恢复上次备份撤销替换。
 - **状态**：`tweaks.json → hitsounds → <键>` 只记 `originals`（最初文件名、大小、SHA-256）与 `current`（当前文件名、格式、大小、SHA-256）；不改 `skin.ini` 的采样组设置。
-- **试听（dev10 修复）**：WAV 用 Windows 标准库 `winsound` 异步播放；**OGG/MP3 改用随程序携带的轻量 `miniaudio 1.73`（`vendor/miniaudio.py` + `_miniaudio.pyd`，依赖已打包的 `cffi`）在内存解码成 PCM，再通过 Windows WASAPI 输出**。不再调用 MCI，不再要求系统预装 Vorbis/MP3 解码器。`停止` 会关闭播放设备，再次试听先停止上一段，关闭音效窗口也会停止；解码/播放只在内存，不改写或转码根目录里的音频文件。试听只支持明确校验的本地 WAV/OGG/MP3。验证：67 项单元/合成回归（含真实小型 OGG/MP3 解码）；源码与冻结单文件 EXE 的 `--audio-selftest` 均实际打开 WASAPI 设备播放 OGG、MP3、`normal-hitnormal.ogg` 并成功停止（后端/设备实测，不是人工听感评分）。当前随附皮肤 12 个标准 hitsound 全部为 `.ogg`；其中 `normal-hitnormal.wav` 编码为 `normal-hitnormal.ogg`（libvorbis q6，48 kHz 双声道、约 0.1638 秒、9,069 字节）后，**已作为原有出厂音效**：真实皮肤的 `tweaks.json → hitsounds` 不再记录它，`Custom/orig/hitsounds/` 也不再保留旧 WAV 让“还原原件”退回 WAV；音效窗口显示「原有／可用」，`replaced=false`。此前转换产生的备份快照仍在操作日志历史中，可作历史撤销。替换其他音效/原件归档规则不变；写入根目录音频后 osu! stable 重载/切皮肤生效，lazer 仍需重新导入。
+- **试听（dev10 修复）**：WAV 用 Windows 标准库 `winsound` 异步播放；**OGG/MP3 改用随程序携带的轻量 `miniaudio 1.73`（`vendor/miniaudio.py` + `_miniaudio.pyd`，依赖已打包的 `cffi`）在内存解码成 PCM，再通过 Windows WASAPI 输出**。不再调用 MCI，不再要求系统预装 Vorbis/MP3 解码器。`停止` 会关闭播放设备，再次试听先停止上一段，关闭音效窗口也会停止；解码/播放只在内存，不改写或转码根目录里的音频文件。试听只支持明确校验的本地 WAV/OGG/MP3。验证：72 项单元/合成回归（含真实小型 OGG/MP3 解码）；源码与冻结单文件 EXE 的 `--audio-selftest` 均实际打开 WASAPI 设备播放 OGG、MP3、`normal-hitnormal.ogg` 并成功停止（后端/设备实测，不是人工听感评分）。当前随附皮肤 12 个标准 hitsound 全部为 `.ogg`；其中 `normal-hitnormal.wav` 编码为 `normal-hitnormal.ogg`（libvorbis q6，48 kHz 双声道、约 0.1638 秒、9,069 字节）后，**已作为原有出厂音效**：真实皮肤的 `tweaks.json → hitsounds` 不再记录它，`Custom/orig/hitsounds/` 也不再保留旧 WAV 让“还原原件”退回 WAV；音效窗口显示「原有／可用」，`replaced=false`。此前转换产生的备份快照仍在操作日志历史中，可作历史撤销。替换其他音效/原件归档规则不变；写入根目录音频后 osu! stable 重载/切皮肤生效，lazer 仍需重新导入。
 
 ---
 
@@ -627,7 +635,8 @@
   data/
     note_studio.py      # 形状/配色/专用/形状 JSON 导入导出/渲染/应用
     note_studio_ui.py   # note 方案页、预设 Note 方案的配色/形状菜单与接入主窗口共用的常驻预览
-    preview_pane.py    # 主窗口右侧常驻预览栏：唯一一套 Keys/Aspect 控件与共享 Canvas（绘制仍由 SkinPreview 完成）
+    preview_pane.py    # 主窗口右侧常驻预览栏：唯一一套 Keys/Aspect 控件、后端状态与共享 Canvas
+    stable_preview.py  # StableToolboxBackend 的 Tk 动画显示；草稿时停止并明示 not Stable
     note_designer_ui.py # 自定义 Note 方案（九格素材、配色、形状与保存区）
     note_masks/*.png    # 内置形状 alpha 蒙版（约 85 KB）
     backup.py           # latest/pending/history、完整性校验、恢复
@@ -643,8 +652,15 @@
     miniaudio.py        # pyminiaudio 1.73（MIT）：OGG/MP3 内存解码与播放设备
     _miniaudio.pyd      # 随 EXE 打包的原生解码/播放扩展
     LICENSE-miniaudio.txt
+    osu_toolbox/        # OSU-Toolbox v0.3.3（MIT）原样 vendored 的 legacy Stable 渲染核心
+    pygame/             # pygame 2.6.1 裁剪后的离屏 Surface/图像运行文件和原生 DLL
+    pygame-licenses/    # pygame LGPL 及随包 SDL 系列许可原文
+    LICENSE-OSU-Toolbox.txt / NOTICE-OSU-Toolbox.txt / OSU-Toolbox-v0.3.3.files.json
+  render/
+    stable_toolbox_preview.py # 上游 ManiaRenderer 的适配与内置皮肤检查时间线
+    mania_skin_preview.py     # 旧 Pillow SkinPreview：仅供明确标注的未应用草稿
   tests/
-    test_*.py           # 67 项单元/合成回归（新增 5 项：真实 ini 注释解析、环图高度、灯光透明贴图烘焙/错误）（含 miniaudio 真实 OGG/MP3 解码）：python -X utf8 -m unittest discover -s tests -p "test_*.py"（含 column_colors 模式/往返/未知模式拒绝测试）
+    test_*.py           # 72 项单元/合成回归（新增 Stable 上游源码完整性/真实帧/动画复用/重建/失败不降级 5 项等）（含 miniaudio 真实 OGG/MP3 解码）：python -X utf8 -m unittest discover -s tests -p "test_*.py"（含 column_colors 模式/往返/未知模式拒绝测试）
     run_acceptance.py   # 统一串行运行 26 项真实 Tk 窗口验收（真实皮肤只复制不改）；-k 过滤、--verbose、--log-dir
   README-zh.md / README-eg.md
   presets/              # 预设（随程序走）
