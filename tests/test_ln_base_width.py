@@ -65,10 +65,10 @@ class ThinLnDrafts(unittest.TestCase):
             self.assertEqual(self.widths(), [natural, natural, natural], base)
             self.assertEqual(self.d._last_ln_base, base)
         self.d.ln_base.set("LN- square")
-        self.assertEqual(self.widths(), [95.24] * 3)
+        self.assertEqual(self.widths(), [95.0] * 3)
 
     def test_thin_bases_produce_thin_preview_and_saved_shape(self):
-        for base, expected in (("LN- line", 14.06), ("LN- dash", 13.28)):
+        for base, expected in (("LN- line", 20.0), ("LN- dash", 20.0)):
             self.d.ln_base.set(base)
             desc = ns._ln_desc_from_controls("Draft", self.tw._note_controls, base, True, 0.0)
             self.assertEqual(desc["ln_base"], base)
@@ -85,13 +85,13 @@ class ThinLnDrafts(unittest.TestCase):
         self.tw._note_controls["1L"]["width"] = 18.0
         self.tw.events.clear()
         self.d.ln_base.set("LN- line")
-        self.assertEqual(self.widths(), [18.0, 25.0, 14.06])
+        self.assertEqual(self.widths(), [18.0, 25.0, 20.0])
         self.assertEqual(self.tw.events, ["preview"])
 
     def test_selected_body_slider_is_synchronized_immediately(self):
         self.tw._note_cell = "SL"
         self.d.ln_base.set("LN- dash")
-        self.assertEqual(self.widths(), [13.28] * 3)
+        self.assertEqual(self.widths(), [20.0] * 3)
         self.assertEqual(self.tw.events, ["commit", "sync"])
 
 

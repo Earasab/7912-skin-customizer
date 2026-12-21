@@ -100,7 +100,7 @@ class NoteDesignerTab(ttk.Frame):
         self._percy_scale.pack(side="left", padx=(4, 4))
         bind_scale_keys(self._percy_scale, self.percy_px_var, self._on_percy_scale,
                         ns.PERCY_MIN_THROW, ns.PERCY_MAX_THROW)
-        self._percy_val_lbl = tk.Label(row, text="95 px", width=6, anchor="w",
+        self._percy_val_lbl = tk.Label(row, text="%d px" % ns.PERCY_DEFAULT_THROW, width=6, anchor="w",
                                        font=("Segoe UI", 9, "bold"))
         self._percy_val_lbl.pack(side="left")
         btns = tk.Frame(right)
@@ -108,10 +108,10 @@ class NoteDesignerTab(ttk.Frame):
         tk.Button(btns, text=_tr("应用", "Apply"), command=self.apply_percy_throw,
                   bg="#2e7d32", fg="white", padx=14, font=("Segoe UI", 9, "bold")).pack(side="left")
         tk.Label(right, text=_tr(
-            "0 px = 零投，默认 95 px。基准：74 px 最宽轨道 + Tap- bold 的 Note H（约 37 px）；"
-            "换轨道宽度或 H 可能略有出入。",
-            "0 px = zero inset; default 95 px. Baseline: 74 px widest track + Tap- bold Note H "
-            "(about 37 px); other widths or H shapes may differ slightly."),
+            "0 px = 零投，默认 %d px。基准：74 px 最宽轨道 + Tap- bold 的 Note H（约 37 px）；"
+            "换轨道宽度或 H 可能略有出入。" % ns.PERCY_DEFAULT_THROW,
+            "0 px = zero inset; default %d px. Baseline: 74 px widest track + Tap- bold Note H "
+            "(about 37 px); other widths or H shapes may differ slightly." % ns.PERCY_DEFAULT_THROW),
             fg="#666", font=("Segoe UI", 8), justify="left", wraplength=205).pack(anchor="w", pady=(5, 0))
         self._percy_panel_ready = True
         self.sync_percy_controls()
