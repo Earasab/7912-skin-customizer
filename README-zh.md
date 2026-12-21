@@ -24,7 +24,7 @@
 | 免 Python 打包版 | `SkinCustomizer.exe`（单文件） | 不需要 |
 | **最新源码（本说明对应版本）** | `skin_customizer.py` | 需要 Python 3.10+（含 `tkinter`）和 `Pillow` |
 
-> **版本提示：** `SkinCustomizer.exe` 是构建产物且不随源码修复自动重打包；本目录若保留了较早的 exe，它可能没有 dev9 的界面精简与数据修复。以 `skin_customizer.py`、`data/`、`render/` 的当前源码为准；确认 exe 与源码同步后再选用打包版。
+> **版本提示：** 随本目录提供的 `SkinCustomizer.exe` 已用当前源码重新打包（2026-12-21，32,253,568 字节，SHA-256 `8ECFB0F3F20AEE25C5BB9B3FAB5B3E64190BF26304CCBEE35A7844F91A70ACF9`），包含 dev9 界面精简、数据修复、预览优化、多步历史、音效编辑、独立 `.osk` 导出、共享预设编排及操作日志内的皮肤体检与诊断导出。exe 是构建产物，以后若只改源码不会自动重打包；以 `skin_customizer.py`、`data/`、`render/` 当前源码为准。打包版的皮肤体检会在 EXE 比同目录运行源码旧时给出提醒。
 
 **放哪里：**
 
@@ -618,7 +618,7 @@
 
 ```
 7912 Skin Customizer/
-  SkinCustomizer.exe    # 打包主程序
+  SkinCustomizer.exe    # 当前源码打包的单文件主程序（本轮功能已包含）
   skin_customizer.py    # 源码
   data/
     note_studio.py      # 形状/配色/专用/形状 JSON 导入导出/渲染/应用

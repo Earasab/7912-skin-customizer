@@ -24,7 +24,7 @@ This guide only answers player questions: **what is in this skin, how does each 
 | Prebuilt, no Python needed | `SkinCustomizer.exe` (single file) | No |
 | **Latest source (the version this guide describes)** | `skin_customizer.py` | Python 3.10+ (with `tkinter`) and `Pillow` |
 
-> **Version note:** `SkinCustomizer.exe` is a build artifact and is not rebuilt automatically after source fixes. An older exe kept in this folder may not include the dev9 UI simplification and data-safety fixes. Treat the current `skin_customizer.py`, `data/` and `render/` sources as authoritative, and use a packaged exe only after confirming it matches them.
+> **Version note:** The bundled `SkinCustomizer.exe` was rebuilt from the current sources on 2026-12-21 (32,253,568 bytes, SHA-256 `8ECFB0F3F20AEE25C5BB9B3FAB5B3E64190BF26304CCBEE35A7844F91A70ACF9`). It includes the dev9 UI simplification, data-safety fixes, preview optimizations, multi-step history, hitsound editor, standalone `.osk` export, shared preset planning, and the Operation log skin check/diagnostics export. The EXE is a build artifact and is not rebuilt automatically after later source edits; treat `skin_customizer.py`, `data/` and `render/` as authoritative. In a packaged build the skin check warns when the EXE is older than the runtime sources beside it.
 
 **Where to put it:**
 
@@ -615,7 +615,7 @@ Click **`Hitsounds…`** at the bottom right to open a separate window; it adds 
 
 ```
 7912 Skin Customizer/
-  SkinCustomizer.exe    # packaged main program
+  SkinCustomizer.exe    # single-file main program rebuilt from the current sources
   skin_customizer.py    # source
   data/
     note_studio.py      # shapes / palettes / specials / shape JSON import-export / rendering / apply
