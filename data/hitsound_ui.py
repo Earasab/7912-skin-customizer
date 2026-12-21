@@ -38,7 +38,7 @@ class HitsoundEditor:
         self.tree.bind("<Double-Button-1>", lambda _e: self.preview())
         self.detail_var = tk.StringVar(value=t("Select a hitsound."))
         tk.Label(self.win, textvariable=self.detail_var, anchor="w", justify="left", fg="#555",
-                 wraplength=810).pack(fill="x", padx=14, pady=(4, 2))
+                 wraplength=730).pack(fill="x", padx=14, pady=(4, 2))
         bar = tk.Frame(self.win)
         bar.pack(fill="x", padx=14, pady=(4, 12))
         self.replace_btn = tk.Button(bar, text=t("Replace audio…"), command=self.replace,
@@ -53,6 +53,8 @@ class HitsoundEditor:
         tk.Button(bar, text=t("Restore all hitsounds"), command=self.restore_all).pack(side="right")
         tk.Button(bar, text=t("Close"), command=self.close).pack(side="right", padx=(0, 6))
         self.refresh()
+        self.win.update_idletasks()
+        self.win.minsize(max(760, self.win.winfo_reqwidth()), max(460, self.win.winfo_reqheight()))
 
     def _entries(self):
         return {e["key"]: e for e in hs.list_hitsounds(self.app.output_root)}

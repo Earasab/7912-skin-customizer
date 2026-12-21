@@ -24,7 +24,7 @@ This guide only answers player questions: **what is in this skin, how does each 
 | Prebuilt, no Python needed | `SkinCustomizer.exe` (single file) | No |
 | **Latest source (the version this guide describes)** | `skin_customizer.py` | Python 3.10+ (with `tkinter`) and `Pillow` |
 
-> **Version note:** The bundled `SkinCustomizer.exe` was rebuilt from the current sources on 2026-12-21 12:54:06 (32,254,362 bytes, SHA-256 `8F1E1EEB7249C179986F177F31D7246EF29ACA3743695815930B57310C7A8B3F`). It includes the dev9 UI simplification, data-safety fixes, preview optimizations, multi-step history, hitsound editor, standalone `.osk` export, shared preset planning, and the Operation log skin check/diagnostics export. The EXE is a build artifact and is not rebuilt automatically after later source edits; treat `skin_customizer.py`, `data/` and `render/` as authoritative. In a packaged build the skin check warns when the EXE is older than the runtime sources beside it.
+> **Version note:** The bundled `SkinCustomizer.exe` was last built on 2026-12-21 12:54:06 (32,254,362 bytes, SHA-256 `8F1E1EEB7249C179986F177F31D7246EF29ACA3743695815930B57310C7A8B3F`). It includes the dev9 UI simplification, data-safety fixes, preview optimizations, multi-step history, hitsound editor, standalone `.osk` export, shared preset planning, the Operation log skin check/diagnostics export, and the thin-LN draft width fix. **The later source-side window safeguards (main-window minimum size, scrollable Settings with fixed footer, minimum sizes for Hitsounds/preset dialogs) have not yet been repacked into the EXE at the user's request.** Run `skin_customizer.py` from source to use those latest fixes; the packaged skin check warns when the EXE is older than the runtime sources beside it. The EXE is a build artifact and is not rebuilt automatically after later source edits; treat `skin_customizer.py`, `data/` and `render/` as authoritative. In a packaged build the skin check warns when the EXE is older than the runtime sources beside it.
 
 **Where to put it:**
 
@@ -52,6 +52,7 @@ From top to bottom:
 
 - **Below**: one Output (skin root) path line + `Hitsounds…` / `Settings…` / `Restore last backup` buttons. Source and Preset paths moved into Settings instead of occupying three persistent lines. `Hitsounds…` opens a separate hitsound editor window (replace, audition, restore) without adding a top-level tab. `Restore last backup` switches to the rightmost **Operation log** tab; the actual **Restore this backup** button lives there.
 - **At the very bottom**: a one-line status bar — transient notices only (`Ready.` / Applied / Restored / Saved / errors…); the detailed list is on the **Operation log** page.
+- **Window resizing**: the main window can be enlarged but not shrunk below **1024×680**, so tab actions, global buttons and the status bar are not clipped; Tweaks still uses its own page scrollbar at that minimum. `Settings…` defaults to about 600×540 with a **480×320** minimum: language, the three path rows, relocation and settings-file location scroll vertically (always-visible scrollbar, mouse wheel supported), while `Close` is fixed in the footer. `Hitsounds…` has a **760×460** minimum. New/Edit preset dialogs measure their content (at least **440×460**) so `Save` / `Cancel` cannot be squeezed out. The two sticky-head notice dialogs remain non-resizable and size to their content.
 
 > **Changes are only written to the skin after you press the corresponding button.** Just selecting, dragging, or changing the preview = not applied yet.
 >
@@ -630,7 +631,7 @@ Click **`Hitsounds…`** at the bottom right to open a separate window; it adds 
     diagnostics.py      # read-only skin health check and privacy-redacted JSON report
   tests/
     test_*.py           # 56 unit/synthetic regressions: python -X utf8 -m unittest discover -s tests -p "test_*.py"
-    run_acceptance.py   # runs 19 real-Tk acceptance scripts serially (real skin is copied, never written); -k, --verbose, --log-dir
+    run_acceptance.py   # runs 20 real-Tk acceptance scripts serially (real skin is copied, never written); -k, --verbose, --log-dir
   README-zh.md / README-eg.md
   presets/              # presets (travel with the program)
   backup/               # latest/{manifest.json, files/, state.json}, history/<id>/, temporary .pending/

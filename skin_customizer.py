@@ -3323,7 +3323,8 @@ class OperationLogTab(ttk.Frame):
             self.text.tag_configure(name, **cfg)
 
         bar = tk.Frame(self)
-        bar.pack(fill="x", padx=4, pady=(6, 4))
+        # Pack the action bar before the scrollable text/history so shrinking never drops it.
+        bar.pack(side="bottom", fill="x", padx=4, pady=(6, 4), before=hist)
         self.hint = tk.Label(bar, text="", anchor="w", justify="left", fg="#666",
                              font=("Segoe UI", 8))
         self.hint.pack(side="left", fill="x", expand=True)
@@ -3526,6 +3527,8 @@ class App(tk.Tk):
         # 1280x860 + 顶到屏幕上沿：在 2560x1440@150%（工作区 1707x912）下 Notes 页的
         # 预览 / 染色区 / 判定线按钮行都能完整显示，不会被任务栏挡住底部的状态栏。
         self.geometry("1280x860+%d+0" % max(0, (self.winfo_screenwidth() - 1280) // 2))
+        # 1024x680 keeps every tab's primary controls reachable; Tweaks scrolls by design.
+        self.minsize(1024, 680)
         self._build()
 
     def _build(self):
@@ -3783,16 +3786,43 @@ class App(tk.Tk):
     def open_settings(self):
         dlg = tk.Toplevel(self)
         dlg.title(t("Settings"))
-        dlg.geometry("600x440")
+        dlg.geometry("600x540")
+        dlg.minsize(480, 320)
         dlg.transient(self)
         dlg.grab_set()
+
+        # Fixed footer stays visible; only the settings rows scroll when the window is short.
+        footer = tk.Frame(dlg)
+        footer.pack(side="bottom", fill="x")
+        tk.Button(footer, text=t("Close"), command=dlg.destroy).pack(side="right", padx=14, pady=(6, 10))
+        ttk.Separator(dlg, orient="horizontal").pack(side="bottom", fill="x")
+        body = tk.Frame(dlg)
+        body.pack(side="top", fill="both", expand=True)
+        canvas = tk.Canvas(body, highlightthickness=0, bd=0, bg=dlg.cget("bg"))
+        scrollbar = ttk.Scrollbar(body, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        inner = tk.Frame(canvas)
+        inner_id = canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        wrap_labels = []
+
+        def resize_body(event):
+            canvas.itemconfigure(inner_id, width=event.width)
+            wrap = min(520, max(200, event.width - 38))
+            for label in wrap_labels:
+                if label.winfo_exists():
+                    label.configure(wraplength=wrap)
+        canvas.bind("<Configure>", resize_body)
 
         def folder_row(parent, label_text, current, on_change):
             frm = tk.LabelFrame(parent, text=label_text, padx=10, pady=8)
             frm.pack(fill="x", padx=14, pady=(10, 0))
             path_var = tk.StringVar(value=current)
-            tk.Label(frm, textvariable=path_var, wraplength=520, justify="left",
-                     anchor="w").pack(anchor="w", fill="x")
+            lbl = tk.Label(frm, textvariable=path_var, wraplength=520, justify="left", anchor="w")
+            lbl.pack(anchor="w", fill="x")
+            wrap_labels.append(lbl)
             tk.Button(frm, text=t("Change…"),
                       command=lambda: on_change(path_var)).pack(anchor="e", pady=(4, 0))
 
@@ -3838,7 +3868,7 @@ class App(tk.Tk):
             self._build()
             self.set_status(t("Language change takes effect immediately."))
 
-        lang_frame = tk.LabelFrame(dlg, text=t("Language"), padx=10, pady=6)
+        lang_frame = tk.LabelFrame(inner, text=t("Language"), padx=10, pady=6)
         lang_frame.pack(fill="x", padx=14, pady=(10, 0))
         lang_var = tk.StringVar(value=get_lang())
         for code, label in (("en", "English"), ("zh", "中文")):
@@ -3846,29 +3876,32 @@ class App(tk.Tk):
                            command=lambda c=code: apply_language(c)).pack(
                 side="left", padx=(0, 14))
 
-        folder_row(dlg, t("Output (skin root) — edited files are WRITTEN here"),
+        folder_row(inner, t("Output (skin root) — edited files are WRITTEN here"),
                    self.output_root, change_output)
-        folder_row(dlg, t("Source (assets) — materials are READ from here"),
+        folder_row(inner, t("Source (assets) — materials are READ from here"),
                    self.model.root, change_source)
-        folder_row(dlg, t("Presets folder — presets are saved / loaded here"),
+        folder_row(inner, t("Presets folder — presets are saved / loaded here"),
                    self.presets_dir, change_presets)
 
         def do_relocate():
             dlg.destroy()
             self.relocate_paths()
 
-        tk.Button(dlg, text=t("Relocate / re-detect all paths"),
+        tk.Button(inner, text=t("Relocate / re-detect all paths"),
                   command=do_relocate).pack(anchor="w", padx=14, pady=(12, 0))
-        tk.Label(dlg, text=t("Use this after moving the skin folder or this "
-                             "program: re-scans based on the program's current "
-                             "location (asks you to pick a folder if it cannot "
-                             "find one)."),
-                 font=("Segoe UI", 8), fg="#888", wraplength=520,
-                 justify="left").pack(anchor="w", padx=14, pady=(2, 0))
-
-        tk.Label(dlg, text=f"{t('Settings stored at:')}\n{self.settings.path}",
-                 font=("Segoe UI", 8), fg="#888", justify="left").pack(anchor="w", padx=14, pady=(10, 0))
-        tk.Button(dlg, text=t("Close"), command=dlg.destroy).pack(anchor="e", padx=14, pady=(6, 12))
+        relocate_hint = tk.Label(inner, text=t("Use this after moving the skin folder or this "
+                                               "program: re-scans based on the program's current "
+                                               "location (asks you to pick a folder if it cannot "
+                                               "find one)."),
+                                 font=("Segoe UI", 8), fg="#888", wraplength=520,
+                                 justify="left", anchor="w")
+        relocate_hint.pack(anchor="w", fill="x", padx=14, pady=(2, 0))
+        wrap_labels.append(relocate_hint)
+        stored = tk.Label(inner, text=f"{t('Settings stored at:')}\n{self.settings.path}",
+                          font=("Segoe UI", 8), fg="#888", justify="left", anchor="w", wraplength=520)
+        stored.pack(anchor="w", fill="x", padx=14, pady=(10, 12))
+        wrap_labels.append(stored)
+        dlg.bind("<MouseWheel>", lambda e: canvas.yview_scroll(-1 if e.delta > 0 else 1, "units"))
 
     # ---- 统一快照 / 修改入口 / 恢复日志窗口 -------------------------------- #
     def _capture_snapshot(self, tag, label, extra=None):
@@ -4588,6 +4621,8 @@ class PresetTab(ttk.Frame):
         tk.Button(btns, text=t("Save"), command=do_save, bg="#2e7d32",
                   fg="white", width=10).pack(side="left", padx=6)
         tk.Button(btns, text=t("Cancel"), command=dlg.destroy, width=10).pack(side="left")
+        dlg.update_idletasks()
+        dlg.minsize(max(440, dlg.winfo_reqwidth()), max(460, dlg.winfo_reqheight()))
 
     # -- apply / delete ----------------------------------------------------- #
     def apply_selected(self):
