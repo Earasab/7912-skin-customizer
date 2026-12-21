@@ -303,6 +303,18 @@ _ZH = {
     "Runtime diagnostics (recent non-fatal errors)": "运行诊断（最近的非致命错误）",
     "Refreshing may be incomplete; your applied files are unchanged.": "界面刷新可能不完整；已写入的皮肤文件未受影响。",
     "Some refresh steps failed — see Operation log for details.": "部分刷新步骤失败——详见「操作日志」的运行诊断。",
+    "Run skin check": "重新体检", "Export diagnostics…": "导出诊断…", "Skin check": "皮肤体检",
+    "Skin check could not run: %s": "皮肤体检无法运行：%s",
+    "Skin check passed: %d checks, no errors or warnings.": "皮肤体检通过：%d 类检查，无错误或提醒。",
+    "Skin check: %d error(s), %d warning(s) (%d check categories).": "皮肤体检：%d 个错误，%d 个提醒（%d 类检查）。",
+    "Error": "错误", "Warning": "提醒",
+    "The skin check is read-only. Export diagnostics for a redacted JSON report to share with an AI or for troubleshooting.":
+        "体检只读，不改皮肤。遇到问题时点「导出诊断…」生成脱敏 JSON，可发给 AI 或用于排查。",
+    "Save diagnostics report": "保存诊断报告", "Skin diagnostics export failed": "导出诊断失败",
+    "Diagnostics report": "诊断报告",
+    "Diagnostics exported:\n%s\n%.1f KB\n\nKnown personal paths are redacted. Review the JSON before sharing.":
+        "诊断已导出：\n%s\n%.1f KB\n\n已脱敏已知的个人路径；分享前请自行检查 JSON 内容。",
+    "Diagnostics exported: %s": "诊断已导出：%s",
     "Snapshot integrity check failed (checksum mismatch): %s\nRestore is disabled.":
         "快照校验失败（文件内容与备份记录不一致）：%s\n已停止恢复，未改动皮肤。",
     "Snapshot integrity check failed: %s\nRestore is disabled.":

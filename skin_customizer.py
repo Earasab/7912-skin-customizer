@@ -3332,6 +3332,12 @@ class OperationLogTab(ttk.Frame):
             bg="#2e7d32", fg="white", font=("Segoe UI", 10, "bold"), padx=12, pady=4,
             state="disabled")
         self.restore_btn.pack(side="right")
+        self.export_diag_btn = tk.Button(bar, text=t("Export diagnostics…"), command=self.export_diagnostics)
+        self.export_diag_btn.pack(side="right", padx=(0, 6))
+        self.check_btn = tk.Button(bar, text=t("Run skin check"), command=self.run_skin_check)
+        self.check_btn.pack(side="right", padx=(0, 6))
+        self._health = None
+        self._health_error = None
         self.refresh()
 
     @staticmethod
@@ -3349,6 +3355,66 @@ class OperationLogTab(ttk.Frame):
                ("dim", t("Refreshing may be incomplete; your applied files are unchanged."))]
         out += [("warn", "[%s] %s: %s" % (e["time"], e["context"], e["error"])) for e in errs]
         return out
+
+    def _collect_health(self):
+        from data import diagnostics
+        return diagnostics.check_skin(self.app.output_root, getattr(self.app, "snapshots", None), _program_dir())
+
+    def _health_lines(self):
+        if self._health_error:
+            return [("section", t("Skin check")), ("delete", t("Skin check could not run: %s") % self._health_error)]
+        h = self._health
+        if not h:
+            return []
+        s = h.get("summary") or {}
+        if h.get("status") == "ok":
+            out = [("section", t("Skin check")),
+                   ("ok", t("Skin check passed: %d checks, no errors or warnings.") % s.get("checks", 0))]
+        else:
+            out = [("section", t("Skin check")),
+                   ("delete" if s.get("errors") else "warn",
+                    t("Skin check: %d error(s), %d warning(s) (%d check categories).") %
+                    (s.get("errors", 0), s.get("warnings", 0), s.get("checks", 0)))]
+            zh = get_lang() == "zh"
+            for f in h.get("findings") or []:
+                line = "  [%s] %s" % (t("Error") if f.get("severity") == "error" else t("Warning"),
+                                      f.get("message_zh" if zh else "message_en") or f.get("code"))
+                evidence = f.get("evidence") or []
+                if evidence:
+                    line += "  ·  " + ", ".join(str(x) for x in evidence[:6])
+                    if len(evidence) > 6:
+                        line += " …"
+                out.append(("delete" if f.get("severity") == "error" else "warn", line))
+            out.append(("dim", t("The skin check is read-only. Export diagnostics for a redacted JSON report to share with an AI or for troubleshooting.")))
+        return out
+
+    def run_skin_check(self):
+        self.refresh()
+        return self._health
+
+    def export_diagnostics(self):
+        from data import diagnostics
+        try:
+            health = self._collect_health()
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+            path = filedialog.asksaveasfilename(
+                title=t("Save diagnostics report"), defaultextension=".json",
+                initialdir=desktop if os.path.isdir(desktop) else os.path.expanduser("~"),
+                initialfile="7912-skin-diagnostics-%s.json" % stamp,
+                filetypes=[("JSON", "*.json")])
+            if not path:
+                return None
+            result = diagnostics.write_report(self.app, path, health=health, sc=sys.modules[__name__])
+        except Exception as e:
+            messagebox.showerror(t("Skin diagnostics export failed"), str(e))
+            return None
+        self.refresh()
+        self.app.set_status(t("Diagnostics exported: %s") % os.path.basename(result["path"]))
+        messagebox.showinfo(t("Diagnostics report"),
+                            t("Diagnostics exported:\n%s\n%.1f KB\n\nKnown personal paths are redacted. Review the JSON before sharing.") %
+                            (result["path"], result["bytes"] / 1024.0))
+        return result
 
     def _set_lines(self, lines):
         self.text.configure(state="normal")
@@ -3401,8 +3467,14 @@ class OperationLogTab(ttk.Frame):
         manifest = self.app.snapshots.load()
         self._restore_key = self._key(manifest)
         self._refresh_history_list()
+        try:
+            self._health = self._collect_health()
+            self._health_error = None
+        except Exception as e:
+            self._health = None
+            self._health_error = str(e)
         if not manifest:
-            self._set_lines(format_empty_log(t, lang=get_lang()) + self._diagnostic_lines())
+            self._set_lines(format_empty_log(t, lang=get_lang()) + self._diagnostic_lines() + self._health_lines())
             self.hint.configure(text=t("Snapshots are recorded automatically before every operation that can change the skin."))
             self.restore_btn.configure(state="disabled")
             return
@@ -3415,7 +3487,7 @@ class OperationLogTab(ttk.Frame):
                     "state": {"changed": False, "changes": [], "available": False}, "empty": True}
         self._set_lines(format_log(manifest, diff, t, backup_dir=self.app.snapshots.latest_dir,
                                    root_ok=root_ok, current_root=self.app.output_root,
-                                   lang=get_lang(), missing=missing) + self._diagnostic_lines())
+                                   lang=get_lang(), missing=missing) + self._diagnostic_lines() + self._health_lines())
         self.hint.configure(text=t("Snapshot of the state before the last operation. Restore = undo it (and is itself recorded as the next operation)."))
         can_restore = root_ok and not missing and not diff.get("empty", False)
         self.restore_btn.configure(state=("normal" if can_restore else "disabled"))
@@ -3530,13 +3602,31 @@ class App(tk.Tk):
         self.notebook.add(self.tab_log, text=t("Operation log"))
         self.notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
 
+    def _record_runtime_error(self, context, error, traceback_text=""):
+        errors = getattr(self, "_runtime_errors", None)
+        if errors is None:
+            errors = self._runtime_errors = []
+        if len(errors) >= 20:
+            errors.pop(0)
+        errors.append({"time": datetime.now().strftime("%H:%M:%S"), "context": context,
+                       "error": ("%s: %s" % (type(error).__name__, error))[:400],
+                       "exc_type": type(error).__name__, "traceback": traceback_text[-12000:]})
+
     def note_ui_error(self, context, error):
         """Record a caught UI-refresh failure so Operation log can explain stale panels."""
-        if len(getattr(self, "_runtime_errors", None) or []) >= 20:
-            self._runtime_errors.pop(0)
-        self._runtime_errors.append({"time": datetime.now().strftime("%H:%M:%S"), "context": context,
-                                      "error": ("%s: %s" % (type(error).__name__, error))[:400]})
+        import traceback
+        self._record_runtime_error(context, error, "".join(traceback.format_exception(type(error), error, error.__traceback__)))
         self.set_status(t("Some refresh steps failed — see Operation log for details."))
+
+    def report_callback_exception(self, exc, val, tb):
+        """Keep uncaught Tk callback tracebacks for the diagnostics export, then report normally."""
+        import traceback
+        self._record_runtime_error("Tk callback", val, "".join(traceback.format_exception(exc, val, tb)))
+        try:
+            self.set_status(t("Some refresh steps failed — see Operation log for details."))
+        except Exception:
+            pass
+        super().report_callback_exception(exc, val, tb)
 
     def _on_tab_changed(self, _event=None):
         """切到「操作日志」页时刷新（期间若做过操作，切过来就是最新快照）。"""

@@ -586,7 +586,8 @@ Click **`Hitsounds…`** at the bottom right to open a separate window; it adds 
 - **All extra files are removed on restore**: on restore, any file in scope that exists now but not in the snapshot (including files you manually placed there after the operation) is deleted — the "Added files" section of the log lists them one by one; read it before restoring.
 - **Latest + bounded history**: `backup/latest/` still represents the most recent operation, so the original **Restore last backup** behaves as before; `backup/history/` additionally keeps the latest 30 pre-change states. Restoring any historical entry also records the pre-restore state as a new entry, so selecting a newer entry gives multi-step undo **and** redo. Each entry is integrity-checked against its manifest, copy sizes and SHA-256 before restoring; a damaged entry or one belonging to another skin root is refused without touching the current skin. States older than the retained 31st are pruned. An existing `latest` from an older version remains usable, but states it overwrote before upgrading cannot be reconstructed.
 - **Cleared on skin change**: after changing the output root / relocating in Settings, latest, any pending capture and the whole history are cleared (so a backup from skin A is never restored into skin B).
-- **Non-fatal refresh errors are visible**: if a tab switch, preview refresh or log redraw fails, the status bar reports it and the bottom of Operation log shows up to 20 recent diagnostics (time, stage, error). These are UI diagnostics only; they do not change already-written skin files.
+- **Non-fatal refresh errors are visible**: if a tab switch, preview refresh or log redraw fails, or an uncaught Tk callback exception occurs, the status bar reports it and the bottom of Operation log shows up to 20 recent diagnostics (time, stage, error). These are UI diagnostics only; they do not change already-written skin files.
+- **Skin check and diagnostics export**: the bottom of the same page shows the read-only `Skin check` result and a `Run skin check` button. It checks that `skin.ini` parses; Mania-referenced images exist and are readable; `@2x` files have a 1x fallback and double its dimensions; hitsound headers are valid; `tweaks.json` / `state.json` parse; and the latest snapshot is intact. Errors/warnings are listed individually; a clean result is one line. `Export diagnostics…` writes UTF-8 **JSON** (`7912.skin-customizer.diagnostics/1`) containing runtime mode, Python/Pillow/numpy/Tk versions, entry EXE size/time/SHA-256, UI geometry and language, health results, up to 20 recent runtime errors with time/stage/truncated traceback, and recent operation/history summaries. Known program, skin, home and temp roots are replaced with `<PROGRAM>` / `<SKIN>` / `<HOME>` / `<TEMP>` and other host absolute paths with `<HOST_PATH>`. Only the JSON file you choose is written; no audio, images or raw full configs are attached. Review it before sharing.
 
 > A full snapshot is about 206 files / 1 MB (larger after applying Notes palettes / shapes, using legacy Custom Note or generating ring/frame images, and adjusting Combo/Hit). That is what lets restore do "what the log says will be restored, is restored".
 >
@@ -626,8 +627,9 @@ Click **`Hitsounds…`** at the bottom right to open a separate window; it adds 
     hitsound_ui.py      # standalone hitsound editor window
     osk_export.py       # isolated-copy preset application and atomic .osk packaging
     preset_apply.py     # read-only plan/operation order shared by App preset apply and .osk export
+    diagnostics.py      # read-only skin health check and privacy-redacted JSON report
   tests/
-    test_*.py           # 48 unit/synthetic regressions: python -X utf8 -m unittest discover -s tests -p "test_*.py"
+    test_*.py           # 52 unit/synthetic regressions: python -X utf8 -m unittest discover -s tests -p "test_*.py"
     run_acceptance.py   # runs 19 real-Tk acceptance scripts serially (real skin is copied, never written); -k, --verbose, --log-dir
   README-zh.md / README-eg.md
   presets/              # presets (travel with the program)
