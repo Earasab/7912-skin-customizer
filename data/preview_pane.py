@@ -31,6 +31,8 @@ class PreviewPane(ttk.Frame):
         self.status_lbl = tk.Label(status_row, textvariable=app.preview_status_var, anchor="w", justify="left",
                                    fg="#666", font=("Segoe UI", 8), wraplength=240)
         self.status_lbl.pack(side="left", fill="x", expand=True)
+        self.refresh_btn = ttk.Button(self, text=t("Update preview"), command=app._on_manual_preview_refresh, state="disabled")
+        self.refresh_btn.pack(side="bottom", fill="x", padx=4, pady=(0, 4))
         self.canvas = tk.Canvas(self, bg="#16181f", highlightthickness=0, width=390, height=520)
         self.canvas.pack(fill="both", expand=True, padx=4, pady=(0, 4))
         self._traces = [
@@ -42,6 +44,9 @@ class PreviewPane(ttk.Frame):
 
     def _changed(self):
         self.app._on_preview_setting_changed()
+
+    def set_refresh_enabled(self, enabled):
+        self.refresh_btn.configure(state="normal" if enabled else "disabled")
 
     def destroy(self):
         for var, tid in getattr(self, "_trace_vars", []):

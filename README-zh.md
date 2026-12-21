@@ -42,7 +42,7 @@
 窗口从上到下：
 
 - **主窗口 = 上方 5 个一级标签页 + 右侧整个主窗口常驻的预览栏**（标签从左到右：预设 / note 方案 / .ini 编辑器 / 贴图调整 / 操作日志）。右侧不再是 Note 方案页内部的一块固定 7K 预览，而是与一级标签页并列的全局预览 `PreviewPane`：切到任何一级页都看得见；旧的 **`大预览（7K，共用）`** 标题和 **`其他调整项见“贴图调整”标签页`** 脚注都已删除。预览栏顶部只有一套控件：**`键数：`（1–18K，只读下拉）** 与 **`画面比例：`（可选的预置比例或手输）**；竖向分隔条可拖动，初始约占工作区宽度的 25%（250–390 px 夹紧），1024×680 最小窗口下仍给左侧主要页保留约 750 px。
-- **主窗口 = 上方 5 个一级标签页 + 右侧常驻真实 Stable 预览栏。** 标签为预设 / note 方案 / .ini 编辑器 / 贴图调整 / 操作日志。右侧 `PreviewPane` 顶部只有一套 `键数`（1–18K，默认 4K）与 `画面比例`（预置或手输），下面的状态行在实际皮肤页显示 **`Stable · OSU-Toolbox v0.3.3`**。实际已应用皮肤由 vendored 上游 `osu_toolbox.render.renderer.ManiaRenderer` 经其生产成帧顺序 `render_frame_state` 合成 RGB 帧，目标约 30 FPS（本机实测约 27 FPS；单帧上游合成约 5 ms，含 Tk 缩放显示约 9 ms）。状态行右侧 `动画` 可暂停：保留当前真实帧且不再调用渲染器，重新勾选继续。长时间实测工作集没有随帧数增长；它不是 `SkinPreview` 自绘，也不是官方 osu!lazer。1024×680 下右栏仍约 250 px、左侧主要页约 750 px，竖向分隔条可拖动。
+- **主窗口 = 上方 5 个一级标签页 + 右侧常驻真实 Stable 预览栏。** 标签为预设 / note 方案 / .ini 编辑器 / 贴图调整 / 操作日志。右侧 `PreviewPane` 顶部只有一套 `键数`（1–18K，默认 4K）与 `画面比例`（预置或手输），下面的状态行在实际皮肤页显示 **`Stable · OSU-Toolbox v0.3.3`**。实际已应用皮肤由 vendored 上游 `osu_toolbox.render.renderer.ManiaRenderer` 经其生产成帧顺序 `render_frame_state` 合成 RGB 帧，目标约 60 FPS（16 ms 调度；本机实测约 59.5 FPS，上游单帧预热后约 2 ms）。约 144／165 Hz 目标当前 Tk/PhotoImage 显示链达不到：实测极限约 81 FPS、约占单核 54%，瓶颈主要在每帧图像显示与定时器，不是上游合成核心。状态行右侧 `动画` 可暂停：保留当前真实帧且不再调用渲染器，重新勾选继续。20 秒 8,439 帧观察仅 1 个当前 Tk 对象存活，工作集波动 0.49 MB，无随帧数累积迹象；它不是 `SkinPreview` 自绘，也不是官方 osu!lazer。1024×680 下右栏仍约 250 px、左侧主要页约 750 px，竖向分隔条可拖动。
 | 标签页 | 对应档位 | 一句话 |
 |---|---|---|
 | **预设** | 第一档 | 直接选一套现成搭配 |
@@ -307,7 +307,7 @@
 
 - **来源与许可：** [XYboxl/OSU-Toolbox](https://github.com/XYboxl/OSU-Toolbox)，tag `v0.3.3`，commit `616a86536c24c836506eda04c906af671276513e`，Copyright (c) 2026 Difficile，MIT License。随仓库 [vendor/LICENSE-OSU-Toolbox.txt](vendor/LICENSE-OSU-Toolbox.txt)、[vendor/NOTICE-OSU-Toolbox.txt](vendor/NOTICE-OSU-Toolbox.txt) 与逐文件 SHA-256 清单 [vendor/OSU-Toolbox-v0.3.3.files.json](vendor/OSU-Toolbox-v0.3.3.files.json)。
 - **复用了什么：** `vendor/osu_toolbox/` 中 18 个上游 Python 源码文件保持原样（渲染器、皮肤 ini/资源解析、legacy 常量与数学、mania 时间线、纯成帧函数 `video/ffmpeg.py` 等）。未引入其 GUI、WebView、转谱、变速、回放编辑或外部 FFmpeg 可执行文件；预览不写文件、不生成视频。
-- **适配层：** `render/stable_toolbox_preview.py` 按当前皮肤目录/键数/比例加载上游渲染器，为未应用草稿构造临时投影根（复制运行所需皮肤视图、覆盖候选图片和暂存 ini，随后在切换成品或关闭时销毁），并提供内置演示动作状态；`data/stable_preview.py` 约每 24 ms 调度一帧（实测约 27 FPS），草稿变更防抖 180 ms，然后同步重建一次上游渲染器（本机约 0.86 秒，期间主线程会等待）。像素完全由上游完成，测试核对成品、图片草稿、ini 草稿与直接调用结果，并验证真实皮肤哈希不变。
+- **适配层：** `render/stable_toolbox_preview.py` 按当前皮肤目录/键数/比例加载上游渲染器，为未应用草稿构造临时投影根（复制运行所需皮肤视图、覆盖候选图片和暂存 ini，随后在切换成品或关闭时销毁），并提供内置演示动作状态；`data/stable_preview.py` 实际成品动画约每 16 ms 调度一帧（实测约 59.5 FPS）。**未应用草稿更新改为手动：** 调整候选、颜色、几何、Tweaks 内嵌 Note 或 INI 时只标脏并启用预览栏下方 `更新预览` 按钮，不自动重建；点击后同步重建一次上游渲染器（本机约 0.86 秒，期间主线程会等待），完成后播放最新真实草稿。切换回已应用成品/清空草稿仍自动刷新成品。像素完全由上游完成，测试核对成品、图片草稿、ini 草稿与直接调用结果，并验证真实皮肤哈希不变。
 - **依赖：** pygame 2.6.1（LGPLv2.1，原文在 `vendor/pygame-licenses/`，元数据在 `vendor/pygame-2.6.1.dist-info/METADATA`）已裁剪文档、测试、头文件和类型存根后随包，仅作离屏 Surface 图像处理；仍需要 numpy/Pillow。后端错误会在预览栏直接报错，绝不悄悄退回 Pillow。
 - **适用范围：** 本轮所有常驻预览（实际皮肤、Note 候选／九格草稿、Tweaks 内嵌 Note 草稿、INI 暂存）均用 Stable legacy 后端。尚未接入官方 lazer 或导入 `.osu/.osr` 回放播放；演示动作用于检查皮肤，不是实机成绩验证。Lazer 留待后续。
 

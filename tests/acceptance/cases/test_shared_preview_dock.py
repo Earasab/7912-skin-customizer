@@ -5,7 +5,7 @@ from pathlib import Path as _Path
 D = str(_Path(__file__).resolve().parents[3]); R = str(_Path(__file__).resolve().parents[4]); sys.path.insert(0, D)
 import skin_customizer as sc
 from data.i18n import set_lang, get_lang
-from data.stable_preview import STABLE_STATUS, STABLE_DRAFT_STATUS_ZH, STABLE_DRAFT_STATUS_EN
+from data.stable_preview import STABLE_STATUS, STABLE_DRAFT_STATUS_ZH, STABLE_DRAFT_STATUS_EN, STALE_STATUS_ZH, STALE_STATUS_EN
 
 fails = []
 def check(cond, msg):
@@ -25,6 +25,10 @@ def wait_for(app, pred, seconds=5.0):
         if pred(): return True
         time.sleep(.03)
     return bool(pred())
+def refresh_draft(app):
+    if app._stable_preview._pending is not None:
+        check(str(app._preview_pane.refresh_btn.cget("state")).endswith("normal"), "Update preview button is enabled while a draft is stale")
+        app._preview_pane.refresh_btn.invoke()
 def stable_live(app, keys=None, aspect=None, draft=False):
     dock = app._stable_preview; r = dock.backend._renderer; c = app.preview_canvas
     if not (dock.active and r is not None and dock._photo is not None and len(c.find_all()) == 1): return False
@@ -57,8 +61,9 @@ try:
     for name, tab in (("预设", app.tab_preset), ("note 方案", ws), (".ini 编辑器", ink), ("贴图调整", tw), ("操作日志", app.tab_log)):
         app.notebook.select(tab); settle(app, .38)
         if tab is ws:
-            live = wait_for(app, lambda: stable_live(app, 4, 16/9, draft=True))
-            detail = "real Stable renderer active on projected unsaved draft"
+            settle(app, .15); stale = app._stable_preview.last_status == (STALE_STATUS_ZH if get_lang()=="zh" else STALE_STATUS_EN) and app._stable_preview._pending is not None
+            refresh_draft(app); live = wait_for(app, lambda: stable_live(app, 4, 16/9, draft=True))
+            detail = "edit-only marks stale without rendering; Update preview renders real Stable draft" if stale else "manual draft refresh missing"
         else:
             live = wait_for(app, lambda: stable_live(app, 4, 16/9))
             detail = "real Stable renderer active"
@@ -75,19 +80,21 @@ try:
 
     print("== 3. Note 方案直接选 4K/7K 并看候选；改 5:4 立刻按新比例重画 ==")
     app.notebook.select(ws); settle(app, .7)
-    app.preview_keys_var.set("4")
+    app.preview_keys_var.set("4"); settle(app,.15); refresh_draft(app)
     check(wait_for(app, lambda: stable_live(app, 4, 16/9, draft=True)) and nt._preview_keys == 4 and app._shared_preview_mode == "notes", "Note candidate follows dock Keys=4 through real Stable rendering, not hard-coded 7K or Pillow")
     dock = app._stable_preview
     check(bool(dock._draft.get("images")) and dock.backend.last_effective_root != os.path.abspath(skin), "candidate PNGs are projected into a private temp skin; renderer reads that projected root")
-    app.preview_keys_var.set("7")
+    app.preview_keys_var.set("7"); settle(app,.15); refresh_draft(app)
     check(wait_for(app, lambda: stable_live(app, 7, 16/9, draft=True)) and app.preview_keys_var.get() == "7", "changing dock to 7K rebuilds the Stable renderer on the same candidate draft")
-    app.aspect_var.set("5:4")
+    app.aspect_var.set("5:4"); settle(app,.15); refresh_draft(app)
     check(wait_for(app, lambda: stable_live(app, 7, 1.25, draft=True)), "Note candidate immediately uses real Stable output at dock's 5:4 ratio")
 
     print("== 4. 切到 .ini 编辑器沿用同一个 7K / 5:4；未应用草稿只在该页参与预览 ==")
     app.notebook.select(ink); settle(app, .8)
     check(app._shared_preview_mode == "ini" and ink._keys() == 7 and wait_for(app, lambda: stable_live(app, 7, 1.25)), "INI editor with no pending edits shows the applied skin through the real Stable renderer at 7K / 5:4")
-    ink._pending["HitPosition"] = "430"; ink.render()
+    ink._pending["HitPosition"] = "430"; ink.render(); settle(app,.15)
+    check(app._stable_preview._pending is not None and app._stable_preview.active is False, "INI editing only marks preview stale; no renderer rebuild yet")
+    refresh_draft(app)
     check(wait_for(app, lambda: stable_live(app, 7, 1.25, draft=True)) and app._stable_preview._draft.get("ini", {}).get("HitPosition") == "430", "INI pending HitPosition is rendered by Stable from a private projected skin.ini and marked unsaved draft")
     temp_ini = open(os.path.join(app._stable_preview.backend.last_effective_root, "skin.ini"), encoding="utf-8").read()
     check("HitPosition: 430" in temp_ini and ink.preview.ini.mania_for(7).get("HitPosition") != "430", "only the temporary draft ini carries 430; the real skin and editor baseline remain unwritten")
@@ -100,12 +107,13 @@ try:
         check(app._shared_preview_mode == "actual" and not ink.preview.note_overrides and wait_for(app, lambda: stable_live(app, 7, 1.25)), "%s requests the applied skin: real Stable frame, no Note overrides or Pillow draft" % name)
     app.aspect_var.set("16:10")
     check(wait_for(app, lambda: stable_live(app, 7, 1.6)) and app.preview_canvas.winfo_ismapped(), "ratio change while on another tab rebuilds the upstream renderer for 16:10")
-    app.notebook.select(ws); settle(app, .8)
-    check(wait_for(app, lambda: stable_live(app, 7, 1.6, draft=True)) and app.preview_keys_var.get() == "7", "returning to Notes keeps the same dock ratio and key count for its real Stable draft render")
+    app.notebook.select(ws); settle(app, .3); refresh_draft(app)
+    check(wait_for(app, lambda: stable_live(app, 7, 1.6, draft=True)) and app.preview_keys_var.get() == "7", "returning to Notes keeps the same dock ratio and key count; Update preview rebuilds its real Stable draft")
 
     print("== 6. Tweaks 里的自定义 Note 草稿也路由到同一画布；切走后恢复实际成品 ==")
     app.notebook.select(tw); settle(app, .6)
     ws.schedule_designer_preview(); settle(app, .9)
+    settle(app,.15); refresh_draft(app)
     check(app._shared_preview_mode == "notes" and wait_for(app, lambda: stable_live(app, 7, 1.6, draft=True)) and bool(app._stable_preview._draft.get("images")), "editing the Note draft embedded in Tweaks renders its candidate images through Stable, marked as unsaved draft")
     app.notebook.select(app.tab_preset)
     check(wait_for(app, lambda: stable_live(app, 7, 1.6)) and app._shared_preview_mode == "actual" and not ink.preview.note_overrides, "leaving Tweaks restores the applied-skin Stable renderer; no sticky candidate")

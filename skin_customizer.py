@@ -3697,6 +3697,9 @@ class App(tk.Tk):
     def show_stable_preview(self, canvas, keys, draft=None):
         self._stable_preview.show(canvas, self.output_root, keys, self.preview_aspect_value(), draft=draft)
 
+    def _on_manual_preview_refresh(self):
+        self._stable_preview.refresh_pending()
+
     def _on_preview_animation_toggle(self):
         if self.preview_anim_var.get():
             self._stable_preview.resume()

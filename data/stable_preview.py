@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Drive the Stable OSU-Toolbox backend on the persistent Tk canvas."""
+import os
 import time
 import tkinter as tk
 
@@ -8,11 +9,12 @@ from PIL import Image, ImageTk
 from data.i18n import get_lang
 from render.stable_toolbox_preview import StableToolboxBackend
 
-FRAME_INTERVAL_MS = 24
-DRAFT_DEBOUNCE_MS = 180
+FRAME_INTERVAL_MS = 16
 STABLE_STATUS = "Stable · OSU-Toolbox v0.3.3"
 STABLE_DRAFT_STATUS_ZH = "Stable · OSU-Toolbox v0.3.3 · 未应用草稿"
 STABLE_DRAFT_STATUS_EN = "Stable · OSU-Toolbox v0.3.3 · unsaved draft"
+STALE_STATUS_ZH = "草稿已修改 · 点击下方“更新预览”"
+STALE_STATUS_EN = "Draft changed · click “Update preview” below"
 
 
 class StablePreviewDock:
@@ -25,6 +27,9 @@ class StablePreviewDock:
         self._photo = None
         self._started = 0.0
         self._draft = None
+        self._pending = None
+        self._shown_draft = None
+        self._draft_params = None
         self.last_status = STABLE_STATUS
 
     def _cancel(self):
@@ -37,6 +42,7 @@ class StablePreviewDock:
 
     def stop(self):
         self.active = False
+        self._pending = None
         self._cancel()
         self._photo = None
 
@@ -77,19 +83,53 @@ class StablePreviewDock:
         except tk.TclError:
             pass
 
+    def _refresh_button(self, enabled):
+        pane = getattr(self.app, "_preview_pane", None)
+        if pane is not None and hasattr(pane, "set_refresh_enabled"):
+            pane.set_refresh_enabled(enabled)
+
     def show(self, canvas, root, keys, aspect, draft=None):
-        reschedule_draft = bool(draft is not None and self.canvas is canvas and draft != self._draft)
+        if draft is not None:
+            params = (canvas, os.path.abspath(root), int(keys), float(aspect))
+            if self.active and self._draft_params == params and self._shown_draft == draft and draft == self._draft:
+                return
+            self._cancel()
+            self.active = False
+            self.canvas = canvas
+            self._pending = (canvas, root, keys, aspect, draft)
+            text = STALE_STATUS_ZH if get_lang() == "zh" else STALE_STATUS_EN
+            self._set_status(text)
+            self._refresh_button(True)
+            return
+        self._pending = None
+        self._cancel()
+        self.active = True
+        self.canvas = canvas
+        self._draft = None
+        self._started = time.monotonic()
+        self._refresh_button(False)
+        self._set_status(STABLE_STATUS)
+        if self._draw_once() and self.active:
+            self._after = canvas.after(FRAME_INTERVAL_MS, self._tick)
+
+    def refresh_pending(self):
+        """User-requested synchronous Stable rebuild of the latest unsaved draft."""
+        request = self._pending
+        if request is None:
+            return
+        canvas, root, keys, aspect, draft = request
+        self._pending = None
+        self._refresh_button(False)
         self._cancel()
         self.active = True
         self.canvas = canvas
         self._draft = draft
+        self._shown_draft = draft
+        self._draft_params = (canvas, os.path.abspath(root), int(keys), float(aspect))
         self._started = time.monotonic()
-        if reschedule_draft:
-            self._after = canvas.after(DRAFT_DEBOUNCE_MS, self._tick)
-        else:
-            self._set_status(self._label())
-            if self._draw_once() and self.active:
-                self._after = canvas.after(FRAME_INTERVAL_MS, self._tick)
+        self._set_status(self._label())
+        if self._draw_once() and self.active:
+            self._after = canvas.after(FRAME_INTERVAL_MS, self._tick)
 
     def _draw_once(self):
         if not self.active or self.canvas is None:
