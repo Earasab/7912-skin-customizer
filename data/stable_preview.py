@@ -9,7 +9,7 @@ from PIL import Image, ImageTk
 from data.i18n import get_lang
 from render.stable_toolbox_preview import StableToolboxBackend
 
-FRAME_INTERVAL_MS = 16
+FRAME_INTERVAL_MS = 10
 STABLE_STATUS = "Stable · OSU-Toolbox v0.3.3"
 STABLE_DRAFT_STATUS_ZH = "Stable · OSU-Toolbox v0.3.3 · 未应用草稿"
 STABLE_DRAFT_STATUS_EN = "Stable · OSU-Toolbox v0.3.3 · unsaved draft"
@@ -30,7 +30,26 @@ class StablePreviewDock:
         self._pending = None
         self._shown_draft = None
         self._draft_params = None
+        self._high_res_timer = False
         self.last_status = STABLE_STATUS
+
+    def _begin_timing(self):
+        if not self._high_res_timer:
+            try:
+                import ctypes
+                if ctypes.windll.winmm.timeBeginPeriod(1) == 0:
+                    self._high_res_timer = True
+            except (AttributeError, OSError):
+                pass
+
+    def _end_timing(self):
+        if self._high_res_timer:
+            self._high_res_timer = False
+            try:
+                import ctypes
+                ctypes.windll.winmm.timeEndPeriod(1)
+            except (AttributeError, OSError):
+                pass
 
     def _cancel(self):
         if self._after is not None and self.canvas is not None:
@@ -44,6 +63,7 @@ class StablePreviewDock:
         self.active = False
         self._pending = None
         self._cancel()
+        self._end_timing()
         self._photo = None
 
     def invalidate(self):
@@ -55,12 +75,14 @@ class StablePreviewDock:
 
     def pause(self):
         self._cancel()
+        self._end_timing()
 
     def resume(self):
         if not self.active or self.canvas is None or not self.app.preview_anim_var.get():
             return
         self._cancel()
         self._started = time.monotonic()
+        self._begin_timing()
         try:
             if self.canvas.winfo_exists():
                 self._after = self.canvas.after(0, self._tick)
@@ -107,6 +129,7 @@ class StablePreviewDock:
         self.canvas = canvas
         self._draft = None
         self._started = time.monotonic()
+        self._begin_timing()
         self._refresh_button(False)
         self._set_status(STABLE_STATUS)
         if self._draw_once() and self.active:
@@ -127,6 +150,7 @@ class StablePreviewDock:
         self._shown_draft = draft
         self._draft_params = (canvas, os.path.abspath(root), int(keys), float(aspect))
         self._started = time.monotonic()
+        self._begin_timing()
         self._set_status(self._label())
         if self._draw_once() and self.active:
             self._after = canvas.after(FRAME_INTERVAL_MS, self._tick)
@@ -176,3 +200,4 @@ class StablePreviewDock:
         except tk.TclError:
             self.active = False
             self._after = None
+            self._end_timing()
