@@ -1,14 +1,17 @@
 # -*- coding: utf-8 -*-
-"""舞台灯光：只改 skin.ini 的 ColourLight# / StageLight，不改贴图。
+"""舞台灯光：ColourLight# 提供逐列 RGB，实际透明度由受管的 StageLight 贴图烘焙。
 
-* ColourLight# 是每列一个 RGBA；RGB 自动跟随当前已应用的 Tap 配色（1/2/S），
-  alpha 是全列共用的透明度。
-* 环形判定线模式只保留 alpha=0（舞台灯光隐藏）；改回横线时恢复此前透明度。
-* 期望透明度存在 tweaks.json 的 stage_light.opacity（0..1），用来跨环形模式记忆；
-  尚未保存过时默认 50%。
+osu! stable 会使用 ColourLight 的 RGB，但不能靠其第四个 alpha 值关闭灯光：alpha=0 时
+满 alpha 的基准光束仍会亮。因此基准图 mania-stage-light-full.png 保持只读，软件将它
+按所需透明度缩放 alpha 后写到根目录 mania-stage-light-baked.png，并让 StageLight 指向它。
+环形判定线烘焙全透明光束；横线按 tweaks.json 记忆的 opacity 恢复。ColourLight alpha
+固定写 255，避免其他渲染器再次相乘。
 """
 
+import io
 import os
+
+from PIL import Image
 
 from data.ini_model import SkinIni
 from data import note_studio as ns
@@ -16,7 +19,8 @@ from data import tweaks as tw
 from data import column_colors as cc
 
 TAP_TYPES = ("1", "2", "S")
-STAGE_LIGHT_IMAGE = "mania-stage-light-full"
+STAGE_LIGHT_FULL = "mania-stage-light-full"
+STAGE_LIGHT_IMAGE = "mania-stage-light-baked"
 DEFAULT_RGB = (55, 255, 255)
 DEFAULT_OPACITY = 0.5
 
@@ -100,8 +104,47 @@ def save_opacity(root, opacity):
     tw.save_tweaks(root, data)
 
 
+def _baked_path(root):
+    return os.path.join(root, STAGE_LIGHT_IMAGE + ".png")
+
+
+def _baked_png(root, alpha):
+    source = os.path.join(root, STAGE_LIGHT_FULL + ".png")
+    with Image.open(source) as raw:
+        im = raw.convert("RGBA")
+    level = max(0, min(255, int(alpha)))
+    r, g, b, a = im.split()
+    a = a.point(lambda v: int(round(v * level / 255.0)))
+    buf = io.BytesIO()
+    Image.merge("RGBA", (r, g, b, a)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _write_baked_stage_light(root, alpha):
+    """把基准光束烘焙成真正带透明度的根目录贴图；返回是否新写/更新。"""
+    data = _baked_png(root, alpha)
+    target = _baked_path(root)
+    try:
+        with open(target, "rb") as f:
+            if f.read() == data:
+                return False
+    except OSError:
+        pass
+    tmp = target + ".tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, target)
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return True
+
+
 def current_opacity(root):
-    """skin.ini 里当前第一个 ColourLight# 的 alpha → 0..1；没有则 None。"""
+    """实际受管光束的透明度（取烘焙贴图最大 alpha）；尚未烘焙时兼容读取旧 ColourLight。"""
     path = os.path.join(root, "skin.ini")
     if not os.path.isfile(path):
         return None
@@ -109,7 +152,14 @@ def current_opacity(root):
         ini = SkinIni.load(path)
     except Exception:
         return None
-    for sec in ini.mania_sections():
+    secs = ini.mania_sections()
+    if any(sec.get("StageLight") == STAGE_LIGHT_IMAGE for sec in secs) and os.path.isfile(_baked_path(root)):
+        try:
+            with Image.open(_baked_path(root)) as im:
+                return im.convert("RGBA").getchannel("A").getextrema()[1] / 255.0
+        except Exception:
+            pass
+    for sec in secs:
         k = _keys(sec)
         if not k:
             continue
@@ -130,7 +180,7 @@ def _set_colour(sec, index, rgb, alpha):
 
 
 def apply_stage_light(root, opacity, tap_colors, mode="line", dry_run=False):
-    """按 Tap 配色重写全部 [Mania] 的 ColourLight#；alpha 为全列共享透明度。"""
+    """按 Tap 配色写逐列 RGB，并把实际透明度烘焙进受管 StageLight 贴图。"""
     opacity = _opacity(opacity)
     path = os.path.join(root, "skin.ini")
     if dry_run or not os.path.isfile(path):
@@ -141,31 +191,38 @@ def apply_stage_light(root, opacity, tap_colors, mode="line", dry_run=False):
     effective = 0 if mode == "ring" else int(round(opacity * 255.0))
     ini = SkinIni.load(path)
     mode_4k = cc.mode_for_ini(ini)
-    changed = False
     sections = 0
+    planned = []
     for sec in ini.mania_sections():
         k = _keys(sec)
         if not k:
             continue
         types = _column_types(k, mode_4k)
+        colours = []
         for i in range(k):
             rgb = tap_colors.get(str(types[i]))
             if not rgb:
                 raise ValueError("Missing Tap colour for column %d (%dK)." % (i + 1, k))
-            changed = _set_colour(sec, i, rgb, effective) or changed
-        if (os.path.isfile(os.path.join(root, STAGE_LIGHT_IMAGE + ".png"))
-                and sec.get("StageLight") != STAGE_LIGHT_IMAGE):
+            colours.append(rgb)
+        planned.append((sec, colours))
+        sections += 1
+    baked_written = _write_baked_stage_light(root, effective)
+    changed = False
+    for sec, colours in planned:
+        for i, rgb in enumerate(colours):
+            changed = _set_colour(sec, i, rgb, 255) or changed
+        if sec.get("StageLight") != STAGE_LIGHT_IMAGE:
             sec.set("StageLight", STAGE_LIGHT_IMAGE)
             changed = True
-        sections += 1
     if changed:
         ini.save(path)
+    written = (["skin.ini"] if changed else []) + ([STAGE_LIGHT_IMAGE + ".png"] if baked_written else [])
     return {"ok": True, "sections": sections, "opacity": opacity, "mode": mode,
-            "alpha": effective, "written": ["skin.ini"] if changed else []}
+            "alpha": effective, "written": written}
 
 
 def sync_for_judge_mode(root, mode, dry_run=False):
-    """判定线模式变化时同步 ColourLight alpha：环形=0，横线=恢复记住的透明度。"""
+    """切换判定线时重烘焙光束：环形=全透明，横线=按记住的不透明度恢复。"""
     if dry_run:
         return {"ok": True, "dry_run": True, "mode": mode, "written": []}
     path = os.path.join(root, "skin.ini")
@@ -185,6 +242,7 @@ def sync_for_judge_mode(root, mode, dry_run=False):
         target = int(round(saved * 255.0))
     else:
         return {"ok": True, "mode": mode, "written": []}
+    baked_written = _write_baked_stage_light(root, target)
     changed = False
     for sec in ini.mania_sections():
         k = _keys(sec)
@@ -193,8 +251,11 @@ def sync_for_judge_mode(root, mode, dry_run=False):
         for i in range(k):
             raw = sec.get("ColourLight%d" % (i + 1))
             rgb = _rgba(raw)[:3] if raw else DEFAULT_RGB
-            changed = _set_colour(sec, i, rgb, target) or changed
+            changed = _set_colour(sec, i, rgb, 255) or changed
+        if sec.get("StageLight") != STAGE_LIGHT_IMAGE:
+            sec.set("StageLight", STAGE_LIGHT_IMAGE)
+            changed = True
     if changed:
         ini.save(path)
-    return {"ok": True, "mode": mode, "alpha": target,
-            "written": ["skin.ini"] if changed else []}
+    written = (["skin.ini"] if changed else []) + ([STAGE_LIGHT_IMAGE + ".png"] if baked_written else [])
+    return {"ok": True, "mode": mode, "alpha": target, "written": written}

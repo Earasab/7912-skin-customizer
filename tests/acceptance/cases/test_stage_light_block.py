@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path as _Path
-"""舞台灯光区块：判定线样式下方；自动识别当前已应用 Tap 配色（不用 H）；全列共享透明度；改 ini 数值；环形模式自动 alpha=0 并恢复。"""
+"""舞台灯光区块：判定线样式下方；自动识别当前已应用 Tap 配色（不用 H）；全列共享真实贴图透明度；改受管 StageLight PNG；环形模式全透明并恢复。"""
 import os, re, hashlib, shutil, sys, tempfile, time
 D = str(_Path(__file__).resolve().parents[3]); R = str(_Path(__file__).resolve().parents[4])
 sys.path.insert(0, D)
@@ -11,6 +11,7 @@ from data import tweaks as tweaks_mod
 from data import stage_light as sl
 from data import column_colors as cc
 from data.ini_model import SkinIni
+from PIL import Image
 
 fails = []
 def check(cond, msg):
@@ -21,6 +22,9 @@ def walk(w):
         yield c; yield from walk(c)
 def rgba(s):
     return tuple(int(float(x)) for x in str(s).split(','))
+def baked_max(root=None):
+    with Image.open(os.path.join(root or skin, sl.STAGE_LIGHT_IMAGE + ".png")) as im:
+        return im.convert("RGBA").getchannel("A").getextrema()[1]
 tmp = tempfile.mkdtemp(prefix="stage-light-block-test-")
 msgs = []
 for name in ("showinfo", "showwarning", "showerror"):
@@ -76,7 +80,7 @@ try:
     check("note 1" in sw["1"] and "#ffffff" in sw["1"] and "note 2" in sw["2"] and "#40cfff" in sw["2"] and "note S" in sw["S"] and "#ffcf40" in sw["S"], "swatches show auto Tap colours 1/2/S: %r" % sw)
     check(abs(float(tw._sl_opacity.get()) - 50.0) < 0.01, "initial line-mode opacity defaults to 50% when no opacity was saved before")
     check(abs(tweaks_mod.load_tweaks(skin).get("stage_light", {}).get("opacity", -1) - 0.5) < 1e-6, "default 50% is saved as stage_light.opacity 0.5")
-    check(all(rgba(s.get("ColourLight1"))[3] == 128 for s in SkinIni.load(os.path.join(skin, "skin.ini")).mania_sections()), "first default launch writes alpha 128 (50%) to every section")
+    check(baked_max() == 128 and all(rgba(s.get("ColourLight1"))[3] == 255 for s in SkinIni.load(os.path.join(skin, "skin.ini")).mania_sections()), "first default launch bakes real texture alpha 128 (50%) and leaves ColourLight fourth field at 255")
     check("横线" in tw._sl_mode_hint.cget("text") and "生效" in tw._sl_mode_hint.cget("text"), "line mode hint says stage light is active")
     # set opacity to 60 and Apply
     tw._sl_opacity.set(60.0); app.update(); tw.apply_stage_light(); app.update(); time.sleep(.2); app.update()
@@ -95,19 +99,19 @@ try:
                 missing.append((k,i)); continue
             got = rgba(raw)
             if got[:3] != expected[(k,i)]: bad.append((k,i,got[:3],expected[(k,i)]))
-            if got[3] != 153: bad_alpha.append((k,i,got[3]))
-    check(not missing and not bad and not bad_alpha, "all 18 sections/columns wrote Tap colours with shared alpha 153 (60%%): missing=%d bad=%d alpha=%d" % (len(missing),len(bad),len(bad_alpha)))
+            if got[3] != 255: bad_alpha.append((k,i,got[3]))
+    check(not missing and not bad and not bad_alpha, "all 18 sections/columns wrote Tap RGB with fourth field 255; actual baked alpha is 153 (60%%): missing=%d bad=%d bad-fourth=%d" % (len(missing),len(bad),len(bad_alpha)))
     s4 = ini.mania_for(4); s3 = ini.mania_for(3); s7 = ini.mania_for(7)
-    check([rgba(s4.get("ColourLight%d"%i)) for i in (1,2,3,4)] == [(255,255,255,153),(255,255,255,153),(64,207,255,153),(64,207,255,153)], "4K uses the skin's [1,1,2,2] mapping (Tap 1/1/2/2)")
-    check(rgba(s3.get("ColourLight1"))==(255,255,255,153) and rgba(s3.get("ColourLight2"))==(255,207,64,153) and rgba(s3.get("ColourLight3"))==(64,207,255,153), "3K maps 1/S/2 with Tap colours")
-    check(rgba(s7.get("ColourLight4")) == (255,207,64,153), "7K centre S column uses Tap S (#ffcf40), not LN SH (#ffbf00)")
+    check([rgba(s4.get("ColourLight%d"%i)) for i in (1,2,3,4)] == [(255,255,255,255),(255,255,255,255),(64,207,255,255),(64,207,255,255)], "4K uses the skin's [1,1,2,2] mapping (Tap 1/1/2/2)")
+    check(rgba(s3.get("ColourLight1"))==(255,255,255,255) and rgba(s3.get("ColourLight2"))==(255,207,64,255) and rgba(s3.get("ColourLight3"))==(64,207,255,255), "3K maps 1/S/2 with Tap colours")
+    check(rgba(s7.get("ColourLight4")) == (255,207,64,255) and baked_max() == 153, "7K centre S column uses Tap S (#ffcf40), not LN SH (#ffbf00)")
     check(rgba(s4.get("ColourLight3"))[:3] != hcol["2"], "light colour for 2-column comes from Tap 2 (#40cfff), not LN 2H (#00bfff)")
-    check(all(sec.get("StageLight") == "mania-stage-light-full" for sec in secs), "all [Mania] sections now point StageLight at the full-alpha baseline texture")
+    check(all(sec.get("StageLight") == "mania-stage-light-baked" for sec in secs) and baked_max() == 153, "all [Mania] sections point StageLight at the managed baked texture with real max alpha 153")
     check(abs((tweaks_mod.load_tweaks(skin).get("stage_light") or {}).get("opacity", -1) - 0.6) < 1e-6, "desired opacity 0.6 saved in tweaks.json")
     check("已应用舞台灯光" in app.status.get() and "60" in app.status.get(), "status reports stage light applied at 60%%: %r" % app.status.get())
     ini2 = SkinIni.load(os.path.join(skin, "skin.ini"))
     check([s.get("HitPosition") for s in ini2.mania_sections()] == old_hit and [s.get("LightPosition") for s in ini2.mania_sections()] == old_lp, "HitPosition/LightPosition untouched by stage light Apply")
-    check(all(hashlib.sha256(open(os.path.join(skin, f),'rb').read()).hexdigest()==img_hashes[f] for f in img_hashes), "stage light Apply changes ini values only; both stage light PNGs are byte-identical")
+    check(all(hashlib.sha256(open(os.path.join(skin, f),'rb').read()).hexdigest()==img_hashes[f] for f in img_hashes), "stage light Apply keeps both shipped baseline PNGs byte-identical; only the managed baked PNG and ini change")
     check(not [m for m in msgs if m[0] in ("showerror","showwarning")], "no warning/error dialog during stage light apply")
 
     print("== 3. 切到环形模式：舞台灯光自动 alpha=0、滑块 0 且禁用；切回横线恢复 60% ==")
@@ -116,8 +120,9 @@ try:
     ini_r = SkinIni.load(os.path.join(skin, "skin.ini"))
     ra = [(int(s.get("Keys")), i, rgba(s.get("ColourLight%d" % (i+1)))[3], rgba(s.get("ColourLight%d" % (i+1)))[:3]) for s in ini_r.mania_sections() for i in range(int(s.get("Keys")))]
     # Only check columns that exist (all do)
-    check(all(a[2] == 0 for a in ra), "ring mode forces every ColourLight# alpha to 0 across all sections (sections=%d)" % len(ra))
-    check(all(got[3] == 0 for got in [rgba(s.get("ColourLight1")) for s in ini_r.mania_sections()]), "first column alpha 0 in every section")
+    check(all(a[2] == 255 for a in ra), "ring mode leaves ColourLight# fourth field at 255 (it is not the off switch) across all sections (sections=%d)" % len(ra))
+    check(baked_max() == 0 and all(s.get("StageLight") == "mania-stage-light-baked" for s in ini_r.mania_sections()), "ring mode hides light for real: every pixel of baked StageLight alpha is 0")
+    check(sl.current_opacity(skin) == 0.0, "measured actual opacity is 0 in every ring section")
     check(float(tw._sl_opacity.get()) == 0.0 and str(tw._sl_opacity_sc.cget("state")) == "disabled", "stage light block shows opacity 0 and disables the slider in ring mode")
     check("环形" in tw._sl_mode_hint.cget("text") and "隐藏" in tw._sl_mode_hint.cget("text"), "ring mode hint says stage light hidden automatically")
     check(abs(sl.get_saved_opacity(skin) - 0.6) < 1e-6, "desired opacity 0.6 remains remembered while hidden")
@@ -125,7 +130,7 @@ try:
     check(sc.current_judge_style(skin) == "line", "judgement line style switched back to line")
     ini_l = SkinIni.load(os.path.join(skin, "skin.ini"))
     la = [rgba(s.get("ColourLight%d" % (i+1))) for s in ini_l.mania_sections() for i in range(int(s.get("Keys")))]
-    check(all(a[3] == 153 for a in la), "line mode restores shared alpha 153 (60%) to every ColourLight")
+    check(all(a[3] == 255 for a in la) and baked_max() == 153, "line mode restores real baked alpha 153 (60%); ColourLight fourth field remains 255")
     check(abs(float(tw._sl_opacity.get()) - 60.0) < 0.01 and str(tw._sl_opacity_sc.cget("state")) == "normal" and "横线" in tw._sl_mode_hint.cget("text"), "stage light block returns to 60%% active in line mode")
 
     print("== 4. 环形模式里换配色并 Apply：RGB 更新、alpha 仍 0；回横线后用新 Tap 颜色 + 记住的 60% ==")
@@ -142,13 +147,13 @@ try:
         k=int(sec.get("Keys")); types=sc._column_colors(k, mode_p)
         for i,t in enumerate(types):
             got=rgba(sec.get("ColourLight%d"%(i+1)))
-            if got[:3]!=pp[str(t)] or got[3]!=0: pp_sections.append((k,i,got,str(t)))
-    check(not pp_sections, "after palette switch + Apply while ring: RGB all follow new Pastel Tap colours while alpha stays 0 (%d mismatches)" % len(pp_sections))
+            if got[:3]!=pp[str(t)] or got[3]!=255 or baked_max()!=0: pp_sections.append((k,i,got,str(t)))
+    check(not pp_sections, "after palette switch + Apply while ring: RGB all follow new Pastel Tap colours while real baked alpha stays 0 (%d mismatches)" % len(pp_sections))
     check(abs(sl.get_saved_opacity(skin) - 0.6) < 1e-6, "Applying in ring mode does not overwrite remembered opacity 0.6")
     tw._judge_var.set("line"); tw.apply_judge(); app.update(); time.sleep(.3); app.update()
     ini_pl=SkinIni.load(os.path.join(skin,"skin.ini"))
     got1=rgba(ini_pl.mania_for(4).get("ColourLight1")); got3=rgba(ini_pl.mania_for(4).get("ColourLight3"))
-    check(got1==(255,255,255,153) and got3==(128,191,255,153), "back to line restores alpha 153 on the new Pastel Tap RGBs (4K col1=%r col3=%r)" % (got1,got3))
+    check(got1==(255,255,255,255) and got3==(128,191,255,255) and baked_max()==153, "back to line restores real alpha 153 on the new Pastel Tap RGBs (4K col1=%r col3=%r)" % (got1,got3))
     check(not [m for m in msgs if m[0] in ("showerror","showwarning")], "no error/warning dialogs through ring/line switches and re-tinting")
     app.destroy(); print("\nFAILS:", len(fails))
 finally:

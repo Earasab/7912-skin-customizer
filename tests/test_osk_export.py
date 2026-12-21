@@ -117,6 +117,7 @@ class OskExportTests(unittest.TestCase):
         write_bytes(skin / "normal-hitnormal.wav", b"RIFF-synthetic")
         write_bytes(skin / "song.mp3", b"ID3-synthetic")
         make_png(skin / "bg.jpg", "ivory")
+        make_png(skin / "mania-stage-light-full.png", "white")
 
         assets = skin / "Assets"
         notes = assets / "Notes" / "Pastel Palette"
@@ -219,7 +220,11 @@ class OskExportTests(unittest.TestCase):
             self.assertIn("NoteImage0: Assets/Notes/Pastel Palette/Tap- bold/mania-note1", text)
             self.assertIn("NoteImage0H: Assets/Notes/Pastel Palette/Tap- bold/mania-note1H", text)
             self.assertIn("NoteImage0L: Assets/Notes/Pastel Palette/LN- nail/mania-note1L", text)
-            self.assertIn("ColourLight1: 55,255,255,166", text.replace("\r", ""))
+            self.assertIn("ColourLight1: 55,255,255,255", text.replace("\r", ""))
+            self.assertIn("StageLight: mania-stage-light-baked", text.replace("\r", ""))
+            import io as _io
+            with Image.open(_io.BytesIO(archive.read("mania-stage-light-baked.png"))) as exported_light:
+                self.assertEqual(exported_light.convert("RGBA").getchannel("A").getextrema(), (166, 166))
             self.assertEqual(archive.read("score-percent.png"), (self.skin / "Assets/score-percent/score-percent.png").read_bytes())
             self.assertEqual(archive.read("selection-mod-autoplay.png"), (self.skin / "Assets/selection-mod/Simple/selection-mod-autoplay.png").read_bytes())
             self.assertEqual(archive.read("combo-0.png"), (self.skin / "combo-0.png").read_bytes())

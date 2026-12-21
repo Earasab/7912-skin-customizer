@@ -86,9 +86,14 @@ def _field(block, key):
     return m.group(1).strip() if m else ""
 
 
+def _numeric_field(block, key):
+    """skin.ini 数值字段只取 // 行尾注释之前的正文。"""
+    return _field(block, key).split("//", 1)[0].strip()
+
+
 def section_widths(block, k):
     vals = []
-    for part in _field(block, "ColumnWidth").split(","):
+    for part in _numeric_field(block, "ColumnWidth").split(","):
         part = part.strip()
         if not part:
             continue
@@ -104,7 +109,7 @@ def section_widths(block, k):
 
 
 def section_hit(block):
-    raw = _field(block, "HitPosition")
+    raw = _numeric_field(block, "HitPosition")
     try:
         return float(raw) if raw not in (None, "") else 402.0
     except ValueError:

@@ -24,7 +24,7 @@
 | 免 Python 打包版 | `SkinCustomizer.exe`（单文件） | 不需要 |
 | **最新源码（本说明对应版本）** | `skin_customizer.py` | 需要 Python 3.10+（含 `tkinter`）、`Pillow`；随仓库的 OGG/MP3 试听原生扩展 `vendor/_miniaudio.pyd` 匹配 **CPython 3.12 / Windows x64**。其他 Python 版本可运行其余功能，但需自行安装匹配的 `miniaudio` 才能试听压缩音频；直接用免 Python 的打包 EXE 最省事 |
 
-> **版本与构建：** 当前源码快照的 Git 发布标签为 **`v1.5_dev10`**（开发代号 dev10，并非正式版 v1.5）。同目录的 `SkinCustomizer.exe` 已由最终源码重新打包：**2026-12-21 18:30:34，34,160,347 字节，SHA-256 `F9E0FD7616C236FF1DBB68D046AAB16201AC04463228051418DF4A13D90D2A13`**。包含 dev9 精简、数据修复、预览优化、多步历史、独立 `.osk`、体检诊断、细线 LN、窗口缩放与按需滚动条、配色 `+` 与形状 `新建形状…`、右键编辑/重命名/删除及几何形状原地编辑、Percy 键盘微调、正常预览不显示废话提示，以及随 EXE 打包的 miniaudio 1.73（OGG/MP3 试听不依赖系统 MCI）。最终版还补齐了 **Note 本体、描边、Combo、Hit 四组 H/S/L 滑条**（H 为色相光谱；S/L 0–100%），描边宽度短滑条仍为 **0–45%**；预设 Note 方案新增 **`4K 分轨：内外／左右分色 ⇄`** 快捷按钮。随附皮肤的 12 个 hitsound 均为 OGG，转换后的 `normal-hitnormal.ogg` 已定为**原有**状态，不再记作已替换。EXE 是构建产物，以后只改源码不会自动重打包；打包版皮肤体检会在 EXE 比同目录源码旧时提醒。
+> **版本与构建：** 当前源码快照的 Git 发布标签为 **`v1.5_dev10`**（开发代号 dev10，并非正式版 v1.5）。同目录的 `SkinCustomizer.exe` 已由最终源码重新打包：**2026-12-21 19:40:18，34,161,198 字节，SHA-256 `02406A95B2F9FC1C3A7B93ED504A339EEF66550CAE9E85BD0E74C0904BADBE9D`**。包含 dev9 精简、数据修复、预览优化、多步历史、独立 `.osk`、体检诊断、细线 LN、窗口缩放与按需滚动条、配色 `+` 与形状 `新建形状…`、右键编辑/重命名/删除及几何形状原地编辑、Percy 键盘微调、正常预览不显示废话提示，以及随 EXE 打包的 miniaudio 1.73（OGG/MP3 试听不依赖系统 MCI）。最终版还补齐了 **Note 本体、描边、Combo、Hit 四组 H/S/L 滑条**（H 为色相光谱；S/L 0–100%），描边宽度短滑条仍为 **0–45%**；预设 Note 方案新增 **`4K 分轨：内外／左右分色 ⇄`** 快捷按钮。随附皮肤的 12 个 hitsound 均为 OGG，转换后的 `normal-hitnormal.ogg` 已定为**原有**状态，不再记作已替换。这个最终构建还包含两项针对 osu! stable 实机画面的修复：**环线生成器先剥离 `//` 行尾注释再读 HitPosition，真实 475 不再误退回 402，旧 h402 环图重指为匹配当前尺寸的 h475；舞台灯光透明度真正烘焙进受管 `mania-stage-light-baked.png`，环形模式全透明实际关闭，横线按记忆百分比恢复**。EXE 是构建产物，以后只改源码不会自动重打包；打包版皮肤体检会在 EXE 比同目录源码旧时提醒。
 
 **放哪里：**
 
@@ -515,20 +515,22 @@
   - 在 `.ini 编辑器` 改 `ColumnWidth` / `HitPosition`、点「应用布局」；
   - 应用改了宽度/高度的预设、恢复备份等。
   - 生成失败时会自动切回横线并在状态栏说明。
+- **坐标读取与实机修复：** `HitPosition` / `ColumnWidth` 解析只取 `//` 注释之前的数值。真实 ini 里 `HitPosition: 475 // 默认同…` 曾被整行 `float()` 失败后退回 402，导致环图画成 `h402` 而游戏在 475 落键，视觉整体偏高。修正后按当前 475 重生成，74 宽画布为 237×258（原错误文件 237×491，底部多出约 245 像素透明区），可见环底距画布底约 10–15 px；全部 `KeyImageN/ND` 引用同步到当前尺寸。
 - **不要手改/手删生成物**：环/框及其缓存都在 `Custom/JudgementLine/`，由程序按需生成/清理；只读的 `Assets/JudgementLine/ring-circle-*` 是出厂校验/失败兜底用的，不是日常运行文件。
+
 
 #### 舞台灯光（Stage light）
 
-位于「判定线样式」紧下方、「Combo 数字」上方。它只改根目录 `skin.ini` 的渲染参数 `ColourLight#` / `StageLight`，**不改任何 PNG 字节**；逐列颜色调整仍只在 `.ini 编辑器`，`LightPosition` 位置也仍由 `.ini 编辑器` 调（这里不新增位置控件）。
+位于「判定线样式」紧下方、「Combo 数字」上方。颜色仍由 `skin.ini` 的 `ColourLight#` RGB 驱动；**透明度不是 ini 第四个数能控制的**：osu 官方 wiki 把 `ColourLight#` 定为 RGB，stable 实机也证明写 `R,G,B,0` 仍会亮满 alpha 的基准光束。软件现在把逐列颜色和真实纹理透明度分开管理，不再显示“ini alpha=0 已关闭”的假状态。
 
-- **界面：** 框内只有灰色说明、只读的 Tap 颜色色块（`note 1 #rrggbb` / `note 2 #rrggbb` / `note S #rrggbb`，底色是实际颜色；没有配色时显示 `—` 并提示先应用配色）、**一个**共享的 `透明度：` 滑条（0–100% + 百分比标签）、当前模式提示，以及右下角唯一的绿色 **应用**；没有 **恢复默认**，没有自定义颜色输入，也没有按 note 1/2/S 或逐列选择的下拉框/单选。灰色说明原文：`仅横线判定线样式生效。颜色自动取自当前已应用的 Tap 配色（1 / 2 / S，不取 LN 的 H 颜色）；透明度所有轨道共用。环形样式会自动隐藏舞台灯光。逐列颜色仍可在 .ini 编辑器里改。`
-- **颜色来源与每列映射：** 颜色自动取自当前**已应用**的 Tap 配色（`note_studio._applied_halves()` 的 Tap 半快照 palette 中 `1 / 2 / S` 三个 RGBA 的 RGB；不取 LN 的 H 颜色），不取未点击应用时的候选预览配色。若还没有已应用配色，退回当前 note 方案选中的配色；再没有可用配色就提示先应用配色。每列按 `data/column_colors.py` 的 `pattern(k, 当前 4K 模式)` 映射 Tap 的 1/2/S：**4K 默认是内外分色 `[1,2,2,1]`，可切换为左右分色 `[1,1,2,2]`**；3K=`[1,S,2]`、7K=`[1,2,1,S,1,2,1]`，其它键数沿用对称映射。模式不靠隐藏全局变量，而是从当前 `skin.ini` 的 4K `NoteImage0..3`（或 `ColourLight1..4`）实时识别；舞台灯光、NoteStudio 和预览都读取同一模式。
-- **应用写什么：** 对 1–18K 的全部 18 个 `[Mania]` 段逐列写 `ColourLight1..N: R,G,B,A`；RGB 是该列对应的 Tap 颜色，**透明度全列共用**：滑块 0–100%，`A = round(百分比 × 255 / 100)`（100% → 255，60% → 153）。`StageLight` 在 `mania-stage-light-full.png` 存在时设为 `mania-stage-light-full`（161×193 的满 alpha 基准图，顶 0 底 255；取代默认 `mania-stage-light` 的 0–52 alpha 基准）。不改 `HitPosition` / `LightPosition`，不写候选 note 配色，不改任何 PNG。透明度期望值存入 `tweaks.json` 的 `stage_light.opacity`（0–1）。成功状态栏：`已应用舞台灯光：按 Tap 配色，透明度 60%。`（`%d`）；环形模式成功时：`已应用舞台灯光：环形判定线自动隐藏（透明度 0%）。`
-- **默认 50%：** `DEFAULT_OPACITY = 0.5`，`tweaks.json` 的 `stage_light.opacity` 为 0–1。还没有保存过 `stage_light.opacity` 时：启动若为横线，自动写入并记住 50%（`alpha = 128 = round(0.5×255)`）到所有 `[Mania]` 段所有列的 `ColourLight#`（保留 RGB），滑块显示 50%、启用；若为环形，自动把 alpha 写为 0、滑块显示 0% 且禁用，同时把期望默认记成 50%（不是 0，也不是沿用 ini 里原来的 alpha / 255，比如 255）；切回横线时恢复 50%（alpha 128）。已有保存的 `stage_light.opacity`（例如用户调过 60%）时启动保留该值，不会被 50% 覆盖。滑块初始值只看保存的 `stage_light.opacity`（未保存则 50%），不再读取当前 ini 的 `ColourLight#` 首列 alpha。
-- **当前横线（`line`）：** 舞台灯光生效、滑块启用；滑块初始值按上面的规则（保存值，否则 50%）。调后点 **应用** 写入，在横线模式点 **应用** 会把当前滑块值更新为保存的期望透明度。模式提示：`当前：横线判定线 — 舞台灯光生效`。
-- **当前环形（`ring`）：** 所有 `ColourLight#` 的 alpha 自动设为 0（RGB 保留），舞台灯光隐藏；滑块自动显示 0% 且禁用、不可拖；提示：`当前：环形判定线 — 舞台灯光自动隐藏（透明度 0%）`。
-- **切换与恢复：** 点判定线样式 **应用**（或其它进入 ring 的 `apply_judge_style` 路径）切到 ring 时，先把原先的期望透明度记入 `tweaks.json`（例如横线时 60% → 0.6），再把全部 alpha 写为 0；切回 line 时按记住的透明度恢复全部 alpha（60% → 153）并重新启用滑块。已有保存值（例如 60%）时，启动和横 / 环切换都以它为准：横线用保存值，环形仍强制 alpha 0 并禁用滑块，切回横线按保存值恢复。未保存过时，启动同步按上面的默认 50% 处理（横线写 alpha 128；环形记住期望 50% 但写 alpha 0）；启动时这次自动同步在操作日志里记为「设置舞台灯光透明度」。在 ring 里换 Tap 配色并点舞台灯光 **应用** 只更新 RGB，alpha 仍 0，保存的期望透明度不会被 0 覆盖；重复在 ring 里刷新环也不会把期望透明度改成 0。环形模式会改 `ColourLight#` 的 alpha，但不改它的 RGB，也不改 `LightPosition`；`StageLight` 指向只在点舞台灯光 **应用** 且 `mania-stage-light-full.png` 存在时设为满 alpha 基准图。
-- **预览：** 舞台灯光预览会乘上 `ColourLight#` 的 alpha（不是只乘 RGB），位置用 `LightPosition`（不是 `HitPosition`），按列宽 × 贴图长宽比显示、底部对齐 `LightPosition`（`UpsideDown` 时镜像锚点）；所以切到环形、alpha 归零后，预览里的舞台灯光也隐藏，透明度调整也会如实反映。
+- **界面：** 框内仍是只读 Tap 颜色色块、一个共享 `透明度：` 滑条（0–100%，键盘可微调）、当前模式提示和唯一绿色 **应用**；没有自定义颜色框或逐列下拉。环形模式把滑条显示 0% 并禁用，因为这是实际的关闭状态。
+- **颜色来源与分轨映射：** 取自当前已应用 Tap 配色的 `1/2/S` RGB，不取候选配色或 LN H。列映射读取当前 `skin.ini` 的 4K 模式：默认内外分色 `[1,2,2,1]`、可切左右 `[1,1,2,2]`；3K/7K 和其它键数按 `data/column_colors.py` 的对称规则。
+- **应用写什么：** 对全部 18 个 `[Mania]` 段逐列写 `ColourLight#: R,G,B,255`，RGB 是对应 Tap 颜色，第四段固定 255、不再充当透明度。然后把只读基准 `mania-stage-light-full.png`（161×193，白色、alpha 从顶到底渐变到 255）按期望透明度缩放 alpha，写入根目录受管贴图 **`mania-stage-light-baked.png`**，并把各段 `StageLight` 指向 `mania-stage-light-baked`。原 `mania-stage-light-full.png`、旧 `mania-stage-light.png` 均不改字节；真正改变的是这张受管 PNG。期望值仍存 `tweaks.json → stage_light.opacity`（0–1）。
+- **真实 alpha 公式：** 横线时 `level = round(opacity × 255)`（50%→128，60%→153，100%→255），烘焙像素 `A_out = round(A_base × level / 255)`；环形时 `level=0`，整张贴图所有像素 alpha 均为 0，是真正完全透明。软件显示百分比、记忆值与实际贴图最大 alpha 采用同一 level，不再只写一个不起作用的 ini 字段。
+- **默认与记忆：** 没保存过透明度时默认 50%：横线启动会烘焙约半透明并记住 0.5；环形启动只记住期望 0.5，实际贴图仍全透明。已有保存值（如 60%）启动保留；环形期间记住 60%，切回横线按 153 恢复。环形下换 Tap 配色再应用只更新 RGB、重新确认透明贴图，不把记住的期望值覆盖成 0。
+- **切换与恢复：** 三处入口一致：判定线面板点应用、`.ini 编辑器` 改布局/判定相关参数、预设/备份恢复后同步，都按当前样式重新烘焙。切到环形→全透明光束；切回横线→按记住百分比恢复。若基准 PNG 缺失或烘焙失败会报错/自动回横线，不再把失败伪装成已关闭。
+- **预览与验收：** 软件预览读取的是实际受管 `StageLight` 贴图的 alpha（ColourLight alpha固定255，不再重复相乘），因此环形下隐藏、百分比变化与 stable 应一致；但预览仍是自绘近似，不是 osu 官方渲染器。本次是在 Windows 上启动真实 osu! stable、查看玩家提供的实机画面，并直接核对根目录 ini、生成 PNG 的尺寸/alpha；自动化未接管原生游戏内键鼠，最终实机视觉复测需重载皮肤后由玩家确认。
+
 
 #### Combo 数字（一组）
 
@@ -566,7 +568,7 @@
 - **替换音频…**：只接受本地 `.wav / .ogg / .mp3`，检查非空、大小合理、基本文件头与扩展匹配，**不转码**，所以导入 OGG 就写成 `.ogg`，不会把 OGG 字节塞进 `.wav`。同一 basename 原本有多种格式时，先全部归档再从根目录移走，写入新格式，避免同名多格式优先级不明。替换经统一快照事务，一次替换记一条历史。
 - **原件与还原**：第一次替换某键前，把根目录出厂文件按原文件名备份到 `Custom/orig/hitsounds/`；之后再换、换格式都不覆盖这份最初原件。`还原此音效` 删除工具当前格式并还原最初存在的全部格式/字节；原本缺失的键被新增后，还原就是删掉工具新增的音频。`还原全部音效` 在一个操作里还原所有受管键。归档损坏或缺失时会报错，不会拿 `backup/latest` 的着色后快照冒充出厂原件；也能用快照历史 / 恢复上次备份撤销替换。
 - **状态**：`tweaks.json → hitsounds → <键>` 只记 `originals`（最初文件名、大小、SHA-256）与 `current`（当前文件名、格式、大小、SHA-256）；不改 `skin.ini` 的采样组设置。
-- **试听（dev10 修复）**：WAV 用 Windows 标准库 `winsound` 异步播放；**OGG/MP3 改用随程序携带的轻量 `miniaudio 1.73`（`vendor/miniaudio.py` + `_miniaudio.pyd`，依赖已打包的 `cffi`）在内存解码成 PCM，再通过 Windows WASAPI 输出**。不再调用 MCI，不再要求系统预装 Vorbis/MP3 解码器。`停止` 会关闭播放设备，再次试听先停止上一段，关闭音效窗口也会停止；解码/播放只在内存，不改写或转码根目录里的音频文件。试听只支持明确校验的本地 WAV/OGG/MP3。验证：62 项单元/合成回归（含真实小型 OGG/MP3 解码）；源码与冻结单文件 EXE 的 `--audio-selftest` 均实际打开 WASAPI 设备播放 OGG、MP3、`normal-hitnormal.ogg` 并成功停止（后端/设备实测，不是人工听感评分）。当前随附皮肤 12 个标准 hitsound 全部为 `.ogg`；其中 `normal-hitnormal.wav` 编码为 `normal-hitnormal.ogg`（libvorbis q6，48 kHz 双声道、约 0.1638 秒、9,069 字节）后，**已作为原有出厂音效**：真实皮肤的 `tweaks.json → hitsounds` 不再记录它，`Custom/orig/hitsounds/` 也不再保留旧 WAV 让“还原原件”退回 WAV；音效窗口显示「原有／可用」，`replaced=false`。此前转换产生的备份快照仍在操作日志历史中，可作历史撤销。替换其他音效/原件归档规则不变；写入根目录音频后 osu! stable 重载/切皮肤生效，lazer 仍需重新导入。
+- **试听（dev10 修复）**：WAV 用 Windows 标准库 `winsound` 异步播放；**OGG/MP3 改用随程序携带的轻量 `miniaudio 1.73`（`vendor/miniaudio.py` + `_miniaudio.pyd`，依赖已打包的 `cffi`）在内存解码成 PCM，再通过 Windows WASAPI 输出**。不再调用 MCI，不再要求系统预装 Vorbis/MP3 解码器。`停止` 会关闭播放设备，再次试听先停止上一段，关闭音效窗口也会停止；解码/播放只在内存，不改写或转码根目录里的音频文件。试听只支持明确校验的本地 WAV/OGG/MP3。验证：67 项单元/合成回归（含真实小型 OGG/MP3 解码）；源码与冻结单文件 EXE 的 `--audio-selftest` 均实际打开 WASAPI 设备播放 OGG、MP3、`normal-hitnormal.ogg` 并成功停止（后端/设备实测，不是人工听感评分）。当前随附皮肤 12 个标准 hitsound 全部为 `.ogg`；其中 `normal-hitnormal.wav` 编码为 `normal-hitnormal.ogg`（libvorbis q6，48 kHz 双声道、约 0.1638 秒、9,069 字节）后，**已作为原有出厂音效**：真实皮肤的 `tweaks.json → hitsounds` 不再记录它，`Custom/orig/hitsounds/` 也不再保留旧 WAV 让“还原原件”退回 WAV；音效窗口显示「原有／可用」，`replaced=false`。此前转换产生的备份快照仍在操作日志历史中，可作历史撤销。替换其他音效/原件归档规则不变；写入根目录音频后 osu! stable 重载/切皮肤生效，lazer 仍需重新导入。
 
 ---
 
@@ -641,8 +643,8 @@
     _miniaudio.pyd      # 随 EXE 打包的原生解码/播放扩展
     LICENSE-miniaudio.txt
   tests/
-    test_*.py           # 62 项单元/合成回归（含 miniaudio 真实 OGG/MP3 解码）：python -X utf8 -m unittest discover -s tests -p "test_*.py"（新增 column_colors 模式/往返/未知模式拒绝测试）
-    run_acceptance.py   # 统一串行运行 24 项真实 Tk 窗口验收（真实皮肤只复制不改）；-k 过滤、--verbose、--log-dir
+    test_*.py           # 67 项单元/合成回归（新增 5 项：真实 ini 注释解析、环图高度、灯光透明贴图烘焙/错误）（含 miniaudio 真实 OGG/MP3 解码）：python -X utf8 -m unittest discover -s tests -p "test_*.py"（含 column_colors 模式/往返/未知模式拒绝测试）
+    run_acceptance.py   # 统一串行运行 25 项真实 Tk 窗口验收（真实皮肤只复制不改）；-k 过滤、--verbose、--log-dir
   README-zh.md / README-eg.md
   presets/              # 预设（随程序走）
   backup/               # latest/{manifest.json, files/, state.json}、history/<编号>/、临时 .pending/

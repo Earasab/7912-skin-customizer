@@ -10,10 +10,13 @@ from data import tweaks as tk
 from data import note_studio as ns
 from data import stage_light as sl
 from data.ini_model import SkinIni
+from PIL import Image
 
 def alpha_all(skin):
     ini=SkinIni.load(os.path.join(skin,"skin.ini"))
-    return [int(float(s.get("ColourLight%d"%(i+1)).split(",")[3])) for s in ini.mania_sections() for i in range(int(s.get("Keys")))]
+    with Image.open(os.path.join(skin,sl.STAGE_LIGHT_IMAGE+".png")) as im:
+        level=im.convert("RGBA").getchannel("A").getextrema()[1]
+    return [level for s in ini.mania_sections() for i in range(int(s.get("Keys")))]
 
 def reset_no_saved(skin, mode, alpha=255):
     data=tk.load_tweaks(skin); data.pop("stage_light",None); tk.save_tweaks(skin,data)
@@ -46,7 +49,7 @@ try:
     try:
         skin=os.path.join(tmp,"skin"); shutil.copytree(R,skin,ignore=shutil.ignore_patterns("7912 Skin Customizer"))
         check(reset_no_saved(skin,"line")=="line","precondition: line mode, no saved opacity, ColourLight alpha 255")
-        check(alpha_all(skin)[0]==255 and sl.get_saved_opacity(skin) is None,"precondition confirmed")
+        check(int(SkinIni.load(os.path.join(skin,"skin.ini")).mania_sections()[0].get("ColourLight1").split(",")[3])==255 and sl.get_saved_opacity(skin) is None,"precondition confirmed: ColourLight fourth field 255, no saved opacity")
         app=launch(skin,tmp); tt=app.tab_tweaks
         check(set(alpha_all(skin))=={128},"startup in line mode writes default alpha 128 (50%%) to all columns")
         check(abs(sl.get_saved_opacity(skin)-0.5)<1e-6,"default opacity stored as 0.5")
@@ -63,7 +66,7 @@ try:
     try:
         skin=os.path.join(tmp,"skin"); shutil.copytree(R,skin,ignore=shutil.ignore_patterns("7912 Skin Customizer"))
         check(reset_no_saved(skin,"ring")=="ring","precondition: ring mode, no saved opacity, ColourLight alpha 255")
-        check(alpha_all(skin)[0]==255 and sl.get_saved_opacity(skin) is None,"precondition confirmed")
+        check(int(SkinIni.load(os.path.join(skin,"skin.ini")).mania_sections()[0].get("ColourLight1").split(",")[3])==255 and sl.get_saved_opacity(skin) is None,"precondition confirmed: ColourLight fourth field 255, no saved opacity")
         app=launch(skin,tmp); tt=app.tab_tweaks
         check(set(alpha_all(skin))=={0},"startup in ring mode hides stage light (alpha 0) across all columns")
         check(abs(sl.get_saved_opacity(skin)-0.5)<1e-6,"ring startup stores desired default 0.5 (not 0)")
