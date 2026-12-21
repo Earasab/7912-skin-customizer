@@ -625,7 +625,10 @@ Click **`Hitsounds…`** at the bottom right to open a separate window; it adds 
     hitsounds.py        # hitsound catalog, audio header validation, replace/original restore, audition backend
     hitsound_ui.py      # standalone hitsound editor window
     osk_export.py       # isolated-copy preset application and atomic .osk packaging
-  tests/                # synthetic/unit regressions: dev9_regressions, preview_perf, history, hitsounds, osk_export
+    preset_apply.py     # read-only plan/operation order shared by App preset apply and .osk export
+  tests/
+    test_*.py           # 48 unit/synthetic regressions: python -X utf8 -m unittest discover -s tests -p "test_*.py"
+    run_acceptance.py   # runs 19 real-Tk acceptance scripts serially (real skin is copied, never written); -k, --verbose, --log-dir
   README-zh.md / README-eg.md
   presets/              # presets (travel with the program)
   backup/               # latest/{manifest.json, files/, state.json}, history/<id>/, temporary .pending/

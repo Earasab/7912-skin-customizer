@@ -628,7 +628,10 @@
     hitsounds.py        # hitsound 列表、魔数校验、替换/原件还原、试听后端
     hitsound_ui.py      # 独立音效编辑窗口
     osk_export.py       # 隔离副本套用预设并原子打包 .osk
-  tests/                # 合成/单元回归：dev9_regressions、preview_perf、history、hitsounds、osk_export
+    preset_apply.py     # App 应用预设与 .osk 导出共用的只读计划/操作顺序
+  tests/
+    test_*.py           # 48 项单元/合成回归：python -X utf8 -m unittest discover -s tests -p "test_*.py"
+    run_acceptance.py   # 统一串行运行 19 项真实 Tk 窗口验收（真实皮肤只复制不改）；-k 过滤、--verbose、--log-dir
   README-zh.md / README-eg.md
   presets/              # 预设（随程序走）
   backup/               # latest/{manifest.json, files/, state.json}、history/<编号>/、临时 .pending/

@@ -20,6 +20,8 @@ import zipfile
 from collections.abc import Mapping
 from typing import Any
 
+from data.preset_apply import build_preset_plan, ring_fallback_messages
+
 BRAND_NAME = "7912 v1.5"
 _SKIN_SEPARATOR = " · "
 _SUFFIXES = frozenset({
@@ -240,161 +242,32 @@ def _require_ok(label: str, info: Any) -> Any:
     return info
 
 
-def _apply_notes(staging: Path, sc: Any, ns: Any, notes: Any, legacy_fallback: bool,
-                 model: Any, missing: list[str], warnings: list[str]) -> None:
-    if not isinstance(notes, Mapping):
-        raise OskExportError("invalid preset notes metadata")
-    studio = notes.get("studio")
-    if isinstance(studio, Mapping) and (studio.get("tap") or studio.get("ln")):
-        info = ns.apply_schemes(str(staging), studio.get("tap"), studio.get("ln"), dry_run=False)
-        _require_ok("Note Studio", info)
-        return
-    draft = notes.get("studio_draft")
-    if (isinstance(draft, Mapping) and draft.get("tap_shape") and draft.get("ln_shape")):
-        generated = ns.generate_schemes(str(staging), draft.get("tap_shape"), draft.get("ln_shape"),
-                                        draft.get("palette"), tap=True, ln=True)
-        info = ns.apply_schemes(str(staging), generated["tap"]["id"], generated["ln"]["id"])
-        _require_ok("Note Studio draft", info)
-        return
-
-    palette, tap_name, ln_name = notes.get("palette"), notes.get("tap"), notes.get("ln")
-    has_notes = ((staging / "Assets" / "Notes").is_dir() or (staging / "Notes").is_dir())
-    if (staging / "skin.ini").is_file() and has_notes and palette:
-        effective_tap, effective_ln = tap_name, ln_name
-        current = sc.current_notes_selection(str(staging))
-        if not effective_tap and effective_ln:
-            ln_scheme = model.scheme_by_name(palette, effective_ln)
-            effective_tap = effective_ln if (ln_scheme and ln_scheme.provides_tap) else (
-                current[1] if current else None)
-        if not effective_ln and effective_tap:
-            tap_scheme = model.scheme_by_name(palette, effective_tap)
-            effective_ln = effective_tap if (tap_scheme and tap_scheme.provides_ln) else (
-                current[2] if current else None)
-        if effective_tap and effective_ln:
-            ln_scheme = model.scheme_by_name(palette, effective_ln)
-            head_mode = "ln" if (ln_scheme and ln_scheme.has_head) else "tap"
-            for chosen in dict.fromkeys((effective_tap, effective_ln)):
-                if model.scheme_by_name(palette, chosen) is None:
-                    _add_once(missing, f"notes/{palette}/{chosen}")
-                    _add_once(warnings, f"notes {palette}/{chosen} (not found in source)")
-            info = sc.rewrite_notes(str(staging), palette, effective_tap, effective_ln,
-                                    head_mode=head_mode, keep_custom=True)
-            _require_ok("Notes", info)
-        else:
-            _add_once(missing, f"notes/{palette}/{tap_name or ''}/{ln_name or ''}")
-            _add_once(warnings, f"notes {palette}/{tap_name}/{ln_name} (incomplete)")
-    elif legacy_fallback:
-        for name in (tap_name, ln_name):
-            if not name:
-                continue
-            scheme = model.scheme_by_name(palette, name)
-            if scheme is None:
-                _add_once(missing, f"notes/{palette}/{name}")
-                _add_once(warnings, f"notes {palette}/{name} (not found in source)")
-            else:
-                _require_ok("Notes", sc.apply_scheme(str(staging), scheme))
-    else:
-        _add_once(missing, f"notes/{palette or ''}/{tap_name or ''}/{ln_name or ''}")
-        _add_once(warnings, f"notes {palette}/{tap_name}/{ln_name} (source notes missing)")
-
-
 def _apply_preset_to_staging(staging: Path, meta: Mapping[str, Any], preset_dir: Path,
                              stable_config: Any) -> tuple[list[str], list[str]]:
     sc = _runtime()
-    from data import note_studio as ns
-    missing: list[str] = []
-    warnings: list[str] = []
-    tweaks_dir = preset_dir / "tweaks"
-    tweaks_file = tweaks_dir / "tweaks.json"
-    include_textures = meta.get("texture_tweaks") is not False
-    if tweaks_dir.is_dir():
-        if include_textures and meta.get("texture_tweaks") is True and not tweaks_file.is_file():
-            _add_once(missing, "tweaks/tweaks.json")
-            _add_once(warnings, "texture tweaks snapshot missing")
-        info = sc.apply_preset_tweaks(str(staging), str(preset_dir), include_textures=include_textures)
-        _require_ok("Tweaks", info)
-    elif meta.get("texture_tweaks") is True:
-        _add_once(missing, "tweaks")
-        _add_once(warnings, "texture tweaks snapshot missing")
-
-    notes, columnwidth = meta.get("notes"), meta.get("columnwidth")
-    preset_ini = preset_dir / sc.PRESET_INI
-    has_snapshot = preset_ini.is_file()
     model_root = staging if sc._has_categories(str(staging)) else staging / "Assets"
     model = sc.SkinModel(str(model_root))
-    if (notes or columnwidth) and has_snapshot:
-        info = sc.apply_ini_snapshot(str(staging), {"name": f"preset:{meta.get('name', '')}",
-                                                   "file": str(preset_ini)})
-        _require_ok("skin.ini snapshot", info)
-        if notes:
-            _apply_notes(staging, sc, ns, notes, False, model, missing, warnings)
-    elif notes:
-        if columnwidth:
-            _add_once(missing, "columnwidth/skin.ini")
-            _add_once(warnings, "column width (snapshot missing)")
-        _apply_notes(staging, sc, ns, notes, True, model, missing, warnings)
-    elif columnwidth:
-        _add_once(missing, "columnwidth/skin.ini")
-        _add_once(warnings, "column width (snapshot missing)")
-
-    baseline_restored = bool(notes or (columnwidth and has_snapshot))
-    has_custom_note = False
-    if tweaks_file.is_file():
-        try:
-            data = json.loads(tweaks_file.read_text(encoding="utf-8"))
-            has_custom_note = bool(((data.get("note_custom") or {}).get("applied") or {}))
-        except (OSError, ValueError, AttributeError):
-            has_custom_note = False
-    if baseline_restored or has_custom_note:
-        info = sc.apply_preset_note_custom(str(staging), str(preset_dir), baseline_restored)
-        _require_ok("Custom Notes", info)
-    if isinstance(notes, Mapping) and not notes.get("studio") and not notes.get("studio_draft"):
-        _require_ok("Note Studio state", sc.clear_note_studio_applied(str(staging)))
-
-    score = meta.get("score_percent")
-    if score:
-        variant = next((item for item in model.score_percent if item["name"] == score), None)
-        if variant is None:
-            _add_once(missing, f"score-percent/{score}")
-            _add_once(warnings, f"score-percent {score} (not found in source)")
-        else:
-            info = sc.apply_score_percent(str(staging), variant, dry_run=False,
-                                          keys=sc._norm_score_percent_keys(meta.get("score_percent_keys"), 4),
-                                          stable_config=stable_config)
-            _require_ok("Score Percent", info)
-
-    selection = meta.get("selection_mod")
-    if selection:
-        variant = next((item for item in model.selection_mods if item["name"] == selection), None)
-        if variant is None:
-            _add_once(missing, f"selection-mod/{selection}")
-            _add_once(warnings, f"selection-mod {selection} (not found in source)")
-        else:
-            _require_ok("Selection Mod", sc.apply_selection_mod(str(staging), variant))
-
-    ring_info = _require_ok("Judgment line", sc.refresh_ring_after_change(str(staging)))
+    try:
+        plan = build_preset_plan(str(staging), meta, model, runtime=sc, stable_config=stable_config)
+    except ValueError as exc:
+        raise OskExportError(str(exc)) from exc
+    ring_info = stage_info = None
+    for op in plan.ops:
+        info = _require_ok(op.label, op.run(dry_run=False))
+        if op.label == "Judgment line":
+            ring_info = info
+        elif op.label == "Stage light":
+            stage_info = info
+    warnings = list(plan.warnings)
     if isinstance(ring_info, Mapping):
-        if ring_info.get("auto_line"):
-            error = ring_info.get("auto_line_error") or ring_info.get("error") or ""
-            if "circle" in error:
-                _add_once(warnings, "judgment line: ring mode needs circle notes — switched to line mode")
-            else:
-                _add_once(warnings, "judgment line: ring textures could not be regenerated — switched to line mode (%s)" % error)
-        stage_info = ring_info.get("stage_light")
-        if isinstance(stage_info, Mapping) and stage_info.get("error"):
-            _add_once(warnings, f"stage light: {stage_info['error']}")
-
-    has_stage_snapshot = False
-    if tweaks_file.is_file():
-        try:
-            has_stage_snapshot = bool(json.loads(tweaks_file.read_text(encoding="utf-8")).get("stage_light"))
-        except (OSError, ValueError, AttributeError):
-            has_stage_snapshot = False
-    if has_stage_snapshot:
-        info = _require_ok("Stage light", sc.sync_stage_light_after_change(str(staging)))
-        if isinstance(info, Mapping) and info.get("error"):
-            _add_once(warnings, f"stage light: {info['error']}")
-    return missing, warnings
+        for message in ring_fallback_messages([ring_info]):
+            _add_once(warnings, message)
+        stage_in_ring = ring_info.get("stage_light")
+        if isinstance(stage_in_ring, Mapping) and stage_in_ring.get("error"):
+            _add_once(warnings, f"stage light: {stage_in_ring['error']}")
+    if isinstance(stage_info, Mapping) and stage_info.get("error"):
+        _add_once(warnings, f"stage light: {stage_info['error']}")
+    return list(plan.missing_resources), warnings
 
 
 def _decode_ini(raw: bytes) -> tuple[str, str, bytes]:

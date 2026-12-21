@@ -84,6 +84,7 @@ try:
     from data import note_studio_ui as _ns_ui
     from data import stage_light as _sl
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
+    from data.preset_apply import PresetOp, build_preset_plan, ring_fallback_messages
     from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
 except ImportError:
@@ -2268,9 +2269,9 @@ def apply_score_percent(root, variant, dry_run=False, keys=4, stable_config=None
     return info
 
 
-def apply_score_percent_preset(root, variant, keys=4, dry_run=False):
-    """Preset-batch adapter: run_apply_batch appends dry_run=False."""
-    return apply_score_percent(root, variant, dry_run=dry_run, keys=keys)
+def apply_score_percent_preset(root, variant, keys=4, dry_run=False, stable_config=None):
+    """Preset-batch adapter; export may inject a stable display geometry for middle."""
+    return apply_score_percent(root, variant, dry_run=dry_run, keys=keys, stable_config=stable_config)
 
 
 def apply_selection_mod(root, variant, dry_run=False):
@@ -4020,8 +4021,8 @@ class App(tk.Tk):
         infos = []
         try:
             with self.change(tag, label, rollback_on_error=True):
-                for func, args in ops:
-                    inf = func(*args, dry_run=False)
+                for item in ops:
+                    inf = item.run(dry_run=False) if isinstance(item, PresetOp) else item[0](*item[1], dry_run=False)
                     if isinstance(inf, dict) and inf.get("ok") is False:
                         raise RuntimeError(inf.get("error") or "apply failed")
                     infos.append(inf)
@@ -4037,171 +4038,22 @@ class App(tk.Tk):
             return None
         return infos
 
-    def _preset_notes_ops(self, notes, legacy_fallback):
-        """Ops for a preset's Notes selection (rewrite NoteImage paths in root ini).
-
-        Must run AFTER an ini snapshot is applied: the snapshot carries the
-        NoteImage lines of whatever scheme was live when the preset was saved.
-        `legacy_fallback=True` keeps the old v1.4 behaviour (copy scheme files
-        to the root) for presets saved without a skin.ini snapshot.
-        """
-        ops, skipped = [], []
-        studio = notes.get("studio")
-        if isinstance(studio, dict) and (studio.get("tap") or studio.get("ln")):
-            def _studio_op(r, **kw):
-                return _ns.apply_schemes(r, studio.get("tap"), studio.get("ln"),
-                                         dry_run=bool(kw.get("dry_run")))
-            ops.append((_studio_op, (self.output_root,)))
-            return ops, skipped
-        draft = notes.get("studio_draft")
-        if isinstance(draft, dict) and draft.get("tap_shape") and draft.get("ln_shape"):
-            def _draft_op(r, **kw):
-                if kw.get("dry_run"):
-                    return {"ok": True, "dry_run": True}
-                gen = _ns.generate_schemes(r, draft.get("tap_shape"), draft.get("ln_shape"),
-                                           draft.get("palette"), tap=True, ln=True)
-                return _ns.apply_schemes(r, gen["tap"]["id"], gen["ln"]["id"])
-            ops.append((_draft_op, (self.output_root,)))
-            return ops, skipped
-        pal = notes.get("palette")
-        tap_name, ln_name = notes.get("tap"), notes.get("ln")
-        root_ini = os.path.join(self.output_root, "skin.ini")
-        has_notes_dir = (os.path.isdir(os.path.join(self.output_root, "Assets", "Notes"))
-                         or os.path.isdir(os.path.join(self.output_root, "Notes")))
-        if os.path.isfile(root_ini) and has_notes_dir and pal:
-            cur_sel = current_notes_selection(self.output_root)
-            eff_tap = tap_name
-            eff_ln = ln_name
-            if not eff_tap and eff_ln:
-                s_ln = self.model.scheme_by_name(pal, eff_ln)
-                eff_tap = eff_ln if (s_ln and s_ln.provides_tap) else (cur_sel[1] if cur_sel else None)
-            if not eff_ln and eff_tap:
-                s_tap = self.model.scheme_by_name(pal, eff_tap)
-                eff_ln = eff_tap if (s_tap and s_tap.provides_ln) else (cur_sel[2] if cur_sel else None)
-            if eff_tap and eff_ln:
-                s_ln = self.model.scheme_by_name(pal, eff_ln)
-                hmode = "ln" if (s_ln and s_ln.has_head) else "tap"
-                ops.append((lambda r, p, tp, ln, hm, **kw:
-                            rewrite_notes(r, p, tp, ln, head_mode=hm,
-                                          keep_custom=True, **kw),
-                            (self.output_root, pal, eff_tap, eff_ln, hmode)))
-            else:
-                skipped.append(f"notes {pal}/{tap_name}/{ln_name} (incomplete)")
-        elif legacy_fallback:
-            if tap_name:
-                s = self.model.scheme_by_name(pal, tap_name)
-                if s:
-                    ops.append((apply_scheme, (self.output_root, s)))
-                else:
-                    skipped.append(f"tap {pal}/{tap_name} (not found in source)")
-            if ln_name:
-                s = self.model.scheme_by_name(pal, ln_name)
-                if s:
-                    ops.append((apply_scheme, (self.output_root, s)))
-                else:
-                    skipped.append(f"ln {pal}/{ln_name} (not found in source)")
-        return ops, skipped
-
     def apply_preset(self, meta):
-        """Apply every stored (non-null) category of a preset to output_root."""
-        ops = []
-        skipped = []
-
-        # -- tweaks：自定义 note 方案图 + combo/hit 覆盖图（独立于 ini 快照） --
-        preset_dir = meta.get("dir", "")
-        if os.path.isdir(os.path.join(preset_dir, "tweaks")):
-            include_textures = meta.get("texture_tweaks") is not False
-
-            def _apply_preset_tweaks_op(r, _inc=include_textures, _pdir=preset_dir, **kw):
-                return apply_preset_tweaks(r, _pdir, include_textures=_inc,
-                                           dry_run=bool(kw.get("dry_run")))
-
-            ops.append((_apply_preset_tweaks_op, (self.output_root,)))
-
-        # -- skin.ini：预设以完整文件快照存储，应用时整份覆盖根目录 --
-        #    notes 选择在快照之后再重写 NoteImage（快照里是保存时的旧方案）
+        """Apply every stored category through the planner shared with .osk export."""
+        try:
+            plan = build_preset_plan(self.output_root, meta, self.model, runtime=sys.modules[__name__])
+        except Exception as e:
+            messagebox.showerror(t("Apply failed"), str(e))
+            return
         notes = meta.get("notes")
-        cw = meta.get("columnwidth")
-        preset_ini_paths = os.path.join(preset_dir, PRESET_INI)
-        if (notes or cw) and os.path.isfile(preset_ini_paths):
-            variant = {"name": f"preset:{meta.get('name','')}", "file": preset_ini_paths}
-            ops.append((apply_ini_snapshot, (self.output_root, variant)))
-            if notes:
-                n_ops, n_skipped = self._preset_notes_ops(notes, legacy_fallback=False)
-                ops += n_ops
-                skipped += n_skipped
-        elif notes:
-            n_ops, n_skipped = self._preset_notes_ops(notes, legacy_fallback=True)
-            ops += n_ops
-            skipped += n_skipped
-        elif cw:
-            skipped.append("column width (snapshot missing)")
-
-        baseline_restored = bool(notes or (cw and os.path.isfile(preset_ini_paths)))
-        # 只有预设自带自定义 Note 状态，或自带 Notes/skin.ini 基准时才动自定义 Note；
-        # 仅百分比 / 仅选择模组 / 仅旧 tweaks 的预设不应清掉玩家当前的自定义覆盖。
-        has_custom_note = False
-        tp_path = os.path.join(preset_dir, "tweaks", "tweaks.json")
-        if os.path.isfile(tp_path):
-            try:
-                with open(tp_path, "r", encoding="utf-8") as f:
-                    has_custom_note = bool(((json.load(f).get("note_custom") or {}).get("applied") or {}))
-            except Exception:
-                has_custom_note = False
-        if baseline_restored or has_custom_note:
-            ops.append((apply_preset_note_custom, (self.output_root, preset_dir, baseline_restored)))
-        # 旧格式 Notes 预设（palette/tap/ln，不含新 studio 快照）：ini 已恢复成旧贴图路径，
-        # 新模型的 applied 标记必须清掉；player 的配色/形状/方案库保留。
-        if notes and not notes.get("studio") and not notes.get("studio_draft"):
-            ops.append((clear_note_studio_applied, (self.output_root,)))
-
-        # -- Score Percent --
-        spn = meta.get("score_percent")
-        if spn:
-            sp = next((s for s in self.model.score_percent if s["name"] == spn), None)
-            if sp:
-                ops.append((apply_score_percent_preset,
-                            (self.output_root, sp, _norm_score_percent_keys(meta.get("score_percent_keys"), 4))))
-            else:
-                skipped.append(f"score-percent {spn} (not found in source)")
-
-        # -- Selection Mod --
-        smn = meta.get("selection_mod")
-        if smn:
-            sm = next((s for s in self.model.selection_mods if s["name"] == smn), None)
-            if sm:
-                ops.append((apply_selection_mod, (self.output_root, sm)))
-            else:
-                skipped.append(f"selection-mod {smn} (not found in source)")
-
-        # 判定线模式没有单独的预设类别：它本来就写在 skin.ini 快照里
-        # （KeyImageN/ND 块 + StageHint + KeysUnderNotes）。最后按最终 ini/圆球轮廓
-        # 再对齐一次环生成物：
-        #   - 快照自带 ring block（保存预设时圆环模式开着）→ 动态生成/复用环图并保留圆环；
-        #   - 快照是横线 → 无操作；
-        #   - 快照 ring block 但 notes 换成了非圆球 → 自动切回横线并记入跳过原因；
-        #   - 预设没带 skin.ini 快照 → 按当前根目录状态决定（圆环开着就确保环图仍对齐）。
-        ops.append((refresh_ring_after_change, (self.output_root,)))
-        # 预设若恢复了舞台灯光的期望透明度，最后按当前判定线模式把它同步到 ini：
-        # 横线按保存值恢复 alpha（例如只含「贴图调整」的预设也能把 80% 改回 50%）；
-        # 环形保持 alpha 0。没有 stage_light 数据的预设不碰舞台灯光。
-        stage_tp = os.path.join(preset_dir, "tweaks", "tweaks.json")
-        has_stage_snapshot = False
-        if os.path.isfile(stage_tp):
-            try:
-                with open(stage_tp, "r", encoding="utf-8") as f:
-                    has_stage_snapshot = bool(json.load(f).get("stage_light"))
-            except Exception:
-                has_stage_snapshot = False
-        if has_stage_snapshot:
-            ops.append((sync_stage_light_after_change, (self.output_root,)))
-
-        if not ops:
+        skipped = plan.skipped
+        if not plan.ops:
             messagebox.showinfo(t("Apply preset"),
                                 "Nothing to apply — this preset has no stored "
                                 "categories, or none could be resolved.\n\n"
                                 + ("Skipped:\n- " + "\n- ".join(skipped) if skipped else ""))
             return
+
         def _save_preset_state(_infos):
             # Notes state bookkeeping so the sticky-head conflict detection stays accurate.
             if notes:
@@ -4213,20 +4065,14 @@ class App(tk.Tk):
             if notes or jchanged:
                 self.state.save()
 
-        infos = self.run_apply_batch(ops, tag="preset.apply",
+        infos = self.run_apply_batch(plan.ops, tag="preset.apply",
                                      label=t_pair("Apply preset: %s", meta.get("name", "")),
                                      inside=_save_preset_state)
         if infos is None:
             return
-        for inf in infos:
-            if not isinstance(inf, dict):
-                continue
-            if inf.get("auto_line"):
-                err = inf.get("auto_line_error") or inf.get("error") or ""
-                if "circle" in err:
-                    skipped.append("judgment line: ring mode needs circle notes — switched to line mode")
-                else:
-                    skipped.append("judgment line: ring textures could not be regenerated — switched to line mode (%s)" % err)
+        for warning in ring_fallback_messages(infos):
+            if warning not in skipped:
+                skipped.append(warning)
         self.sync_all_tabs()
         # 状态栏只报“应用了哪个预设 + 跳过了什么”；文件/state 明细看「操作日志」页
         msg = t("Preset applied: %s") % meta.get("name", "")
