@@ -100,19 +100,15 @@ class LnGeometry128Tests(unittest.TestCase):
         self.assertGreater(len(np.unique(alpha[:70])), 16, "diagonal must carry antialiased coverage levels")
         self.assertLess(float(np.abs(np.diff(sums[:66])).max()), 1.7)
 
-    def test_percy_is_a_smooth_antialiased_bell(self):
-        alpha = np.asarray(self.render("LN- percy").getchannel("A"))
-        sums = alpha[:170].sum(axis=1) / float(alpha.max())
-        cap = sums[100:144]
-        self.assertGreater(cap[0], 0.0, "apex must be antialiased rather than sliced off")
-        self.assertLess(cap[0], 8.0, "apex must start near zero width, not as a 22px flat shelf")
-        self.assertTrue(np.all(np.diff(cap) >= -0.001))
-        self.assertAlmostEqual(float(sums[143]), 102.0, delta=0.01)
-        self.assertGreater(len(np.unique(alpha[100:145])), 16, "curved shoulder must carry antialiased coverage levels")
-        slope = np.diff(cap[:42])
-        self.assertTrue(np.all(slope > 0))
-        self.assertLess(float(np.abs(np.diff(slope)).max()), 1.2, "curvature changes smoothly from the rounded tip to the shoulder")
-        self.assertGreater(float(cap[12]), float(cap[0]) * 6.0, "tip widens continuously instead of holding a flat top")
+    def test_percy_cap_is_pixel_identical_to_circle_before_and_after_vertical_inset(self):
+        circle = np.asarray(self.render("LN- circle").getchannel("A"))
+        percy = np.asarray(self.render("LN- percy").getchannel("A"))
+        self.assertEqual(percy[100:].tobytes(), circle[:-100].tobytes(), "Percy must use the exact same circle arc, only shifted down")
+        self.assertEqual(int(percy[:100].max()), 0)
+        self.assertEqual(int(percy[-1].max()), int(circle[-1].max()))
+        cap = circle[:60].sum(axis=1) / float(circle.max())
+        self.assertTrue(np.all(np.diff(cap[:51]) >= 0), "circle/Percy shoulder width must grow monotonically without bumps")
+        self.assertEqual(int(percy[100].max()), int(circle[0].max()))
 
     def test_classic_head_is_identical_to_its_body(self):
         shape = ns.BUILTIN_SHAPES["LN- classic"]

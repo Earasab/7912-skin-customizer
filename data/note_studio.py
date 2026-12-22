@@ -241,17 +241,10 @@ def _percy_throw_rows(mask, throw_px, rows=None):
 _LN_GEOMETRY_CACHE = {}
 _LN_FLAT_MASKS = {"ln_square.png": "block", "ln_gradient_L.png": "gradient", "ln_classic_L.png": "classic"}
 _LN_ROUNDED = {"ln_circle.png", "ln_line.png"}
-_LN_TAPERED = {"ln_nail.png", "ln_percy.png"}
 _LN_SUPERSAMPLE = 8
 _LN_CURVE_SUPERSAMPLE = 16
 _LN_DASH_PITCH = 37.5
 _LN_NAIL_SLOPE = 66.0 / 104.0       # native nail: 66 rows to grow from its 2px apex to 104px
-# Native Percy raster starts at row95 already 22px wide: its rounded apex was truncated in that mask.
-# Fit the remaining smooth contour, then extend it upward to its zero-width root so the new dome closes naturally.
-_LN_PERCY_PROFILE = (3.610833, -10.472113, 11.736423, -6.863510, 2.767688, 0.218105)
-_LN_PERCY_FULL = sum(_LN_PERCY_PROFILE)
-_LN_PERCY_TRUNCATION = -0.06651056282554459
-_LN_PERCY_HEIGHT = (40.0 / 104.0) * (1.0 - _LN_PERCY_TRUNCATION)
 _GRADIENT_HEAD_VISIBLE_COLS = 226   # 237px H; 226/237 is just above L's 122/128, with transparent margins
 
 
@@ -278,24 +271,18 @@ def _rounded_cap_mask(width):
     return out
 
 
-def _tapered_cap_mask(mask_name, width):
-    """Smooth antialiased nail cone or Percy bell, joined to a straight body at the same width."""
+def _nail_mask(width):
+    """Smooth antialiased pointed cone, joined to a straight body at the same width."""
     out = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
-    nail = mask_name == "ln_nail.png"
-    height = width * (_LN_NAIL_SLOPE if nail else _LN_PERCY_HEIGHT)
+    height = width * _LN_NAIL_SLOPE
     cx = LN_TEXTURE_W / 2.0
     sub = (np.arange(_LN_CURVE_SUPERSAMPLE) + 0.5) / _LN_CURVE_SUPERSAMPLE
     xs = np.arange(LN_TEXTURE_W, dtype=np.float32)[None, :, None] + sub[None, None, :]
     dx = xs - cx
     last = int(np.ceil(height)) + 1
     for y in range(min(LN_HEIGHT, last + 1)):
-        ys = (y + sub)[:, None, None]
-        t = np.clip(ys / height, 0.0, 1.0)
-        if nail:
-            half = (width / 2.0) * ((2.0 / 104.0) + (1.0 - 2.0 / 104.0) * t)
-        else:
-            u = _LN_PERCY_TRUNCATION + (1.0 - _LN_PERCY_TRUNCATION) * t
-            half = (width / 2.0) * np.clip(np.polyval(_LN_PERCY_PROFILE, u) / _LN_PERCY_FULL, 0.0, 1.0)
+        t = np.clip(((y + sub) / height)[:, None, None], 0.0, 1.0)
+        half = (width / 2.0) * ((2.0 / 104.0) + (1.0 - 2.0 / 104.0) * t)
         inside = np.abs(dx) <= half
         out[y] = _coverage_alpha(inside.mean(axis=(0, 2)))
     if last + 1 < LN_HEIGHT:
@@ -335,10 +322,11 @@ def _ln_geometry_mask(mask_name, width_pct, throw_px=None):
         return cached
     if mask_name in _LN_ROUNDED:
         out = _rounded_cap_mask(target_w)
-    elif mask_name in _LN_TAPERED:
-        out = _tapered_cap_mask(mask_name, target_w)
-        if mask_name == PERCY_MASK_NAME:
-            out = _percy_throw_rows(out, throw_px)
+    elif mask_name == PERCY_MASK_NAME:
+        # Percy uses the exact circle arc; only its vertical inset differs.
+        out = _percy_throw_rows(_rounded_cap_mask(target_w), throw_px)
+    elif mask_name == "ln_nail.png":
+        out = _nail_mask(target_w)
     elif mask_name == "ln_dash.png":
         out = _dash_mask(target_w)
     else:
