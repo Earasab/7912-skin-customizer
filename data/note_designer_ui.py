@@ -16,6 +16,7 @@ from PIL import ImageTk
 from data.i18n import get_lang
 from data import note_studio as ns
 from data import tweaks as _tw
+from data.wrapping_label import WrappingLabel
 
 
 def _tr(zh, en):
@@ -56,32 +57,58 @@ class NoteDesignerTab(ttk.Frame):
         self._edit_placeholder = _tr("（新建配色）", "(new palette)")
         self.edit_palette_var = tk.StringVar(value=self._edit_placeholder)
 
-        tk.Label(self, text=_tr("自定义 Note 方案", "Custom Note schemes"),
+        from data.autohide import AutoHideScrollbar
+        scroll_wrap = tk.Frame(self)
+        scroll_wrap.pack(fill="both", expand=True)
+        self._vbar = ttk.Scrollbar(scroll_wrap, orient="vertical")
+        self._vbar.pack(side="right", fill="y")
+        page_bg = self.winfo_toplevel().cget("background")
+        self._canvas = tk.Canvas(scroll_wrap, highlightthickness=0, bd=0, bg=page_bg)
+        self._canvas.pack(side="left", fill="both", expand=True)
+        self._vbar.configure(command=self._canvas.yview)
+        self._page_scroll = AutoHideScrollbar(self._vbar)
+        self._canvas.configure(yscrollcommand=self._page_scroll.set)
+        self.page = tk.Frame(self._canvas, bg=page_bg)
+        self._page_win = self._canvas.create_window((0, 0), window=self.page, anchor="nw")
+        self.page.bind("<Configure>", lambda _e: self._canvas.configure(scrollregion=self._canvas.bbox("all")))
+        self._canvas.bind("<Configure>", lambda e: self._canvas.itemconfigure(self._page_win, width=e.width))
+
+        tk.Label(self.page, text=_tr("自定义 Note 方案", "Custom Note schemes"),
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=(8, 1))
-        tk.Label(self, text=_tr(
+        WrappingLabel(self.page, text=_tr(
             "点九格选素材，再调配色与形状。保存后到「预设 Note 方案」点「应用配色」或「应用形状」才会生效。",
             "Pick a cell, then edit its palette and shape. After saving, use Apply palette or Apply shape on "
-            "Preset Note schemes to apply them."),
-            justify="left", wraplength=760, fg="#555").pack(anchor="w", padx=12)
+            "Preset Note schemes to apply them."), fg="#555").pack(fill="x", padx=12)
 
-        self.note_host = tk.Frame(self)
+        self.note_host = tk.Frame(self.page)
         self.note_host.pack(fill="both", expand=True, padx=0, pady=(0, 4))
 
     def attach(self, tw):
         self.tw = tw
+        self._bind_page_wheel(self)
         self.outline_pct.trace_add("write", lambda *_: self._refresh_preview())
         self.ln_base.trace_add("write", lambda *_: self._on_ln_base_changed())
         self.outline_hex.trace_add("write", lambda *_: self._on_outline_hex())
         self.sync_percy_controls()
 
+    def _bind_page_wheel(self, widget):
+        widget.bind("<MouseWheel>", self._on_page_wheel, add="+")
+        for child in widget.winfo_children():
+            self._bind_page_wheel(child)
+
+    def _on_page_wheel(self, event):
+        if self._canvas.winfo_exists():
+            self._canvas.yview_scroll(-3 if event.delta > 0 else 3, "units")
+        return "break"
+
     # ------------------------------------------------------------------ #
-    # Percy 长条尾部投出像素：自定义 Note 方案页顶部右侧的独立小框
+    # Percy 长条尾部投出像素：自定义 Note 方案页里的独立设置框
     # ------------------------------------------------------------------ #
     def build_percy_panel(self, parent):
         lf = tk.LabelFrame(parent, text=_tr(
             "LN L 显示长度设置（只影响 LN- percy）",
             "LN L length setting (LN- percy only)"))
-        lf.pack(side="left", anchor="n", fill="both", expand=True, padx=(8, 0))
+        lf.pack(fill="x", padx=8, pady=(0, 3))
         wrap = tk.Frame(lf)
         wrap.pack(fill="both", expand=True, padx=6, pady=(3, 4))
         self._percy_canvas = tk.Canvas(wrap, width=164, height=112, bg="#181a20",

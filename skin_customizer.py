@@ -88,6 +88,7 @@ try:
     from data.autohide import AutoHideScrollbar
     from data.preview_pane import PreviewPane
     from data.scale_controls import bind_scale_keys, make_hsl_slider
+    from data.wrapping_label import WrappingLabel
     from data import column_colors as _cc
     from render.mania_skin_preview import SkinPreview
     _HAS_SKIN_EDITOR = True
@@ -4320,12 +4321,11 @@ class PresetTab(ttk.Frame):
 
         tk.Label(self, text=t("Preset"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(10, 2))
-        tk.Label(self,
-                 text=t("A preset saves a fixed combination of the current choices from the other tabs: "
-                        "Note schemes, .ini editor, Score Percent, Selection Mod and Texture tweaks.\n"
-                        "Click \"New preset\" to save. Applying a preset restores only the categories it "
-                        "contains; the rest stay unchanged."),
-                 justify="left", wraplength=760, padx=12).pack(anchor="w")
+        WrappingLabel(self,
+                      text=t("A preset saves a fixed combination of the current choices from the other tabs: "
+                             "Note schemes, .ini editor, Score Percent, Selection Mod and Texture tweaks.\n"
+                             "Click \"New preset\" to save. Applying a preset restores only the categories it "
+                             "contains; the rest stay unchanged."), padx=12).pack(fill="x")
 
         toolbar = tk.Frame(self)
         toolbar.pack(anchor="w", padx=12, pady=(6, 4))
@@ -5171,7 +5171,7 @@ class ScorePercentTab(ttk.Frame):
             desc_lines.append(f"• {t(sp['label'])}: {text}")
         desc = (t("Where the accuracy / percentage icon is placed.") + "\n"
                 + "\n".join(desc_lines))
-        tk.Label(self, text=desc, justify="left", wraplength=560, padx=12).pack(anchor="w")
+        WrappingLabel(self, text=desc, padx=12).pack(fill="x")
 
         footer = tk.Frame(self)
         footer.pack(side="bottom", fill="x", padx=6, pady=(0, 8))
@@ -5291,7 +5291,7 @@ class SelectionModTab(ttk.Frame):
                 desc_lines.append(f"• {label}: " + t("alternative mod icon set."))
         desc = (t("Which set of mod icons is used on the song-select screen.") + "\n"
                 + "\n".join(desc_lines))
-        tk.Label(self, text=desc, justify="left", wraplength=560, padx=12).pack(anchor="w")
+        WrappingLabel(self, text=desc, padx=12).pack(fill="x")
 
         footer = tk.Frame(self)
         footer.pack(side="bottom", fill="x", padx=6, pady=(0, 8))
@@ -5567,10 +5567,9 @@ class TweaksTab(ttk.Frame):
 
         tk.Label(self, text=t("Texture tweaks"), font=("Segoe UI", 14, "bold")).pack(
             anchor="w", padx=12, pady=(8, 2))
-        tk.Label(self, text=t("Six sections on one page: Score Percent, Selection Mod, Judgement line style, "
-                              "Stage light, Combo and Hit. Scroll as needed; each block has its own Apply "
-                              "button and writes only when you click it."),
-                 justify="left", wraplength=940, fg="#555").pack(anchor="w", padx=12)
+        WrappingLabel(self, text=t("Six sections on one page: Score Percent, Selection Mod, Judgement line style, "
+                                   "Stage light, Combo and Hit. Scroll as needed; each block has its own Apply "
+                                   "button and writes only when you click it."), fg="#555").pack(fill="x", padx=12)
 
         # 五个板块直接纵向堆叠在同一个可滚动页里（不再有子标签）
         self._scroll_wrap = tk.Frame(self)
@@ -5724,7 +5723,7 @@ class TweaksTab(ttk.Frame):
         top_row = tk.Frame(parent)
         top_row.pack(fill="x", padx=8, pady=(4, 3))
         mat = tk.LabelFrame(top_row, text=t("Source grid — nine cells (pick a cell to edit)"))
-        mat.pack(side="left", anchor="n", fill="y")
+        mat.pack(side="left", anchor="n", fill="x", expand=True)
         grid = tk.Frame(mat)
         grid.pack(anchor="w", padx=8, pady=(3, 0))
         tk.Label(grid, text="", width=7).grid(row=0, column=0)
@@ -5745,10 +5744,8 @@ class TweaksTab(ttk.Frame):
         self._n_ln_base_cb = ttk.Combobox(lnbase_cell, textvariable=d.ln_base, values=_ns.LN_BASE_CHOICES,
                                           width=14, state="readonly")
         self._n_ln_base_cb.pack(side="left", padx=(4, 0))
-        if hasattr(d, "build_percy_panel"):
-            d.build_percy_panel(top_row)
-        self._n_hint = tk.Label(mat, text="", anchor="w", fg="#555", justify="left", wraplength=540)
-        self._n_hint.pack(anchor="w", padx=8, pady=(2, 3))
+        self._n_hint = WrappingLabel(mat, text="", fg="#555")
+        self._n_hint.pack(fill="x", padx=8, pady=(2, 3))
 
         # ---------------- ① 配色：左列 Note 本体/描边，右侧纵向透明度 ----------------
         pal_lf = tk.LabelFrame(parent, text=t("① Palette"))
@@ -5774,21 +5771,23 @@ class TweaksTab(ttk.Frame):
         d.outline_width_scale.pack(side="left", padx=(0, 6))
         bind_scale_keys(d.outline_width_scale, d.outline_pct, None, 0, int(_ns.OUTLINE_PCT_MAX))
         tk.Label(orow_w, text=t("0 = off")).pack(side="left")
-        orow_h = tk.Frame(out_lf)
-        orow_h.pack(fill="x", padx=6, pady=(3, 5))
-        tk.Label(orow_h, text="Hex:").pack(side="left")
-        d.outline_hex_entry = tk.Entry(orow_h, textvariable=d.outline_hex, width=9)
+        orow_hex = tk.Frame(out_lf)
+        orow_hex.pack(fill="x", padx=6, pady=(3, 0))
+        tk.Label(orow_hex, text="Hex:").pack(side="left")
+        d.outline_hex_entry = tk.Entry(orow_hex, textvariable=d.outline_hex, width=9)
         d.outline_hex_entry.pack(side="left", padx=(2, 6))
-        d.outline_btn = tk.Button(orow_h, text=t("Pick…"), command=d._pick_outline)
+        d.outline_btn = tk.Button(orow_hex, text=t("Pick…"), command=d._pick_outline)
         d.outline_btn.pack(side="left")
+        orow_hsl = tk.Frame(out_lf)
+        orow_hsl.pack(fill="x", padx=6, pady=(3, 5))
         d.outline_hsl_entries = {}
         d.outline_hsl_scales = {}
         for key in ("h", "s", "l"):
-            tk.Label(orow_h, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 5, 0))
-            entry = tk.Entry(orow_h, textvariable=d.outline_hsl[key], width=4, justify="right")
+            tk.Label(orow_hsl, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 5, 0))
+            entry = tk.Entry(orow_hsl, textvariable=d.outline_hsl[key], width=4, justify="right")
             entry.pack(side="left", padx=(1, 0))
-            tk.Label(orow_h, text="%").pack(side="left", padx=(1, 0))
-            slider = make_hsl_slider(orow_h, key, d.outline_hsl[key])
+            tk.Label(orow_hsl, text="%").pack(side="left", padx=(1, 0))
+            slider = make_hsl_slider(orow_hsl, key, d.outline_hsl[key])
             slider.pack(side="left", padx=(3, 0))
             d.outline_hsl_entries[key] = entry
             d.outline_hsl_scales[key] = slider
@@ -5822,6 +5821,10 @@ class TweaksTab(ttk.Frame):
         self._n_lock_cb = tk.Checkbutton(self._n_lock_frame, text=t("Lock aspect (visible W:H)"),
                                          variable=self._n_lock, command=self._note_on_lock)
         self._n_lock_cb.pack(side="left")
+        if hasattr(d, "build_percy_panel"):
+            percy_host = tk.Frame(parent)
+            percy_host.pack(fill="x")
+            d.build_percy_panel(percy_host)
         # ---------------- 保存：保存配色 / 保存形状 ----------------
         save_lf = tk.LabelFrame(parent, text=t("Save"))
         save_lf.pack(fill="x", padx=8, pady=(1, 6))
@@ -5849,15 +5852,15 @@ class TweaksTab(ttk.Frame):
         tk.Checkbutton(srow, text=t("Store Note H in the LN shape"), variable=d.save_h_ln,
                        command=d._refresh_preview).pack(side="left", padx=(10, 0))
         d.save_hint_var = tk.StringVar(value=t("Default: Note H is saved to the Tap shape. Tick the box to include H when saving an LN shape."))
-        tk.Label(save_lf, textvariable=d.save_hint_var, fg="#555", font=("Segoe UI", 8),
-                 justify="left", wraplength=520).pack(anchor="w", padx=8, pady=(0, 4))
+        WrappingLabel(save_lf, textvariable=d.save_hint_var, fg="#555", font=("Segoe UI", 8)).pack(
+            fill="x", padx=8, pady=(0, 4))
 
     def _build_judge_ui(self, parent):
         lf = tk.LabelFrame(parent, text=t("Judgement line style"))
         lf.pack(fill="x", padx=8, pady=8)
-        tk.Label(lf, text=t("Line style: the default horizontal mania-stage-hint. Outline style: a ring/frame around each "
-                            "column's current tap silhouette (per column; LN heads are not followed). "
-                            "Click Apply on this tab to commit."), justify="left", wraplength=900, fg="#555").pack(anchor="w", padx=6, pady=(4, 2))
+        WrappingLabel(lf, text=t("Line style: the default horizontal mania-stage-hint. Outline style: a ring/frame around each "
+                                  "column's current tap silhouette (per column; LN heads are not followed). "
+                                  "Click Apply on this tab to commit."), fg="#555").pack(fill="x", padx=6, pady=(4, 2))
         row = tk.Frame(lf)
         row.pack(fill="x", padx=6, pady=(2, 2))
         self._judge_line_rb = tk.Radiobutton(row, text=t("Line judgement line style"), value="line",
@@ -5866,17 +5869,17 @@ class TweaksTab(ttk.Frame):
         self._judge_ring_rb = tk.Radiobutton(row, text=t("Outline judgement line style"), value="ring",
                                              variable=self._judge_var, command=self._judge_on_change)
         self._judge_ring_rb.pack(side="left", padx=(14, 0))
-        self._judge_hint = tk.Label(lf, text="", anchor="w")
-        self._judge_hint.pack(anchor="w", padx=6, pady=(0, 6))
+        self._judge_hint = WrappingLabel(lf, text="")
+        self._judge_hint.pack(fill="x", padx=6, pady=(0, 6))
         return lf
 
     def _build_stage_light_ui(self, parent):
         lf = tk.LabelFrame(parent, text=t("Stage light"))
         lf.pack(fill="x", padx=8, pady=8)
-        tk.Label(lf, text=t("Line judgement line style only. Colour is detected automatically from the currently applied Tap colours "
-                            "(1 / 2 / S; LN H colours are not used). Opacity applies to all columns together. "
-                            "Ring style hides the stage light automatically. Per-column colours stay editable in the .ini editor."),
-                 justify="left", wraplength=900, fg="#555").pack(anchor="w", padx=6, pady=(4, 2))
+        WrappingLabel(lf, text=t("Line judgement line style only. Colour is detected automatically from the currently applied Tap colours "
+                                  "(1 / 2 / S; LN H colours are not used). Opacity applies to all columns together. "
+                                  "Ring style hides the stage light automatically. Per-column colours stay editable in the .ini editor."),
+                      fg="#555").pack(fill="x", padx=6, pady=(4, 2))
         crow = tk.Frame(lf)
         crow.pack(fill="x", padx=6, pady=(0, 0))
         tk.Label(crow, text=t("Tap colours:")).pack(side="left")
@@ -5888,7 +5891,7 @@ class TweaksTab(ttk.Frame):
         row.pack(fill="x", padx=6, pady=(4, 0))
         tk.Label(row, text=t("Opacity:")).pack(side="left")
         self._sl_opacity_sc = self._pct_scale(row, self._sl_opacity, lambda: None, 0, 100, 130)
-        self._sl_mode_hint = tk.Label(lf, text="", anchor="w", justify="left", wraplength=900, fg="#555")
+        self._sl_mode_hint = WrappingLabel(lf, text="", fg="#555")
         self._sl_mode_hint.pack(fill="x", padx=6, pady=(2, 0))
         return lf
 
@@ -6518,7 +6521,7 @@ class TweaksTab(ttk.Frame):
 
     # -- 颜色输入（Hex / 取色器 + 百分比 HSL） ------------------------------ #
     def _build_color_inputs(self, parent, prefix, rgb):
-        """Hex + 取色器，右侧直接跟 H/S/L 三个百分比输入框（各 0–100%）。"""
+        """First row: Hex + picker. Second row: H/S/L percentage entries and sliders."""
         self._ctrls = getattr(self, "_ctrls", {})
         ctl = {"frames": {}, "vars": {}, "scales": {}}
         self._ctrls[prefix] = ctl
@@ -6535,11 +6538,13 @@ class TweaksTab(ttk.Frame):
         tk.Label(row, text="Hex:").pack(side="left")
         tk.Entry(row, textvariable=v["hex"], width=9).pack(side="left", padx=(2, 6))
         tk.Button(row, text=t("Pick…"), command=lambda p=prefix: self._pick(p)).pack(side="left")
+        hsl_row = tk.Frame(parent)
+        hsl_row.pack(fill="x", padx=6, pady=(2, 0))
         for key in ("h", "s", "l"):
-            tk.Label(row, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 5, 0))
-            tk.Entry(row, textvariable=v[key], width=4, justify="right").pack(side="left", padx=(1, 0))
-            tk.Label(row, text="%").pack(side="left", padx=(1, 0))
-            slider = make_hsl_slider(row, key, v[key])
+            tk.Label(hsl_row, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 5, 0))
+            tk.Entry(hsl_row, textvariable=v[key], width=4, justify="right").pack(side="left", padx=(1, 0))
+            tk.Label(hsl_row, text="%").pack(side="left", padx=(1, 0))
+            slider = make_hsl_slider(hsl_row, key, v[key])
             slider.pack(side="left", padx=(3, 0))
             ctl["scales"][key] = slider
         for key in ("hex", "h", "s", "l"):
@@ -6787,9 +6792,7 @@ class SkinEditorTab(ttk.Frame):
                                     command=self.apply_columnwidth_generator,
                                     bg="#1565c0", fg="white")
         self.cw_gen_btn.pack(side="left", padx=(6, 0))
-        self._cw_gen_hint = tk.Label(self._cw_gen_frame, text="", fg="#666",
-                                     font=("Segoe UI", 8), anchor="w", justify="left",
-                                     wraplength=540)
+        self._cw_gen_hint = WrappingLabel(self._cw_gen_frame, text="", fg="#666", font=("Segoe UI", 8))
         self._cw_gen_hint.pack(fill="x", pady=(2, 0))
 
         self.tree = ttk.Treeview(tree_frame, columns=("value", "remark"), show="tree headings",
