@@ -53,6 +53,14 @@ def _num(s, default=0.0):
         return default
 
 
+def _column_flip(vals, upside, name, col, suffix=""):
+    """Per-column flip overrides the global command; either one only applies while upside down."""
+    raw = vals.get("%s%d%s" % (name, col, suffix))
+    if raw is None or str(raw).strip() == "":
+        raw = vals.get(name)
+    return bool(upside) and str(raw).strip().lower() not in ("0", "false", "no")
+
+
 def _choice(s, default):
     s = str(s).split("=", 1)[0].strip()
     try:
@@ -928,8 +936,8 @@ class SkinPreview:
         # 倒置（UpsideDown）：整个舞台垂直翻转，判定线/按键移向上方；
         # 键/音符图按 KeyFlipWhenUpsideDown / NoteFlipWhenUpsideDown 垂直翻转
         upside = vals.get("UpsideDown") in ("1", "true", "yes", True)
-        flip_keys = upside and vals.get("KeyFlipWhenUpsideDown") not in ("0", "false", "no")
-        flip_notes = upside and vals.get("NoteFlipWhenUpsideDown") not in ("0", "false", "no")
+        def _flip(global_key, col, suffix=""):
+            return _column_flip(vals, upside, global_key, col, suffix)
         # KeysUnderNotes：0=按键盖在音符上（默认），1=音符盖在按键上
         keys_under = vals.get("KeysUnderNotes") in ("1", "true", "yes", True)
         # SplitStages：把键位分成左右两个舞台，间距 StageSeparation
@@ -1090,7 +1098,7 @@ class SkinPreview:
                 fallback = f"mania-key{layout[i]}D" if pressed else f"mania-key{layout[i]}"
                 path = self._resolve_path(vals.get(cmd), fallback)
                 photo, key_h = self._load_photo_stretch_width(
-                    path, (x1 - x0) * scale, scale, flip_v=flip_keys)
+                    path, (x1 - x0) * scale, scale, flip_v=_flip("KeyFlipWhenUpsideDown", i))
                 if photo:
                     # 倒置时舞台上下翻转：图像改以顶部锚定（从 Y(480) 对应的
                     # 屏幕顶部向下延伸），配合 flip_v 使按键图形朝向正确
@@ -1147,7 +1155,7 @@ class SkinPreview:
                 iw, ih = img.size
                 nh = max(1, int(ih * note_ref_w / iw * scale))
                 photo = self._photo(img, max(1, int((x1 - x0) * scale)), nh,
-                                    flip_v=flip_notes)
+                                    flip_v=_flip("NoteFlipWhenUpsideDown", i))
             # 下面一行：每列一颗米 note
             ny = hit_y - 70
             if photo:
@@ -1172,6 +1180,10 @@ class SkinPreview:
             lx0, lx1 = cols[ln]
             ln_color = NOTE_COLORS[ln % len(NOTE_COLORS)]
             ln_w = max(1.0, (lx1 - lx0) * scale)
+            col_style = int(_choice(vals.get("NoteBodyStyle%d" % ln), note_body_style))
+            flip_head = _flip("NoteFlipWhenUpsideDown", ln, "H")
+            flip_body = _flip("NoteFlipWhenUpsideDown", ln, "L")
+            flip_tail = _flip("NoteFlipWhenUpsideDown", ln, "T")
 
             head_path = self._resolve_path(vals.get(f"NoteImage{ln}H"),
                                            f"mania-note{layout[ln]}H")
@@ -1182,7 +1194,7 @@ class SkinPreview:
                 if img is not None and img.size[0] > 0:
                     iw, ih = img.size
                     head_h = max(1, int(ih * note_ref_w / iw * scale))
-                    head_photo = self._photo(img, ln_w, head_h, flip_v=flip_notes)
+                    head_photo = self._photo(img, ln_w, head_h, flip_v=flip_head)
             head_cx_y = ln_base - (head_h / scale) / 2
             ln_top = head_cx_y - ln_len
 
@@ -1193,11 +1205,11 @@ class SkinPreview:
             if body_path:
                 hold_rgba = (255, 255, 255, 255)
                 body_img, body_src_w = self._build_hold_body(
-                    body_path, note_body_style, ln_w, ln_len * scale,
+                    body_path, col_style, ln_w, ln_len * scale,
                     note_ref_w, scale, hold_rgba)
                 if body_img is not None:
                     body_photo = self._photo(body_img, ln_w, ln_len * scale,
-                                             flip_v=flip_notes)
+                                             flip_v=flip_body)
 
             tail_photo = None
             tail_path = self._resolve_path(vals.get(f"NoteImage{ln}T"),
@@ -1210,12 +1222,12 @@ class SkinPreview:
                         k = note_ref_w / body_src_w if body_src_w else note_ref_w / iw
                         tw = max(1, int(iw * k * scale))
                         th = max(1, int(ih * k * scale))
-                        tail_photo = self._photo(img, tw, th, flip_v=flip_notes)
+                        tail_photo = self._photo(img, tw, th, flip_v=flip_tail)
             if tail_photo is None and head_path:
                 img = self._open_img_or_none(head_path)
                 if img is not None:
                     img = img.transpose(Image.FLIP_TOP_BOTTOM)
-                    tail_photo = self._photo(img, ln_w, head_h, flip_v=flip_notes)
+                    tail_photo = self._photo(img, ln_w, head_h, flip_v=flip_tail)
 
             if body_photo or head_photo or tail_photo:
                 if body_photo:
