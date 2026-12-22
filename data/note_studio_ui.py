@@ -922,6 +922,8 @@ class NotesTab(ttk.Frame):
                         auto_line = True
                         auto_line_error = rinfo.get("error") or ""
                         sc.sync_judge_state(self.app.state, root)
+                else:
+                    sc.sync_stage_light_after_change(root)
         except Exception as e:
             messagebox.showerror(_tr("应用失败", "Apply failed"), str(e))
             try:

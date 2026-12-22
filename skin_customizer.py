@@ -1228,14 +1228,20 @@ def refresh_ring_after_change(root, dry_run=False):
 
 
 def sync_stage_light_after_change(root, dry_run=False):
-    """Apply the remembered stage-light opacity to skin.ini after a preset
-    restored stage_light.opacity (line: saved %, ring: alpha 0)."""
+    """Keep stage-light colours in sync with the applied Tap palette (line mode)."""
+    mode = current_judge_style(root)
     if dry_run:
-        return {"ok": True, "mode": current_judge_style(root), "written": []}
+        return {"ok": True, "mode": mode, "written": []}
     try:
-        return _sl.sync_for_judge_mode(root, current_judge_style(root))
+        colors = _sl.current_tap_colors(root)
+        if colors:
+            opacity = 0.0 if mode == "ring" else _sl.get_saved_opacity(root)
+            if opacity is None:
+                opacity = _sl.DEFAULT_OPACITY
+            return _sl.apply_stage_light(root, opacity, colors, mode=mode)
+        return _sl.sync_for_judge_mode(root, mode)
     except Exception as e:
-        return {"ok": True, "mode": current_judge_style(root), "written": [], "error": str(e)}
+        return {"ok": True, "mode": mode, "written": [], "error": str(e)}
 
 
 def rewrite_notes(root, palette, tap, ln, exclude_heads=False, skip_special=True,

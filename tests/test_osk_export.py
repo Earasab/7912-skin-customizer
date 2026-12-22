@@ -220,8 +220,14 @@ class OskExportTests(unittest.TestCase):
             self.assertRegex(text, r"NoteImage0: Custom/NoteStudio/rendered/ns_[^/]+/mania-note1\r?\n")
             self.assertRegex(text, r"NoteImage0H: Custom/NoteStudio/rendered/ns_[^/]+/mania-note1H\r?\n")
             self.assertRegex(text, r"NoteImage0L: Custom/NoteStudio/rendered/ns_[^/]+/mania-note1L\r?\n")
-            self.assertIn("ColourLight1: 55,255,255,255", text.replace("\r", ""))
-            self.assertIn("StageLight: mania-stage-light-baked", text.replace("\r", ""))
+            # Applying a preset's Tap palette also synchronises StageLight
+            # colours (Pastel: type 1 white, type 2 light blue).
+            clean_text = text.replace("\r", "")
+            self.assertIn("ColourLight1: 255,255,255,255", clean_text)
+            self.assertIn("ColourLight2: 128,191,255,255", clean_text)
+            self.assertIn("ColourLight3: 128,191,255,255", clean_text)
+            self.assertIn("ColourLight4: 255,255,255,255", clean_text)
+            self.assertIn("StageLight: mania-stage-light-baked", clean_text)
             import io as _io
             with Image.open(_io.BytesIO(archive.read("mania-stage-light-baked.png"))) as exported_light:
                 self.assertEqual(exported_light.convert("RGBA").getchannel("A").getextrema(), (166, 166))
