@@ -122,7 +122,7 @@ BUILTIN_SHAPES = {
     "LN- nail": {"kind": "ln", "builtin": True, "ln_mask": "ln_nail.png",
                  "width": 80.0, "head_mask": None, "gap": False},
     "LN- percy": {"kind": "ln", "builtin": True, "ln_mask": "ln_percy.png",
-                  "width": 80.0, "head_mask": None, "gap": True},
+                  "width": 81.25, "head_mask": None, "gap": True},
     "LN- circle": {"kind": "ln", "builtin": True, "ln_mask": "ln_circle.png",
                    "width": 80.0, "head_mask": "circle_H.png", "gap": True},
     "LN- classic": {"kind": "ln", "builtin": True, "ln_mask": "ln_classic_L.png",
@@ -245,8 +245,6 @@ _LN_SUPERSAMPLE = 8
 _LN_CURVE_SUPERSAMPLE = 16
 _LN_DASH_PITCH = 37.5
 _LN_NAIL_SLOPE = 66.0 / 104.0       # native nail: 66 rows to grow from its 2px apex to 104px
-_LN_PERCY_HEIGHT = 38.0 / 104.0     # native ogive: 38 rows from closed apex to full 104px width
-_LN_PERCY_EXPONENT = 0.35           # single smooth power law fitted to the legacy RGBA outline
 _GRADIENT_HEAD_VISIBLE_COLS = 226   # 237px H; 226/237 is just above L's 122/128, with transparent margins
 
 
@@ -293,21 +291,20 @@ def _nail_mask(width):
 
 
 def _percy_mask(width):
-    """Antialiased ogive rebuilt from the legacy RGBA silhouette: one monotone power curve, no polynomial ripples."""
-    out = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
-    height = width * _LN_PERCY_HEIGHT
-    cx = LN_TEXTURE_W / 2.0
-    sub = (np.arange(_LN_CURVE_SUPERSAMPLE) + 0.5) / _LN_CURVE_SUPERSAMPLE
-    xs = np.arange(LN_TEXTURE_W, dtype=np.float32)[None, :, None] + sub[None, None, :]
-    dx = np.abs(xs - cx)
-    last = int(np.ceil(height)) + 1
-    for y in range(min(LN_HEIGHT, last + 1)):
-        t = np.clip(((y + sub) / height)[:, None, None], 0.0, 1.0)
-        half = (width / 2.0) * (t ** _LN_PERCY_EXPONENT)
-        out[y] = _coverage_alpha((dx <= half).mean(axis=(0, 2)))
-    if last + 1 < LN_HEIGHT:
-        out[last + 1:] = out[last]
-    return out
+    """Percy exception: keep the original alpha silhouette pixel-for-pixel instead of approximating its outline."""
+    src = load_mask(PERCY_MASK_NAME)
+    top = int(np.argmax(src.max(axis=1) > 0))
+    content = src[top:].astype(np.uint8)
+    if width != src.shape[1]:
+        new_h = max(1, int(round(content.shape[0] * width / float(src.shape[1]))))
+        content = np.asarray(Image.fromarray(content, "L").resize((width, new_h), Image.LANCZOS), dtype=np.uint8)
+    canvas = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
+    px = (LN_TEXTURE_W - width) // 2
+    take = min(LN_HEIGHT, content.shape[0])
+    canvas[:take, px:px + width] = content[:take]
+    if take < LN_HEIGHT:
+        canvas[take:, px:px + width] = content[-1]
+    return canvas
 
 
 def _dash_mask(width):
@@ -343,7 +340,7 @@ def _ln_geometry_mask(mask_name, width_pct, throw_px=None):
     if mask_name in _LN_ROUNDED:
         out = _rounded_cap_mask(target_w)
     elif mask_name == PERCY_MASK_NAME:
-        # Rebuilt from the legacy RGBA ogive; the inset is applied independently.
+        # Original alpha silhouette at native 104px; the inset is applied independently.
         out = _percy_throw_rows(_percy_mask(target_w), throw_px)
     elif mask_name == "ln_nail.png":
         out = _nail_mask(target_w)
