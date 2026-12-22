@@ -128,9 +128,9 @@ BUILTIN_SHAPES = {
     "LN- classic": {"kind": "ln", "builtin": True, "ln_mask": "ln_classic_L.png",
                     "width": 95.0, "head_mask": "ln_classic_H.png", "gap": True},
     "LN- line": {"kind": "ln", "builtin": True, "ln_mask": "ln_line.png",
-                 "width": 20.0, "head_mask": None, "gap": True},
+                 "width": 15.0, "head_mask": None, "gap": True},
     "LN- dash": {"kind": "ln", "builtin": True, "ln_mask": "ln_dash.png",
-                 "width": 20.0, "head_mask": None, "gap": True},
+                 "width": 15.0, "head_mask": None, "gap": True},
 }
 BUILTIN_TAP_SHAPES = [n for n, s in BUILTIN_SHAPES.items() if s["kind"] == "tap"]
 BUILTIN_LN_SHAPES = [n for n, s in BUILTIN_SHAPES.items() if s["kind"] == "ln"]
@@ -241,8 +241,16 @@ def _percy_throw_rows(mask, throw_px, rows=None):
 _LN_GEOMETRY_CACHE = {}
 _LN_FLAT_MASKS = {"ln_square.png": "block", "ln_gradient_L.png": "gradient", "ln_classic_L.png": "classic"}
 _LN_ROUNDED = {"ln_circle.png", "ln_line.png"}
+_LN_TAPERED = {"ln_nail.png", "ln_percy.png"}
 _LN_SUPERSAMPLE = 8
+_LN_CURVE_SUPERSAMPLE = 16
 _LN_DASH_PITCH = 37.5
+_LN_NAIL_SLOPE = 66.0 / 104.0       # native nail: 66 rows to grow from its 2px apex to 104px
+_LN_PERCY_HEIGHT = 40.0 / 104.0     # native Percy cap depth relative to its full width
+# Native Percy half-width versus normalized cap depth, fitted to a smooth convex curve (RMS 0.005).
+_LN_PERCY_PROFILE = (3.610833, -10.472113, 11.736423, -6.863510, 2.767688, 0.218105)
+_LN_PERCY_FULL = sum(_LN_PERCY_PROFILE)
+_GRADIENT_HEAD_VISIBLE_COLS = 226   # 237px H; 226/237 is just above L's 122/128, with transparent margins
 
 
 def _coverage_alpha(coverage):
@@ -262,6 +270,30 @@ def _rounded_cap_mask(width):
         dx = xs - cx
         dy = ys - radius
         inside = (dx * dx + dy * dy <= radius * radius) | ((ys >= radius) & (np.abs(dx) <= radius))
+        out[y] = _coverage_alpha(inside.mean(axis=(0, 2)))
+    if last + 1 < LN_HEIGHT:
+        out[last + 1:] = out[last]
+    return out
+
+
+def _tapered_cap_mask(mask_name, width):
+    """Smooth antialiased nail cone or Percy bell, joined to a straight body at the same width."""
+    out = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
+    nail = mask_name == "ln_nail.png"
+    height = width * (_LN_NAIL_SLOPE if nail else _LN_PERCY_HEIGHT)
+    cx = LN_TEXTURE_W / 2.0
+    sub = (np.arange(_LN_CURVE_SUPERSAMPLE) + 0.5) / _LN_CURVE_SUPERSAMPLE
+    xs = np.arange(LN_TEXTURE_W, dtype=np.float32)[None, :, None] + sub[None, None, :]
+    dx = xs - cx
+    last = int(np.ceil(height)) + 1
+    for y in range(min(LN_HEIGHT, last + 1)):
+        ys = (y + sub)[:, None, None]
+        t = np.clip(ys / height, 0.0, 1.0)
+        if nail:
+            half = (width / 2.0) * ((2.0 / 104.0) + (1.0 - 2.0 / 104.0) * t)
+        else:
+            half = (width / 2.0) * np.clip(np.polyval(_LN_PERCY_PROFILE, t) / _LN_PERCY_FULL, 0.0, 1.0)
+        inside = np.abs(dx) <= half
         out[y] = _coverage_alpha(inside.mean(axis=(0, 2)))
     if last + 1 < LN_HEIGHT:
         out[last + 1:] = out[last]
@@ -300,6 +332,10 @@ def _ln_geometry_mask(mask_name, width_pct, throw_px=None):
         return cached
     if mask_name in _LN_ROUNDED:
         out = _rounded_cap_mask(target_w)
+    elif mask_name in _LN_TAPERED:
+        out = _tapered_cap_mask(mask_name, target_w)
+        if mask_name == PERCY_MASK_NAME:
+            out = _percy_throw_rows(out, throw_px)
     elif mask_name == "ln_dash.png":
         out = _dash_mask(target_w)
     else:
@@ -1197,7 +1233,15 @@ def render_ln_head(shape, palette, typ):
         mask_name = shape.get("head_mask")
         if not mask_name:
             return None
+        if mask_name == "ln_classic_H.png":
+            return render_ln_body(shape, palette, typ)
         mask = load_mask(mask_name)
+        if mask_name == "ln_gradient_H.png":
+            visible = _GRADIENT_HEAD_VISIBLE_COLS
+            left = (mask.shape[1] - visible) // 2
+            mask = mask.copy()
+            mask[:, :left] = 0
+            mask[:, left + visible:] = 0
         # H 蒙版均已是 237 宽画布；直接上色
         return _render_builtin_mask(mask, _fill_rgb(palette, key), _outline_rgb(palette),
                                     _fill_alpha(palette, key), effective_outline_pct(shape, palette))
