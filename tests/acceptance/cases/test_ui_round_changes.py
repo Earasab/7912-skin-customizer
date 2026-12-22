@@ -68,7 +68,7 @@ try:
     print('== 3. 设置切换语言：不白屏，全部页签/预设对话框双语正确 ==')
     def switch(label):
         app.open_settings(); app.update(); time.sleep(.1); app.update()
-        dlg=next(w for w in walk(app) if w.winfo_class()=="Toplevel"); rb=next(w for w in walk(dlg) if w.winfo_class()=="Radiobutton" and w.cget("text")==label); rb.invoke(); app.update(); time.sleep(.5); app.update()
+        dlg=next(w for w in walk(app) if w.winfo_class()=="Toplevel"); rb=next(w for w in walk(dlg) if w.winfo_class() in ("Radiobutton","TRadiobutton") and w.cget("text")==label); rb.invoke(); app.update(); time.sleep(.5); app.update()
         tabs=[app.notebook.tab(i,"text") for i in range(app.notebook.index("end"))]
         return tabs
     before_err=len(errs); tabs=switch("English"); print('   en tabs',tabs)

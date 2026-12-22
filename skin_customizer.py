@@ -3973,8 +3973,8 @@ class App(tk.Tk):
         lang_frame.pack(fill="x", padx=14, pady=(10, 0))
         lang_var = tk.StringVar(value=get_lang())
         for code, label in (("en", "English"), ("zh", "中文")):
-            tk.Radiobutton(lang_frame, text=label, value=code, variable=lang_var,
-                           command=lambda c=code: apply_language(c)).pack(
+            ttk.Radiobutton(lang_frame, text=label, value=code, variable=lang_var,
+                            command=lambda c=code: apply_language(c)).pack(
                 side="left", padx=(0, 14))
 
         folder_row(inner, t("Output (skin root) — edited files are WRITTEN here"),
