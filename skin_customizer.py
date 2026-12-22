@@ -6393,7 +6393,7 @@ class TweaksTab(ttk.Frame):
         return True
 
     def restore_combo(self):
-        """当前 Combo 页：Combo 回出厂白色/100%/100%，其他三页及其草稿不动。"""
+        """当前 Combo 页：Combo 回默认白色/25%/100%，其他三页及其草稿不动。"""
         root = self.app.output_root
         had_before = bool(self._had_combo_apply or not self._is_default_combo(self._tp.get("combo")))
 
@@ -6419,8 +6419,10 @@ class TweaksTab(ttk.Frame):
             self._reload_preview()
             self.app.set_status(t("No originals to restore (Custom/orig missing)."))
             return False
-        self._c_rgb = [255, 255, 255]
-        self._c_alpha.set(100.0); self._c_scale.set(100.0)
+        defaults = self._default_combo_params()
+        self._c_rgb = list(_tw.hex_to_rgb(defaults["color"]))
+        self._c_alpha.set(defaults["alpha"] * 100.0)
+        self._c_scale.set(defaults["scale"])
         self._sync_inputs("combo")
         self._c_status.configure(text=(t("Restored %d file(s)") % n) if n else t("Already at defaults."))
         self._refresh("combo")
@@ -6607,7 +6609,7 @@ class TweaksTab(ttk.Frame):
     def _load_controls(self):
         c = self._tp["combo"]
         self._c_rgb = list(_tw.hex_to_rgb(c.get("color", "#ffffff")))
-        self._c_alpha.set(float(c.get("alpha", 1.0)) * 100.0)
+        self._c_alpha.set(float(c.get("alpha", 0.25)) * 100.0)
         self._c_scale.set(float(c.get("scale", 100.0)))
         self._sync_inputs("combo")
         self._load_hit_controls()
