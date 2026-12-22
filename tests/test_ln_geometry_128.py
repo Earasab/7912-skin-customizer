@@ -103,13 +103,16 @@ class LnGeometry128Tests(unittest.TestCase):
     def test_percy_is_a_smooth_antialiased_bell(self):
         alpha = np.asarray(self.render("LN- percy").getchannel("A"))
         sums = alpha[:170].sum(axis=1) / float(alpha.max())
-        cap = sums[100:140]
-        self.assertGreater(cap[0], 20.0)
-        self.assertTrue(np.all(np.diff(cap) >= 0))
-        self.assertAlmostEqual(float(sums[140]), 102.0, delta=0.01)
+        cap = sums[100:144]
+        self.assertGreater(cap[0], 0.0, "apex must be antialiased rather than sliced off")
+        self.assertLess(cap[0], 8.0, "apex must start near zero width, not as a 22px flat shelf")
+        self.assertTrue(np.all(np.diff(cap) >= -0.001))
+        self.assertAlmostEqual(float(sums[143]), 102.0, delta=0.01)
         self.assertGreater(len(np.unique(alpha[100:145])), 16, "curved shoulder must carry antialiased coverage levels")
-        slope = np.diff(cap)
-        self.assertLess(float(slope.max() - slope.min()), 6.0)
+        slope = np.diff(cap[:42])
+        self.assertTrue(np.all(slope > 0))
+        self.assertLess(float(np.abs(np.diff(slope)).max()), 1.2, "curvature changes smoothly from the rounded tip to the shoulder")
+        self.assertGreater(float(cap[12]), float(cap[0]) * 6.0, "tip widens continuously instead of holding a flat top")
 
     def test_classic_head_is_identical_to_its_body(self):
         shape = ns.BUILTIN_SHAPES["LN- classic"]

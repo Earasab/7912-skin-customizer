@@ -246,10 +246,12 @@ _LN_SUPERSAMPLE = 8
 _LN_CURVE_SUPERSAMPLE = 16
 _LN_DASH_PITCH = 37.5
 _LN_NAIL_SLOPE = 66.0 / 104.0       # native nail: 66 rows to grow from its 2px apex to 104px
-_LN_PERCY_HEIGHT = 40.0 / 104.0     # native Percy cap depth relative to its full width
-# Native Percy half-width versus normalized cap depth, fitted to a smooth convex curve (RMS 0.005).
+# Native Percy raster starts at row95 already 22px wide: its rounded apex was truncated in that mask.
+# Fit the remaining smooth contour, then extend it upward to its zero-width root so the new dome closes naturally.
 _LN_PERCY_PROFILE = (3.610833, -10.472113, 11.736423, -6.863510, 2.767688, 0.218105)
 _LN_PERCY_FULL = sum(_LN_PERCY_PROFILE)
+_LN_PERCY_TRUNCATION = -0.06651056282554459
+_LN_PERCY_HEIGHT = (40.0 / 104.0) * (1.0 - _LN_PERCY_TRUNCATION)
 _GRADIENT_HEAD_VISIBLE_COLS = 226   # 237px H; 226/237 is just above L's 122/128, with transparent margins
 
 
@@ -292,7 +294,8 @@ def _tapered_cap_mask(mask_name, width):
         if nail:
             half = (width / 2.0) * ((2.0 / 104.0) + (1.0 - 2.0 / 104.0) * t)
         else:
-            half = (width / 2.0) * np.clip(np.polyval(_LN_PERCY_PROFILE, t) / _LN_PERCY_FULL, 0.0, 1.0)
+            u = _LN_PERCY_TRUNCATION + (1.0 - _LN_PERCY_TRUNCATION) * t
+            half = (width / 2.0) * np.clip(np.polyval(_LN_PERCY_PROFILE, u) / _LN_PERCY_FULL, 0.0, 1.0)
         inside = np.abs(dx) <= half
         out[y] = _coverage_alpha(inside.mean(axis=(0, 2)))
     if last + 1 < LN_HEIGHT:
