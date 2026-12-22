@@ -601,7 +601,25 @@ def rename_custom_palette(root, pid, name):
     nm = (name or "").strip()
     if not nm:
         raise ValueError("Palette name cannot be empty.")
+    old_paint = palette_paint_snapshot(p)
     p["name"] = _unique_palette_name(state, nm, exclude_id=pid)
+    # Generated schemes keep the palette's display name as a label. Older
+    # entries have no palette_id, so identify those by their saved paint too.
+    schemes = state.get("schemes") or []
+    related = [s for s in schemes if s.get("palette_id") == pid or
+               (not s.get("palette_id") and s.get("palette") == old_paint)]
+    related_ids = {id(s) for s in related}
+    taken = {s.get("name") for s in schemes if id(s) not in related_ids}
+    for scheme in related:
+        shape_name = (scheme.get("shape") or {}).get("name") or ""
+        base = "%s - %s" % (p["name"], shape_name) if shape_name else p["name"]
+        label = base
+        i = 2
+        while label in taken:
+            label = "%s (%d)" % (base, i)
+            i += 1
+        scheme["name"] = label
+        taken.add(label)
     save_state(root, state)
     return _palette_desc(p)
 
@@ -954,6 +972,7 @@ def _make_scheme(root, side, shape, palette, name=None):
         "id": sid, "name": nm, "kind": side,
         "shape": copy.deepcopy(shape),
         "palette": palette_paint_snapshot(palette),
+        "palette_id": palette.get("id"),
         "created": int(time.time()),
     }
     state["schemes"].append(ent)

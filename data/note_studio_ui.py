@@ -1152,6 +1152,19 @@ class NotesTab(ttk.Frame):
         except Exception as e:
             messagebox.showerror(_tr("重命名失败", "Rename failed"), str(e)); return
         self.palette_id = newp["id"]
+        try:
+            saved = ns.load_state(self.app.output_root)
+            applied = saved.get("applied") or {}
+            updated = False
+            for side, setter in (("tap", self.app.state.set_tap), ("ln", self.app.state.set_ln)):
+                scheme = ns.scheme_by_id(saved, applied.get(side))
+                if scheme and scheme.get("name"):
+                    setter("NoteStudio/" + scheme["name"])
+                    updated = True
+            if updated:
+                self.app.state.save()
+        except Exception:
+            pass
         self.refresh_all()
         self.app.set_status(_tr("配色已重命名为：%s", "Palette renamed to: %s") % newp["name"])
 
