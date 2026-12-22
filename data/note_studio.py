@@ -245,6 +245,8 @@ _LN_SUPERSAMPLE = 8
 _LN_CURVE_SUPERSAMPLE = 16
 _LN_DASH_PITCH = 37.5
 _LN_NAIL_SLOPE = 66.0 / 104.0       # native nail: 66 rows to grow from its 2px apex to 104px
+_LN_PERCY_HEIGHT = 38.0 / 104.0     # native ogive: 38 rows from closed apex to full 104px width
+_LN_PERCY_EXPONENT = 0.35           # single smooth power law fitted to the legacy RGBA outline
 _GRADIENT_HEAD_VISIBLE_COLS = 226   # 237px H; 226/237 is just above L's 122/128, with transparent margins
 
 
@@ -290,6 +292,24 @@ def _nail_mask(width):
     return out
 
 
+def _percy_mask(width):
+    """Antialiased ogive rebuilt from the legacy RGBA silhouette: one monotone power curve, no polynomial ripples."""
+    out = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
+    height = width * _LN_PERCY_HEIGHT
+    cx = LN_TEXTURE_W / 2.0
+    sub = (np.arange(_LN_CURVE_SUPERSAMPLE) + 0.5) / _LN_CURVE_SUPERSAMPLE
+    xs = np.arange(LN_TEXTURE_W, dtype=np.float32)[None, :, None] + sub[None, None, :]
+    dx = np.abs(xs - cx)
+    last = int(np.ceil(height)) + 1
+    for y in range(min(LN_HEIGHT, last + 1)):
+        t = np.clip(((y + sub) / height)[:, None, None], 0.0, 1.0)
+        half = (width / 2.0) * (t ** _LN_PERCY_EXPONENT)
+        out[y] = _coverage_alpha((dx <= half).mean(axis=(0, 2)))
+    if last + 1 < LN_HEIGHT:
+        out[last + 1:] = out[last]
+    return out
+
+
 def _dash_mask(width):
     """Round dashes thickened with width; keep the native top-aligned 37.5-row rhythm."""
     out = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
@@ -323,8 +343,8 @@ def _ln_geometry_mask(mask_name, width_pct, throw_px=None):
     if mask_name in _LN_ROUNDED:
         out = _rounded_cap_mask(target_w)
     elif mask_name == PERCY_MASK_NAME:
-        # Percy uses the exact circle arc; only its vertical inset differs.
-        out = _percy_throw_rows(_rounded_cap_mask(target_w), throw_px)
+        # Rebuilt from the legacy RGBA ogive; the inset is applied independently.
+        out = _percy_throw_rows(_percy_mask(target_w), throw_px)
     elif mask_name == "ln_nail.png":
         out = _nail_mask(target_w)
     elif mask_name == "ln_dash.png":

@@ -100,15 +100,21 @@ class LnGeometry128Tests(unittest.TestCase):
         self.assertGreater(len(np.unique(alpha[:70])), 16, "diagonal must carry antialiased coverage levels")
         self.assertLess(float(np.abs(np.diff(sums[:66])).max()), 1.7)
 
-    def test_percy_cap_is_pixel_identical_to_circle_before_and_after_vertical_inset(self):
-        circle = np.asarray(self.render("LN- circle").getchannel("A"))
+    def test_percy_rebuilds_legacy_ogive_with_one_smooth_antialiased_power_curve(self):
         percy = np.asarray(self.render("LN- percy").getchannel("A"))
-        self.assertEqual(percy[100:].tobytes(), circle[:-100].tobytes(), "Percy must use the exact same circle arc, only shifted down")
         self.assertEqual(int(percy[:100].max()), 0)
-        self.assertEqual(int(percy[-1].max()), int(circle[-1].max()))
-        cap = circle[:60].sum(axis=1) / float(circle.max())
-        self.assertTrue(np.all(np.diff(cap[:51]) >= 0), "circle/Percy shoulder width must grow monotonically without bumps")
-        self.assertEqual(int(percy[100].max()), int(circle[0].max()))
+        cap = percy[100:140].sum(axis=1) / float(percy.max())
+        self.assertAlmostEqual(float(cap[0]), 21.33, delta=0.8, msg="first row area should match the legacy rounded apex")
+        self.assertAlmostEqual(float(cap[-1]), 102.0, delta=0.01)
+        slope = np.diff(cap[:39])
+        self.assertTrue(np.all(slope > 0), "ogive must widen continuously through the apex and shoulder")
+        self.assertLessEqual(float(np.diff(slope).max()), 0.05, "power curve is concave: no shoulder bump or cusp beyond quantization")
+        self.assertAlmostEqual(float(cap[10]), 65.47, delta=1.0)
+        self.assertAlmostEqual(float(cap[20]), 82.75, delta=1.0)
+        self.assertGreater(len(np.unique(percy[100:139])), 16, "rebuilt ogive must carry smooth antialias levels")
+        legacy = np.array([22,30,36,40,46,50,54,56,60,62,64,68,70,72,74,76,78,80,82,82,84,86,88,88,90,92,92,94,94,96,96,98,98,98,100,100,100,102,102,102,104.0])
+        rms = float(np.sqrt(np.mean((cap[:39] - legacy[:39] * 102.0 / 104.0) ** 2)))
+        self.assertLess(rms, 2.5, "new silhouette should stay close to the original RGBA Percy outline")
 
     def test_classic_head_is_identical_to_its_body(self):
         shape = ns.BUILTIN_SHAPES["LN- classic"]
