@@ -6050,20 +6050,9 @@ class TweaksTab(ttk.Frame):
 
     def _stage_tap_colors(self):
         root = self.app.output_root
-        colors = _sl.current_tap_colors(root)
-        if colors:
-            return colors
-        try:
-            nt = getattr(getattr(self.app, "tab_notes", None), "notes", None)
-            if nt is not None:
-                st = nt._state()
-                pal = _ns.palette_by_id(st, getattr(nt, "palette_id", None))
-                colors = _sl.colors_from_palette(pal)
-                if colors:
-                    return colors
-        except Exception:
-            pass
-        return None
+        # Applied Note Studio colours first; legacy/fixed skins have no applied
+        # id and must use their real active ini colours, never an un-applied draft.
+        return _sl.current_tap_colors(root) or _sl.colors_from_active_ini(root)
 
     def apply_stage_light(self):
         root = self.app.output_root

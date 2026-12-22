@@ -86,6 +86,33 @@ def current_tap_colors(root):
     return None
 
 
+def colors_from_active_ini(root):
+    """RGB per Tap type from the currently active skin.ini (legacy/O2jam skins included)."""
+    from data.ini_model import SkinIni
+    from data import column_colors as cc
+    try:
+        ini = SkinIni.load(os.path.join(root, "skin.ini"))
+        mode_4k = cc.mode_for_ini(ini)
+        out = {}
+        for sec in ini.mania_sections():
+            k = _keys(sec)
+            if not k:
+                continue
+            types = _column_types(k, mode_4k)
+            for i, typ in enumerate(types):
+                typ = str(typ)
+                if typ in out:
+                    continue
+                raw = sec.get("ColourLight%d" % (i + 1))
+                if raw:
+                    out[typ] = _rgba(raw)[:3]
+            if all(t in out for t in TAP_TYPES):
+                return out
+    except Exception:
+        pass
+    return None
+
+
 def get_saved_opacity(root):
     try:
         stage = (tw.load_tweaks(root).get("stage_light") or {})
