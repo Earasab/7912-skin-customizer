@@ -5383,6 +5383,9 @@ class ScorePercentTab(ttk.Frame):
                 tab = getattr(self.app, "tab_skin", None)
                 if tab is not None:
                     tab.reload_ini()
+                tw = getattr(self.app, "tab_tweaks", None)
+                if tw is not None:
+                    tw.schedule_preview()
 
 
 # ---- Selection Mod tab ------------------------------------------------------ #
@@ -6873,6 +6876,8 @@ class TweaksTab(ttk.Frame):
         tab = getattr(self.app, "tab_skin", None)
         if tab is not None:
             tab.reload_ini()
+        if getattr(self.app, "_shared_preview_mode", None) == "tweaks":
+            self.schedule_preview()
 
 
 class SkinEditorTab(ttk.Frame):

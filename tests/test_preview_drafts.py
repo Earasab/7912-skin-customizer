@@ -38,6 +38,20 @@ class PreviewDraftTemplates(unittest.TestCase):
         self.assertIsNone(sc.score_percent_draft_image(str(self.root), {"name": "default", "file": str(self.root / "missing.png")}))
         self.assertIsNone(sc.score_percent_draft_image(str(self.root), None))
 
+    def test_disk_rescan_retains_photos_while_shared_canvas_owner_redraws(self):
+        preview = sc.SkinPreview.__new__(sc.SkinPreview)
+        preview._img_cache = {"decoded": object()}
+        preview._hold_body_cache = {"body": object()}
+        preview._digit_path_cache = {"digit": "path"}
+        photo = {"live": object()}
+        preview._photo_cache = photo
+        preview.clear_img_cache()
+        self.assertIs(preview._photo_cache, photo)
+        self.assertEqual(len(preview._photo_cache), 1)
+        self.assertEqual(preview._img_cache, {})
+        self.assertEqual(preview._hold_body_cache, {})
+        self.assertEqual(preview._digit_path_cache, {})
+
     def test_hidden_ini_resize_never_clears_photos_owned_by_another_draft(self):
         from types import SimpleNamespace
         photo = {"photo": object()}

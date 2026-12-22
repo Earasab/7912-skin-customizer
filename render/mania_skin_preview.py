@@ -400,14 +400,14 @@ class SkinPreview:
             return None
 
     def clear_img_cache(self):
-        """换肤时清除 PIL 原图缓存与 PhotoImage 缓存。
+        """Discard decoded sources for a disk rescan, keeping live Tk photos alive.
 
-        canvas 上仍引用着旧 PhotoImage，但 delete("all") 之后它们不再被画布
-        引用，若缓存已清空会被 GC 导致画面闪空；所以应由下一次 _do_refresh
-        在 delete("all") 之后重绘时按需重建。跨皮肤不留旧图可防止内存累积。
+        The shared canvas can belong to another tab whose redraw is deferred or
+        skipped during reload. Clearing PhotoImages here detaches its canvas
+        items (only lines remain) until the window is resized. Path/mtime/object
+        keys invalidate changed images; the LRU cache retires old PhotoImages.
         """
         self._img_cache.clear()
-        self._photo_cache.clear()
         self._hold_body_cache.clear()
         self._digit_path_cache.clear()
 
