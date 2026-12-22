@@ -6265,7 +6265,7 @@ class TweaksTab(ttk.Frame):
 
     @staticmethod
     def _default_combo_params():
-        return {"color": "#ffffff", "alpha": 1.0, "scale": 100.0}
+        return {"color": "#ffffff", "alpha": 0.2, "scale": 100.0}
 
     @staticmethod
     def _default_hit_params():
@@ -6545,7 +6545,7 @@ class TweaksTab(ttk.Frame):
     # -- 参数 -------------------------------------------------------------- #
     def _load_params(self):
         d = _tw.load_tweaks(self.app.output_root)
-        return {"combo": dict({"color": "#ffffff", "alpha": 1.0, "scale": 100.0},
+        return {"combo": dict({"color": "#ffffff", "alpha": 0.2, "scale": 100.0},
                               **(d.get("combo") or {})),
                 "hit": {k: dict({"color": "#ffffff", "alpha": 1.0, "scale": 100.0},
                                 **((d.get("hit") or {}).get(k) or {})) for k in _tw.HIT_FILES}}
@@ -6555,7 +6555,7 @@ class TweaksTab(ttk.Frame):
         if not c:
             return True
         return (str(c.get("color", "#ffffff")).lower() == "#ffffff"
-                and abs(float(c.get("alpha", 1.0)) - 1.0) < 1e-4
+                and abs(float(c.get("alpha", 0.2)) - 0.2) < 1e-4
                 and abs(float(c.get("scale", 100.0)) - 100.0) < 1e-2)
 
     @staticmethod
@@ -6837,8 +6837,16 @@ class TweaksTab(ttk.Frame):
         tab = getattr(self.app, "tab_skin", None)
         if tab is None or getattr(tab, "_ini", None) is None:
             return
-        tab._draw_shared(None, asset_overrides=self._preview_asset_overrides(),
-                         hit_text=self._h_key.get())
+        assets = self._preview_asset_overrides()
+        preview = tab.preview
+        old = preview.asset_overrides
+        names = set(old) | set(assets)
+        changed = {k for k in names if old.get(k) is not assets.get(k)}
+        if changed and changed <= (set(k for k in names if k.startswith("combo-")) | {"hitburst"}):
+            preview.hit_text = self._h_key.get()
+            if preview.redraw_draft_layers(changed, assets):
+                return
+        tab._draw_shared(None, asset_overrides=assets, hit_text=self._h_key.get())
 
     def _combo_preview(self, root, params):
         """预览：combo 0/1/2/3 染色+缩放后的并排缩略图。"""

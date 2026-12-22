@@ -238,6 +238,8 @@ class SkinPreview:
         self.note_overrides = {}
         # Other draft textures supplied as in-memory PIL images (e.g. score-percent).
         self.asset_overrides = {}
+        self._layer_combo = None
+        self._layer_hit = None
 
     def _collect_values(self, keys):
         """从 SkinIni 的 [Mania] 段读出字段 dict。"""
@@ -277,6 +279,8 @@ class SkinPreview:
         if overrides:
             vals.update(overrides)
         self.canvas.delete("all")
+        self._layer_combo = None
+        self._layer_hit = None
         self.draw_values(vals)
 
     # 以下为从 OsuSkinMaker 移植的方法
@@ -860,6 +864,33 @@ class SkinPreview:
     MAGIC_SCALE = 1.6   # x768(SD) → x480 预览换算
 
 
+    def _draw_draft_hit(self, img):
+        layer = self._layer_hit
+        scale = layer["scale"]
+        hb_h = max(1, int(round(img.size[1] / 1.6 * scale)))
+        hb_w = max(1, int(round(img.size[0] * hb_h / float(img.size[1]))))
+        photo = self._photo(img, hb_w, hb_h)
+        self.canvas.create_image(layer["cx"], layer["cy"], image=photo, anchor="center", tags=("pick:draft-hit",))
+
+    def redraw_draft_layers(self, changed, assets):
+        """Redraw only changed Combo/Hit draft items, without rebuilding the whole scene."""
+        combo_changed = any(k.startswith("combo-") for k in changed)
+        hit_changed = "hitburst" in changed and assets.get("hitburst") is not None
+        if combo_changed and not self._layer_combo:
+            return False
+        if hit_changed and not self._layer_hit:
+            return False
+        self.asset_overrides = assets
+        if combo_changed:
+            layer = self._layer_combo
+            self.canvas.delete("pick:combo-0")
+            self._draw_number(self.combo_text, layer["prefix"], layer["cx"], layer["cy"], "center",
+                              layer["h"], layer["overlap"], tag="combo-0", tint_rgb=layer["tint"])
+        if hit_changed:
+            self.canvas.delete("pick:draft-hit")
+            self._draw_draft_hit(assets["hitburst"])
+        return bool(combo_changed or hit_changed)
+
     def draw_values(self, vals):
         cw = self.canvas.winfo_width()
         ch = self.canvas.winfo_height()
@@ -1410,6 +1441,8 @@ class SkinPreview:
         combo_overlap = _num(self.ini.get("Fonts", "ComboOverlap"), 0) / 1.6 * scale
         # combo 数字按 ColourHold 着色（游戏内 229 显示为绿色，长条身体不变色）
         hold_rgb = self._parse_rgba(vals.get("ColourHold"), (255, 255, 255, 255))[:3]
+        self._layer_combo = {"prefix": combo_prefix, "cx": stage_cx, "cy": Y(combo_y) - combo_h / 2,
+                             "h": combo_h, "overlap": combo_overlap, "tint": hold_rgb}
         self._draw_number(self.combo_text, combo_prefix, stage_cx,
                           Y(combo_y) - combo_h / 2, "center", combo_h, combo_overlap,
                           tag="combo-0", tint_rgb=hold_rgb)
@@ -1433,12 +1466,10 @@ class SkinPreview:
                 hitburst_path = self._resolve_path(ini_path, base)
                 if hitburst_path:
                     break
+        self._layer_hit = {"cx": hb_cx, "cy": Y(score_y), "scale": scale}
         draft_hit = self.asset_overrides.get("hitburst")
         if draft_hit is not None and draft_hit.size[0] > 0 and draft_hit.size[1] > 0:
-            hb_h = max(1, int(round(draft_hit.size[1] / 1.6 * scale)))
-            hb_w = max(1, int(round(draft_hit.size[0] * hb_h / float(draft_hit.size[1]))))
-            photo = self._photo(draft_hit, hb_w, hb_h)
-            self.canvas.create_image(hb_cx, Y(score_y), image=photo, anchor="center", tags=("pick:draft-hit",))
+            self._draw_draft_hit(draft_hit)
         elif hitburst_path:
             hb_img = self._open_skin_image(hitburst_path)
             hb_h = (hb_img.size[1] / 1.6 if hb_img else 40 / 1.6) * scale
