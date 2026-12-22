@@ -235,6 +235,10 @@ def _hsl_pct_text(value):
     return ("%.2f" % max(0.0, min(100.0, float(value)))).rstrip("0").rstrip(".")
 
 
+def _hue_deg_text(value):
+    return ("%.2f" % (float(value) % 360.0)).rstrip("0").rstrip(".")
+
+
 def _relpath_to_base(path, base):
     """Express `path` relative to `base` for storage, when possible.
 
@@ -5892,7 +5896,7 @@ class TweaksTab(ttk.Frame):
             tk.Label(orow_hsl, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 5, 0))
             entry = tk.Entry(orow_hsl, textvariable=d.outline_hsl[key], width=4, justify="right")
             entry.pack(side="left", padx=(1, 0))
-            tk.Label(orow_hsl, text="%").pack(side="left", padx=(1, 0))
+            tk.Label(orow_hsl, text="°" if key == "h" else "%").pack(side="left", padx=(1, 0))
             slider = make_hsl_slider(orow_hsl, key, d.outline_hsl[key])
             slider.pack(side="left", padx=(3, 0))
             d.outline_hsl_entries[key] = entry
@@ -6265,7 +6269,7 @@ class TweaksTab(ttk.Frame):
 
     @staticmethod
     def _default_combo_params():
-        return {"color": "#ffffff", "alpha": 0.2, "scale": 100.0}
+        return {"color": "#ffffff", "alpha": 0.25, "scale": 100.0}
 
     @staticmethod
     def _default_hit_params():
@@ -6545,7 +6549,7 @@ class TweaksTab(ttk.Frame):
     # -- 参数 -------------------------------------------------------------- #
     def _load_params(self):
         d = _tw.load_tweaks(self.app.output_root)
-        return {"combo": dict({"color": "#ffffff", "alpha": 0.2, "scale": 100.0},
+        return {"combo": dict({"color": "#ffffff", "alpha": 0.25, "scale": 100.0},
                               **(d.get("combo") or {})),
                 "hit": {k: dict({"color": "#ffffff", "alpha": 1.0, "scale": 100.0},
                                 **((d.get("hit") or {}).get(k) or {})) for k in _tw.HIT_FILES}}
@@ -6555,7 +6559,7 @@ class TweaksTab(ttk.Frame):
         if not c:
             return True
         return (str(c.get("color", "#ffffff")).lower() == "#ffffff"
-                and abs(float(c.get("alpha", 0.2)) - 0.2) < 1e-4
+                and abs(float(c.get("alpha", 0.25)) - 0.25) < 1e-4
                 and abs(float(c.get("scale", 100.0)) - 100.0) < 1e-2)
 
     @staticmethod
@@ -6649,8 +6653,8 @@ class TweaksTab(ttk.Frame):
         hsl_row.pack(fill="x", padx=6, pady=(2, 0))
         for key in ("h", "s", "l"):
             tk.Label(hsl_row, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 5, 0))
-            tk.Entry(hsl_row, textvariable=v[key], width=4, justify="right").pack(side="left", padx=(1, 0))
-            tk.Label(hsl_row, text="%").pack(side="left", padx=(1, 0))
+            tk.Entry(hsl_row, textvariable=v[key], width=4 if key != "h" else 5, justify="right").pack(side="left", padx=(1, 0))
+            tk.Label(hsl_row, text="°" if key == "h" else "%").pack(side="left", padx=(1, 0))
             slider = make_hsl_slider(hsl_row, key, v[key])
             slider.pack(side="left", padx=(3, 0))
             ctl["scales"][key] = slider
@@ -6674,7 +6678,7 @@ class TweaksTab(ttk.Frame):
             v["hex"].set(_tw.rgb_to_hex(rgb))
             v["r"].set(str(rgb[0])); v["g"].set(str(rgb[1])); v["b"].set(str(rgb[2]))
             h, s, l = _tw.rgb_to_hsl(rgb)
-            v["h"].set(_hsl_pct_text(h * 100.0 / 360.0))
+            v["h"].set(_hue_deg_text(h))
             v["s"].set(_hsl_pct_text(s))
             v["l"].set(_hsl_pct_text(l))
         finally:
@@ -6694,8 +6698,8 @@ class TweaksTab(ttk.Frame):
                 hp = float(v["h"].get() or 0)
                 sv = float(v["s"].get() or 0)
                 lv = float(v["l"].get() or 0)
-                # 三个输入框都是百分比：H% 是色相环的 0–100%，S%/L% 是饱和度/亮度。
-                rgb[:] = list(_tw.hsl_to_rgb(hp * 3.6, sv, lv))
+                # H is hue angle 0–360°; S/L remain percentages.
+                rgb[:] = list(_tw.hsl_to_rgb(hp, sv, lv))
             else:
                 return
         except ValueError:
@@ -6705,7 +6709,7 @@ class TweaksTab(ttk.Frame):
             v["r"].set(str(rgb[0])); v["g"].set(str(rgb[1])); v["b"].set(str(rgb[2]))
             if which == "hex":
                 h, s, l = _tw.rgb_to_hsl(rgb)
-                v["h"].set(_hsl_pct_text(h * 100.0 / 360.0))
+                v["h"].set(_hue_deg_text(h))
                 v["s"].set(_hsl_pct_text(s))
                 v["l"].set(_hsl_pct_text(l))
             else:

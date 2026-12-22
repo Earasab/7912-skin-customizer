@@ -30,7 +30,7 @@ def bind_scale_keys(scale, var, refresh=None, lo=0, hi=100, step=1):
 
 
 class HueSpectrumScale(tk.Canvas):
-    """A compact 0–100 slider whose track is the H hue spectrum; mouse and keyboard driven."""
+    """A compact hue slider whose track is the colour spectrum; mouse and keyboard driven."""
 
     def __init__(self, parent, variable, length=58, height=16, lo=0, hi=100):
         super().__init__(parent, width=length, height=height, highlightthickness=1,
@@ -80,9 +80,9 @@ class HueSpectrumScale(tk.Canvas):
 
 
 def make_hsl_slider(parent, key, variable):
-    """The compact 0–100% slider placed after an H, S or L entry; H gets the spectrum."""
+    """Compact slider after an HSL entry: H is 0–360°, S/L are 0–100%."""
     if key == "h":
-        return HueSpectrumScale(parent, variable, length=60, height=16)
+        return HueSpectrumScale(parent, variable, length=60, height=16, lo=0, hi=360)
     slider = tk.Scale(parent, from_=0, to=100, orient="horizontal", variable=variable,
                       resolution=1, showvalue=False, length=54, width=10,
                       sliderlength=13, highlightthickness=0, takefocus=True)

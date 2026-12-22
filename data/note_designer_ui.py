@@ -241,7 +241,7 @@ class NoteDesignerTab(ttk.Frame):
             self.outline_hex.set(color)
             try:
                 h, s, l = _tw.rgb_to_hsl(_tw.hex_to_rgb(color))
-                self.outline_hsl["h"].set(_hsl_pct_text(h * 100.0 / 360.0))
+                self.outline_hsl["h"].set(("%.2f" % (h % 360.0)).rstrip("0").rstrip("."))
                 self.outline_hsl["s"].set(_hsl_pct_text(s))
                 self.outline_hsl["l"].set(_hsl_pct_text(l))
             except Exception:
@@ -269,7 +269,7 @@ class NoteDesignerTab(ttk.Frame):
             lv = float(self.outline_hsl["l"].get() or 0)
         except ValueError:
             return
-        rgb = _tw.hsl_to_rgb(max(0.0, min(100.0, hp)) * 3.6, sv, lv)
+        rgb = _tw.hsl_to_rgb(max(0.0, min(360.0, hp)), sv, lv)
         raw = _tw.rgb_to_hex(rgb)
         if raw == self.outline_color:
             return

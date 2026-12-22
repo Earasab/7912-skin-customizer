@@ -883,9 +883,12 @@ class SkinPreview:
         self.asset_overrides = assets
         if combo_changed:
             layer = self._layer_combo
+            probe = assets.get(f"{layer['prefix']}-1")
+            h = (probe.size[1] / 1.6 if probe is not None else 44 / 1.6) * layer["scale"]
+            # Scale changes the glyph height, so recompute both height and top anchor.
             self.canvas.delete("pick:combo-0")
-            self._draw_number(self.combo_text, layer["prefix"], layer["cx"], layer["cy"], "center",
-                              layer["h"], layer["overlap"], tag="combo-0", tint_rgb=layer["tint"])
+            self._draw_number(self.combo_text, layer["prefix"], layer["cx"], layer["center_y"] - h / 2, "center",
+                              h, layer["overlap"], tag="combo-0", tint_rgb=layer["tint"])
         if hit_changed:
             self.canvas.delete("pick:draft-hit")
             self._draw_draft_hit(assets["hitburst"])
@@ -1441,8 +1444,8 @@ class SkinPreview:
         combo_overlap = _num(self.ini.get("Fonts", "ComboOverlap"), 0) / 1.6 * scale
         # combo 数字按 ColourHold 着色（游戏内 229 显示为绿色，长条身体不变色）
         hold_rgb = self._parse_rgba(vals.get("ColourHold"), (255, 255, 255, 255))[:3]
-        self._layer_combo = {"prefix": combo_prefix, "cx": stage_cx, "cy": Y(combo_y) - combo_h / 2,
-                             "h": combo_h, "overlap": combo_overlap, "tint": hold_rgb}
+        self._layer_combo = {"prefix": combo_prefix, "cx": stage_cx, "center_y": Y(combo_y),
+                             "h": combo_h, "overlap": combo_overlap, "tint": hold_rgb, "scale": scale}
         self._draw_number(self.combo_text, combo_prefix, stage_cx,
                           Y(combo_y) - combo_h / 2, "center", combo_h, combo_overlap,
                           tag="combo-0", tint_rgb=hold_rgb)
