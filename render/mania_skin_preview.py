@@ -1061,7 +1061,8 @@ class SkinPreview:
 
         # 舞台灯光（按键按下时的列光束，位于音符之下，高度为 LightPosition）
         # 只在“按压状态”的列展示（右半轨道 i >= keys//2，与按压接收器一致）
-        # 颜色按每列 ColourLight 着色（官方 Multiplicative 混合，默认 55,255,255）
+        # 颜色按每列 ColourLight 的 RGB 着色；透明度只由 StageLight 贴图 alpha
+        # 决定。第四项固定写 255：stable 不读它，lazer 会读，不能再在这里相乘。
         light_path = self._resolve_path(vals.get("StageLight"), "mania-stage-light")
         if light_path:
             for i, (x0, x1) in enumerate(cols):
@@ -1074,10 +1075,6 @@ class SkinPreview:
                                                  (55, 255, 255, 255))
                     if col_light[3] > 0:
                         tinted = self._tint(img, col_light[:3])
-                        if col_light[3] < 255:
-                            alpha = tinted.getchannel("A").point(
-                                lambda v, a=col_light[3]: max(0, min(255, int(round(v * a / 255.0)))))
-                            tinted.putalpha(alpha)
                         draw_w = (x1 - x0) * scale
                         draw_h = max(1.0, draw_w * img.height / max(1, img.width))
                         photo = self._photo(tinted, draw_w, draw_h)

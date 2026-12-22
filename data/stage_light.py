@@ -205,6 +205,49 @@ def current_opacity(root):
     return None
 
 
+def normalize_colour_light_alpha(root, dry_run=False):
+    """Store RGB,255 for every Mania ColourLight#; opacity lives in the baked texture.
+
+    Stable ignores the fourth value while lazer applies it. An opaque placeholder
+    plus one baked alpha gives both clients the same brightness. Other lines,
+    comments, BOM and line endings are preserved.
+    """
+    import re
+    path = os.path.join(root, "skin.ini")
+    if not os.path.isfile(path):
+        return {"ok": False, "changed": 0, "written": []}
+    with open(path, "rb") as f:
+        raw = f.read()
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    try:
+        text = raw[3 if bom else 0:].decode("utf-8")
+    except UnicodeDecodeError:
+        text = raw.decode("gb18030")
+    pattern = re.compile(r"^([ \t]*ColourLight\d+[ \t]*:[ \t]*)(\d+[ \t]*,[ \t]*\d+[ \t]*,[ \t]*\d+)([ \t]*(?:,[ \t]*\d+)?)([ \t]*(?://[^\r\n]*)?)(\r?\n?)$")
+    changed = 0
+    section = ""
+    out_lines = []
+    for line in text.splitlines(keepends=True):
+        header = re.match(r"^[ \t]*\[([^\]]+)\][ \t]*\r?\n?$", line)
+        if header:
+            section = header.group(1).strip().lower()
+        match = pattern.match(line) if section == "mania" else None
+        if match and not (match.group(1) + match.group(2) + ",255" + match.group(4) + match.group(5) == line):
+            changed += 1
+            line = match.group(1) + match.group(2) + ",255" + match.group(4) + match.group(5)
+        out_lines.append(line)
+    written = []
+    if changed and not dry_run:
+        out = "".join(out_lines)
+        encoded = out.encode("utf-8")
+        if bom:
+            encoded = b"\xef\xbb\xbf" + encoded
+        with open(path, "wb") as f:
+            f.write(encoded)
+        written.append("skin.ini")
+    return {"ok": True, "changed": changed, "written": written}
+
+
 def _set_colour(sec, index, rgb, alpha):
     key = "ColourLight%d" % (index + 1)
     value = "%d,%d,%d,%d" % (int(rgb[0]), int(rgb[1]), int(rgb[2]), int(alpha))

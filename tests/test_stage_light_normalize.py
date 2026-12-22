@@ -1,0 +1,33 @@
+# -*- coding: utf-8 -*-
+"""ColourLight alpha is a placeholder in skin files; opacity belongs to StageLight."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from data import stage_light as sl
+
+
+class ColourLightNormalization(unittest.TestCase):
+    def test_only_mania_colour_light_gets_opaque_placeholder(self):
+        source = ("\ufeff[General]\r\nColourLight1: 1,2,3,128\r\n"
+                  "[Mania]\r\nKeys: 2\r\n  ColourLight1: 10,20,30,128 // keep\r\n"
+                  "  ColourLight2: 40, 50, 60\r\n  Colour1: 0,0,0,204\r\n"
+                  "[Colours]\r\nColourLight1: 7,8,9,128\r\n")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "skin.ini"
+            path.write_bytes(source.encode("utf-8"))
+            before = path.read_bytes()
+            self.assertEqual(sl.normalize_colour_light_alpha(d, dry_run=True)["changed"], 2)
+            self.assertEqual(path.read_bytes(), before)
+            result = sl.normalize_colour_light_alpha(d)
+            self.assertEqual(result["changed"], 2)
+            expected = source.replace("10,20,30,128 // keep", "10,20,30,255 // keep").replace(
+                "40, 50, 60\r\n", "40, 50, 60,255\r\n")
+            self.assertEqual(path.read_bytes(), expected.encode("utf-8"))
+            self.assertEqual(sl.normalize_colour_light_alpha(d, dry_run=True)["changed"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

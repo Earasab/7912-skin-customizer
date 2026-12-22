@@ -7613,6 +7613,18 @@ class SkinEditorTab(ttk.Frame):
         if sec is None:
             return
         value = self.edit_var.get().strip()
+        if re.fullmatch(r"ColourLight\d+", key) and value:
+            parts = [part.strip() for part in value.split(",")]
+            if len(parts) in (3, 4):
+                try:
+                    rgb = [max(0, min(255, int(float(part)))) for part in parts[:3]]
+                except ValueError:
+                    rgb = []
+                if len(rgb) == 3:
+                    # Fourth value is not an opacity control: stable ignores it,
+                    # lazer applies it. Opacity is baked into StageLight instead.
+                    value = "%d,%d,%d,255" % tuple(rgb)
+                    self.edit_var.set(value)
         linked_light = (key == "HitPosition")
         # 空值 = 删除该行，回到 osu 默认
         path = self.ini_path()
