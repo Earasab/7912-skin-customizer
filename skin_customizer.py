@@ -6873,18 +6873,22 @@ class SkinEditorTab(ttk.Frame):
     """
 
     PARAM_GROUPS = [
-        ("Tracks", ["ColumnStart", "ColumnWidth", "ColumnSpacing", "ColumnLineWidth",
+        ("Tracks", ["ColumnStart", "ColumnRight", "ColumnWidth", "ColumnSpacing", "ColumnLineWidth",
                    "SplitStages", "StageSeparation"]),
         ("Judgement line", ["HitPosition", "LightPosition", "JudgementLine",
                     "ColourJudgementLine", "StageHint"]),
         ("Light", ["StageLight", "LightingN", "LightingL", "LightingNWidth",
-                  "LightingLWidth"]),
+                  "LightingLWidth", "LightFramePerSecond", "StageLeft", "StageRight", "StageBottom", "WarningArrow"]),
         ("Note images", []),
         ("Key images", []),
         ("Barline", ["BarlineHeight", "ColourBarline"]),
-        ("Position", ["ScorePosition", "ComboPosition"]),
-        ("Other", ["NoteBodyStyle", "UpsideDown", "KeysUnderNotes",
-                  "WidthForNoteHeightScale", "SpecialStyle", "ComboBurstStyle"]),
+        ("Position", ["ScorePosition", "ComboPosition", "ColourHold"]),
+        ("More colours", ["ColourColumnLine", "ColourKeyWarning", "ColourBreak"]),
+        ("Other", ["NoteBodyStyle", "UpsideDown", "KeysUnderNotes", "KeyFlipWhenUpsideDown",
+                  "NoteFlipWhenUpsideDown", "SeparateScore", "WidthForNoteHeightScale",
+                  "SpecialStyle", "ComboBurstStyle"]),
+        ("Per-column flips", []),
+        ("Hitsounds", ["Hit0", "Hit50", "Hit100", "Hit200", "Hit300", "Hit300g"]),
     ]
 
     def __init__(self, parent, model, app):
@@ -6915,6 +6919,13 @@ class SkinEditorTab(ttk.Frame):
             side="left", padx=(6, 0))
         tk.Button(top, text=t("Apply Layout"), command=self.apply_layout_rule,
                   bg="#2e7d32", fg="white").pack(side="left", padx=(8, 0))
+        tk.Label(top, text=t("Search:")).pack(side="left", padx=(12, 0))
+        self.search_var = tk.StringVar()
+        self.search_entry = tk.Entry(top, textvariable=self.search_var, width=16)
+        self.search_entry.pack(side="left", padx=(4, 0))
+        self.search_entry.bind("<Escape>", lambda _e: (self.search_var.set(""), "break")[1])
+        self.search_entry.bind("<Return>", lambda _e: self._select_first_param())
+        self.search_var.trace_add("write", lambda *_: self._on_search_changed())
         tk.Button(top, text=t("Refresh"), command=self.reload_ini).pack(side="right")
 
         body = tk.Frame(self)
@@ -7385,6 +7396,26 @@ class SkinEditorTab(ttk.Frame):
         self._item_keys[iid] = key
         return iid
 
+    @staticmethod
+    def _param_name(text):
+        # Original English INI names only: case-insensitive, ignore spacing/underscores/dashes
+        # and normalise the generic British spelling "colour" so "color hold" finds ColourHold.
+        text = str(text or "").casefold().replace("colour", "color")
+        return re.sub(r"[\s_\-]+", "", text)
+
+    def _on_search_changed(self):
+        if hasattr(self, "tree") and self.tree.winfo_exists():
+            self.fill_params()
+
+    def _select_first_param(self):
+        parents = self.tree.get_children()
+        if len(parents) == 1 and self.tree.get_children(parents[0]):
+            first = self.tree.get_children(parents[0])[0]
+            self.tree.selection_set(first)
+            self.tree.see(first)
+            self._on_select()
+        return "break"
+
     def fill_params(self):
         self.tree.delete(*self.tree.get_children())
         self._item_keys = {}
@@ -7392,35 +7423,49 @@ class SkinEditorTab(ttk.Frame):
         if sec is None:
             self.tree.insert("", "end", text="(no [Mania] section for this key count)")
             return
-        def _val(k):
-            if k in self._pending:
-                return self._pending[k]
-            return sec.get(k)
-        def _remark(k):
-            return sec.get_comment(k)
-
+        query = self._param_name(self.search_var.get())
+        rows = []
+        known = set()
         for group, fields in self.PARAM_GROUPS:
-            parent = self.tree.insert("", "end", text=t(group), open=True, values=("", ""))
-            for key in fields:
-                self._insert_param(parent, key, _val(key), _remark(key))
+            keys = list(fields)
             if group == "Tracks":
+                keys += ["Colour%d" % (i + 1) for i in range(self._keys())]
+            elif group == "Light":
+                keys += ["ColourLight%d" % (i + 1) for i in range(self._keys())]
+            elif group == "Note images":
+                keys += ["NoteImage%d%s" % (i, suffix) for i in range(self._keys()) for suffix in ("", "H", "L", "T")]
+            elif group == "Key images":
+                keys += ["KeyImage%d%s" % (i, suffix) for i in range(self._keys()) for suffix in ("", "D")]
+            elif group == "Per-column flips":
                 for i in range(self._keys()):
-                    key = "Colour%d" % (i + 1)
-                    self._insert_param(parent, key, _val(key), _remark(key))
-            if group == "Light":
-                for i in range(self._keys()):
-                    key = "ColourLight%d" % (i + 1)
-                    self._insert_param(parent, key, _val(key), _remark(key))
-            if group == "Note images":
-                for i in range(self._keys()):
-                    for suffix in ("", "H", "L", "T"):
-                        key = "NoteImage%d%s" % (i, suffix)
-                        self._insert_param(parent, key, _val(key), _remark(key))
-            if group == "Key images":
-                for i in range(self._keys()):
-                    for suffix in ("", "D"):
-                        key = "KeyImage%d%s" % (i, suffix)
-                        self._insert_param(parent, key, _val(key), _remark(key))
+                    keys += ["KeyFlipWhenUpsideDown%d" % i]
+                    keys += ["NoteFlipWhenUpsideDown%d%s" % (i, suffix) for suffix in ("", "H", "L", "T")]
+                    keys += ["NoteBodyStyle%d" % i]
+            rows.append((group, keys))
+            known.update(keys)
+        # The INI may contain supported or custom Mania keys not in the curated groups.
+        extra = []
+        for entry in sec.entries:
+            if not entry.is_comment and entry.key and entry.key != "Keys" and entry.key not in known and entry.key not in extra:
+                extra.append(entry.key)
+        if extra:
+            for i, (group, keys) in enumerate(rows):
+                if group == "Other":
+                    rows[i] = (group, keys + extra)
+                    break
+        matches = 0
+        for group, keys in rows:
+            picked = [key for key in keys if not query or query in self._param_name(key)]
+            if not picked:
+                continue
+            parent = self.tree.insert("", "end", text=t(group), open=True, values=("", ""))
+            for key in picked:
+                val = self._pending[key] if key in self._pending else sec.get(key)
+                self._insert_param(parent, key, val, sec.get_comment(key))
+                matches += 1
+        if query and not matches:
+            self.tree.insert("", "end", text=t("(no matching parameters)"))
+        self._update_cw_generator_visibility()
 
     # -- 参数编辑 ----------------------------------------------------------
     def _edit_dialog(self):

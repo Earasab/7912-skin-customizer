@@ -102,6 +102,10 @@ PARAM_HELP = {
         "连击计数器在哪个高度出现？",
         "值：整数。\n连击计数器会在舞台上垂直居中。",
     ),
+    "ColourHold": (
+        "按住长条时，连击数字用什么颜色？",
+        "值：R,G,B,A，每项 0～255。\n这是 ColourHold 染色，按住长条时的连击计数等元素会使用它。",
+    ),
     # ---- 其他 ----
     "NoteBodyStyle": (
         "所有长条音符的身体使用什么样式？",
@@ -254,6 +258,10 @@ PARAM_HELP_EN = {
     "ComboPosition": (
         "On which height should the combo counter appear at?",
         "Value: integer.\nThe combo counter will be vertically centred on the stage.",
+    ),
+    "ColourHold": (
+        "What colour are combo numbers while a hold note is held?",
+        "Value: R,G,B,A, each 0–255.\nThis is the ColourHold tint used for elements such as the combo counter while holding.",
     ),
     "NoteBodyStyle": (
         "What style should be used for all hold note bodies?",
