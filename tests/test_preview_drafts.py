@@ -38,6 +38,34 @@ class PreviewDraftTemplates(unittest.TestCase):
         self.assertIsNone(sc.score_percent_draft_image(str(self.root), {"name": "default", "file": str(self.root / "missing.png")}))
         self.assertIsNone(sc.score_percent_draft_image(str(self.root), None))
 
+    def test_hidden_ini_resize_never_clears_photos_owned_by_another_draft(self):
+        from types import SimpleNamespace
+        photo = {"photo": object()}
+        hold = {"body": object()}
+        preview = SimpleNamespace(_photo_cache=photo, _hold_body_cache=hold)
+        rendered = []
+        tab = SimpleNamespace(_resize_timer=object(), preview=preview,
+                              render_only=lambda: rendered.append(True))
+        app = SimpleNamespace(_shared_preview_mode="notes")
+        tab.app = app
+        for mode in ("notes", "preset", "tweaks"):
+            app._shared_preview_mode = mode
+            sc.SkinEditorTab._resize_redraw(tab)
+            self.assertEqual(len(photo), 1, mode)
+            self.assertEqual(len(hold), 1, mode)
+            self.assertEqual(rendered, [], mode)
+            self.assertIsNone(tab._resize_timer)
+            tab._resize_timer = object()
+        for mode in ("actual", "ini"):
+            app._shared_preview_mode = mode
+            sc.SkinEditorTab._resize_redraw(tab)
+            self.assertEqual((photo, hold), ({}, {}), mode)
+            self.assertEqual(rendered, [True], mode)
+            rendered.clear()
+            photo["photo"] = object()
+            hold["body"] = object()
+            tab._resize_timer = object()
+
     def test_renderer_accepts_in_memory_percent_override(self):
         from render.mania_skin_preview import SkinPreview
         preview = SkinPreview(None, None, str(self.root))

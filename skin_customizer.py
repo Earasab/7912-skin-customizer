@@ -7254,7 +7254,11 @@ class SkinEditorTab(ttk.Frame):
 
     def _resize_redraw(self):
         self._resize_timer = None
-        # 尺寸变了以后旧的 PhotoImage 缓存全部失效，清掉防止越拖越大
+        # The canvas is shared. Only its current owner may retire old-size
+        # photos, and it does so immediately before its own redraw. Clearing
+        # after Notes/preset/Tweaks have redrawn deletes their live Tk images.
+        if getattr(self.app, "_shared_preview_mode", "actual") not in ("actual", "ini"):
+            return
         try:
             self.preview._photo_cache.clear()
             self.preview._hold_body_cache.clear()
