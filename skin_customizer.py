@@ -82,6 +82,7 @@ try:
     from data import note_custom as _nc
     from data import note_studio as _ns
     from data import note_studio_ui as _ns_ui
+    from data import preset_notes as _pn
     from data import stage_light as _sl
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
     from data.preset_apply import PresetOp, build_preset_plan, ring_fallback_messages
@@ -193,21 +194,18 @@ def _program_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
-def _score_percent_preview(name):
-    """Bundled in-game screenshot used by the Score Percent tab preview.
-
-    Looks for previews/score-percent-<name>.png next to the program (script
-    case) or inside the PyInstaller bundle (one-file exe case). Returns None
-    when no screenshot is bundled, so the caller can fall back to rendering
-    the raw texture itself.
-    """
-    fn = "score-percent-%s.png" % name
-    for base in (getattr(sys, "_MEIPASS", None), _program_dir()):
-        if base:
-            path = os.path.join(base, "previews", fn)
-            if os.path.isfile(path):
-                return path
-    return None
+def score_percent_draft_image(root, variant, keys=4, stable_config=None):
+    """Build the selected placement as an in-memory Pillow glyph; never writes skin files."""
+    if not isinstance(variant, dict):
+        return None
+    try:
+        if variant.get("name") == "middle":
+            m = score_percent_middle_metrics(root, keys=keys, stable_config=stable_config)
+            return Image.new("RGBA", (int(m["width"]), int(m["height"])), (0, 0, 0, 0))
+        with Image.open(variant["file"]) as raw:
+            return raw.convert("RGBA")
+    except Exception:
+        return None
 
 
 def _abspath_from_base(stored, base):
@@ -3568,6 +3566,7 @@ class App(tk.Tk):
                     pass
         # 旧页签已经销毁：清掉旧 widget 引用，避免新 NotesTab 构造时把
         # app.tab_notes.designer 误认成旧的语言重建前的控件（写旧 Combobox 会 TclError → 白屏）。
+        self._shared_preview = None
         for attr in ("tab_notes", "tab_design", "tab_tweaks", "tab_sp", "tab_sm",
                      "tab_preset", "tab_skin", "tab_log"):
             if hasattr(self, attr):
@@ -3689,20 +3688,39 @@ class App(tk.Tk):
         except (AttributeError, tk.TclError):
             return ""
 
+    def _get_shared_preview(self):
+        """The one Pillow renderer shared by every page; never tied to a tab's lifetime."""
+        root = os.path.abspath(self.output_root)
+        preview = getattr(self, "_shared_preview", None)
+        if preview is None or getattr(preview, "_shared_root", None) != root:
+            preview = SkinPreview(self.preview_canvas, None, root, keys=self.preview_keys(),
+                                  show_default=False)
+            preview._shared_root = root
+            self._shared_preview = preview
+        return preview
+
     def _on_preview_setting_changed(self):
-        """One Keys/Aspect pair in the dock updates whichever preview owns the canvas."""
+        """One Keys/Aspect pair in the dock re-renders whichever draft currently owns it."""
         try:
-            if self._shared_preview_mode == "notes":
-                ws = getattr(self, "tab_notes", None)
-                if ws is not None and hasattr(ws, "_schedule_sub_refresh"):
-                    ws._schedule_sub_refresh()
-                return
-            tab_skin = getattr(self, "tab_skin", None)
-            if tab_skin is not None and hasattr(tab_skin, "render_actual"):
-                if self._active_main_tab() == str(tab_skin):
-                    tab_skin.render()
-                else:
-                    tab_skin.render_actual()
+            mode = self._shared_preview_mode
+            ws = getattr(self, "tab_notes", None)
+            if mode == "notes" and ws is not None:
+                ws._schedule_sub_refresh()
+            elif mode == "preset":
+                tp = getattr(self, "tab_preset", None)
+                if tp is not None:
+                    tp.schedule_preview()
+            elif mode == "tweaks":
+                tw = getattr(self, "tab_tweaks", None)
+                if tw is not None:
+                    tw.schedule_preview()
+            else:
+                tab_skin = getattr(self, "tab_skin", None)
+                if tab_skin is not None:
+                    if self._active_main_tab() == str(tab_skin):
+                        tab_skin.render()
+                    else:
+                        tab_skin.render_actual()
         except (AttributeError, tk.TclError):
             pass
 
@@ -3711,6 +3729,14 @@ class App(tk.Tk):
             ws = getattr(self, "tab_notes", None)
             if ws is not None and hasattr(ws, "_schedule_sub_refresh"):
                 ws._schedule_sub_refresh()
+        elif self._shared_preview_mode == "preset":
+            tp = getattr(self, "tab_preset", None)
+            if tp is not None:
+                tp.schedule_preview()
+        elif self._shared_preview_mode == "tweaks":
+            tw = getattr(self, "tab_tweaks", None)
+            if tw is not None:
+                tw.schedule_preview()
 
     def _refresh_active_preview(self):
         try:
@@ -3723,6 +3749,14 @@ class App(tk.Tk):
             if active == str(tab_skin) and tab_skin is not None:
                 self._shared_preview_mode = "ini"
                 tab_skin.render()
+                return
+            if active == str(getattr(self, "tab_preset", None)):
+                self._shared_preview_mode = "preset"
+                self.tab_preset.refresh_preview()
+                return
+            if active == str(getattr(self, "tab_tweaks", None)):
+                self._shared_preview_mode = "tweaks"
+                self.tab_tweaks.refresh_preview()
                 return
             self._shared_preview_mode = "actual"
             if tab_skin is not None and hasattr(tab_skin, "render_actual"):
@@ -3820,6 +3854,7 @@ class App(tk.Tk):
         changed = not same_root(self.output_root, new_root)
         self.output_root = new_root
         if changed:
+            self._shared_preview = None
             # 快照绑定输出根目录：换皮肤后旧快照不再适用，清空（避免恢复到别的皮肤）
             self.snapshots.clear()
             try:
@@ -4298,6 +4333,7 @@ class App(tk.Tk):
             if warning not in skipped:
                 skipped.append(warning)
         self.sync_all_tabs()
+        self._refresh_active_preview()
         # 状态栏只报“应用了哪个预设 + 跳过了什么”；文件/state 明细看「操作日志」页
         msg = t("Preset applied: %s") % meta.get("name", "")
         if skipped:
@@ -4383,6 +4419,42 @@ class PresetTab(ttk.Frame):
         self.detail_var.set(t("Select a preset to see its contents.")
                             if self.presets else
                             t("No presets yet. Click \"New preset\" to create one."))
+        if self.app._shared_preview_mode == "preset":
+            self.refresh_preview()
+
+    def schedule_preview(self):
+        old = getattr(self, "_preview_after", None)
+        if old:
+            try:
+                self.after_cancel(old)
+            except tk.TclError:
+                pass
+        self._preview_after = self.after(70, self.refresh_preview)
+
+    def refresh_preview(self):
+        """Overlay the selected preset's Notes recipe on the current skin in the shared dock."""
+        self._preview_after = None
+        if self.app._shared_preview_mode != "preset" or not self.winfo_exists():
+            return
+        m = self._selected_meta()
+        cand = None
+        if m is not None and _HAS_SKIN_EDITOR:
+            try:
+                cand = _pn.resolve_preview(_ns.load_state(self.app.output_root), m.get("notes"))
+            except Exception as e:
+                self.app.note_ui_error("Preset preview", e)
+        if cand and self.app.tab_notes.preview_candidate(cand, "preset"):
+            return
+        # No selection / unmappable legacy Notes: show the real skin, but this
+        # page still owns the dock so the next selection triggers immediately.
+        self.app._shared_preview_mode = "actual"
+        try:
+            tab_skin = getattr(self.app, "tab_skin", None)
+            if tab_skin is not None:
+                tab_skin.render_actual()
+        finally:
+            if self.app._shared_preview_mode == "actual":
+                self.app._shared_preview_mode = "preset"
 
     def _selected_meta(self):
         sel = self.listbox.curselection()
@@ -4397,6 +4469,8 @@ class PresetTab(ttk.Frame):
         desc = m.get("desc")
         header = (desc.strip() + "\n\n") if desc and desc.strip() else ""
         self.detail_var.set(header + preset_summary(m))
+        if self.app._shared_preview_mode == "preset":
+            self.schedule_preview()
         self._cover_img = None
         cover = m.get("cover_path")
         if cover:
@@ -5200,13 +5274,8 @@ class ScorePercentTab(ttk.Frame):
         if model.score_percent:
             applied = detect_applied_score_percent(self.app.output_root, model)
             self.var.set(applied if applied else model.score_percent[0]["name"])
-        right = tk.Frame(body, width=340)
-        right.pack(side="right", fill="both", expand=True)
-        tk.Label(right, text=t("Preview"), font=("Segoe UI", 10, "italic")).pack(anchor="w")
-        self.preview = tk.Label(right)
-        self.preview.pack(anchor="w", pady=4)
-        self.var.trace_add("write", lambda *a: self.refresh_preview())
-        self.target_keys_var.trace_add("write", lambda *a: self.refresh_preview())
+        self.var.trace_add("write", lambda *a: self._choice_changed())
+        self.target_keys_var.trace_add("write", lambda *a: self._choice_changed())
         self.refresh_preview()
 
     def get_target_keys(self):
@@ -5243,17 +5312,14 @@ class ScorePercentTab(ttk.Frame):
         except Exception as e:
             self.detail_var.set(str(e))
 
+    def _choice_changed(self):
+        self.refresh_preview()
+        tw = getattr(self.app, "tab_tweaks", None)
+        if tw is not None:
+            tw.schedule_preview()
+
     def refresh_preview(self):
-        sp = next((s for s in self.model.score_percent if s["name"] == self.var.get()), None)
         self._refresh_middle_detail()
-        if sp:
-            shot = _score_percent_preview(sp["name"])
-            im = render_image_thumb(shot, max_w=360, max_h=203) if shot else None
-            if im is None:
-                im = render_image_thumb(sp["file"])
-            if im:
-                self._img = ImageTk.PhotoImage(im)
-                self.preview.configure(image=self._img)
 
     def apply(self):
         sp = next((s for s in self.model.score_percent if s["name"] == self.var.get()), None)
@@ -5542,6 +5608,7 @@ class TweaksTab(ttk.Frame):
         self._designer = None
         self._busy = True
         self._imgs = {}
+        self._preview_after = None
         self._tp = self._load_params()
         # 草稿（本次运行内暂存，只有点该子页签的「应用」才写入皮肤；关程序即丢）
         self._hit_drafts = {k: dict(v) for k, v in self._tp["hit"].items()}
@@ -6662,6 +6729,35 @@ class TweaksTab(ttk.Frame):
         else:
             label.configure(image="", text="—", bg="#181a20", fg="#666")
 
+    def schedule_preview(self):
+        if self.app._shared_preview_mode != "tweaks":
+            return
+        old = self._preview_after
+        if old:
+            try:
+                self.after_cancel(old)
+            except tk.TclError:
+                pass
+        self._preview_after = self.after(70, self.refresh_preview)
+
+    def _preview_asset_overrides(self):
+        panel = getattr(self.app, "tab_sp", None)
+        if panel is None:
+            return {}
+        variant = next((s for s in self.model.score_percent if s["name"] == panel.var.get()), None)
+        im = score_percent_draft_image(self.app.output_root, variant, keys=panel.get_target_keys())
+        return {"score-percent": im} if im is not None else {}
+
+    def refresh_preview(self):
+        """Render pending texture drafts through the same dock renderer used by other pages."""
+        self._preview_after = None
+        if self.app._shared_preview_mode != "tweaks" or not self.winfo_exists():
+            return
+        tab = getattr(self.app, "tab_skin", None)
+        if tab is None or getattr(tab, "_ini", None) is None:
+            return
+        tab._draw_shared(None, asset_overrides=self._preview_asset_overrides())
+
     def _combo_preview(self, root, params):
         """预览：combo 0/1/2/3 染色+缩放后的并排缩略图。"""
         imgs = []
@@ -6747,8 +6843,7 @@ class SkinEditorTab(ttk.Frame):
         right_pw.pack(fill="both", expand=True)
         self._pw = right_pw
         self.canvas = self.app.preview_canvas
-        self.preview = SkinPreview(self.canvas, None, self.app.output_root, keys=4,
-                                   show_default=False)
+        self.preview = self.app._get_shared_preview()
 
         tree_frame = tk.Frame(right_pw)
         right_pw.add(tree_frame, weight=3)
@@ -7110,7 +7205,7 @@ class SkinEditorTab(ttk.Frame):
         return max(1, min(18, k))
 
     # -- 预览（实际绘制统一落到主窗口右侧常驻画布） -------------------------
-    def _draw_shared(self, overrides):
+    def _draw_shared(self, overrides, asset_overrides=None):
         if self._ini is None:
             self.canvas.delete("all")
             self.canvas.create_text(10, 10, anchor="nw", fill="#888",
@@ -7121,15 +7216,16 @@ class SkinEditorTab(ttk.Frame):
         self.preview.aspect_label = self.aspect_var.get()
         self.preview.client = "stable"
         self.preview.note_overrides = {}
+        self.preview.asset_overrides = dict(asset_overrides or {})
         self.preview.draw(keys=self._keys(), overrides=overrides)
 
     def render(self):
-        """Mapped on the INI editor: show its pending drafts. Hidden: refresh actual only if another page owns the dock."""
+        """Mapped on the INI editor: show its pending drafts. Hidden tabs never steal the dock."""
         if getattr(self, "_destroyed", False) or not self.winfo_exists():
             return
         if self.winfo_ismapped():
             self._draw_shared(self._overrides())
-        elif getattr(self.app, "_shared_preview_mode", "actual") != "notes":
+        elif getattr(self.app, "_shared_preview_mode", "actual") == "actual":
             self._draw_shared(None)
 
     def _overrides(self):
@@ -7140,7 +7236,7 @@ class SkinEditorTab(ttk.Frame):
         """Draw the on-disk skin for Preset/Tweaks/Log tabs, ignoring INI editor drafts and Note candidates."""
         if getattr(self, "_destroyed", False) or not self.winfo_exists():
             return
-        if self.app._shared_preview_mode == "notes":
+        if self.app._shared_preview_mode != "actual":
             return
         self._draw_shared(None)
 

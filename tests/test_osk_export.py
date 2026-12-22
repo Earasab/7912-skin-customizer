@@ -217,9 +217,9 @@ class OskExportTests(unittest.TestCase):
             text = raw.decode("utf-8-sig")
             self.assertIn("// 合成注释：保持此行的编码与格式\r\n[General]\r\nName: 7912 v1.5 · 演示预设\r\n", text)
             self.assertIn("Author: Tester\r\nVersion: 2.5\r\n", text)
-            self.assertIn("NoteImage0: Assets/Notes/Pastel Palette/Tap- bold/mania-note1", text)
-            self.assertIn("NoteImage0H: Assets/Notes/Pastel Palette/Tap- bold/mania-note1H", text)
-            self.assertIn("NoteImage0L: Assets/Notes/Pastel Palette/LN- nail/mania-note1L", text)
+            self.assertRegex(text, r"NoteImage0: Custom/NoteStudio/rendered/ns_[^/]+/mania-note1\r?\n")
+            self.assertRegex(text, r"NoteImage0H: Custom/NoteStudio/rendered/ns_[^/]+/mania-note1H\r?\n")
+            self.assertRegex(text, r"NoteImage0L: Custom/NoteStudio/rendered/ns_[^/]+/mania-note1L\r?\n")
             self.assertIn("ColourLight1: 55,255,255,255", text.replace("\r", ""))
             self.assertIn("StageLight: mania-stage-light-baked", text.replace("\r", ""))
             import io as _io
@@ -372,8 +372,9 @@ class OskExportTests(unittest.TestCase):
                              (self.skin / "Assets/Notes/Pastel Palette/Tap- bold/mania-note1.png").read_bytes())
             text = archive.read("skin.ini").decode("utf-8-sig")
             self.assertIn("Name: 7912 v1.5 · 旧版回退", text)
-            self.assertIn("NoteImage0: Assets/Notes/Pastel Palette/Tap- bold/mania-note1", text)
-            self.assertIn("NoteImage0L: Assets/Notes/Pastel Palette/LN- nail/mania-note1L", text)
+            self.assertRegex(text, r"NoteImage0: Custom/NoteStudio/rendered/ns_[^/]+/mania-note1\r?\n")
+            self.assertRegex(text, r"NoteImage0L: Custom/NoteStudio/rendered/ns_[^/]+/mania-note1L\r?\n")
+            self.assertTrue(any("NoteStudio/rendered/" in name and name.endswith(".png") for name in names))
             self.assertNotIn("Old Placeholder", text)
 
     def test_filenames_are_sanitized_and_batch_names_do_not_collide(self):
@@ -497,8 +498,15 @@ class OskExportTests(unittest.TestCase):
                     note0l = re.search(r"(?im)^\s*NoteImage0L\s*:\s*(.+?)\s*$", first_block).group(1)
                     selection = meta["notes"]
                     tap_name = selection.get("tap") or selection.get("ln")
-                    self.assertIn(f"Assets/Notes/{selection['palette']}/{tap_name}/", note0)
-                    self.assertIn(f"Assets/Notes/{selection['palette']}/{selection['ln']}/", note0l)
+                    if note0.startswith("Custom/NoteStudio/rendered/"):
+                        # Mappable old Notes metadata is applied through the
+                        # current Note Studio engine and exports its real output.
+                        self.assertRegex(note0, r"^Custom/NoteStudio/rendered/ns_[^/]+/mania-note1$")
+                        self.assertRegex(note0l, r"^Custom/NoteStudio/rendered/ns_[^/]+/mania-note1L$")
+                    else:
+                        # O2jam / unmappable legacy packs keep their old path.
+                        self.assertIn(f"Assets/Notes/{selection['palette']}/{tap_name}/", note0)
+                        self.assertIn(f"Assets/Notes/{selection['palette']}/{selection['ln']}/", note0l)
                     self.assertTrue(note0l.endswith("L"))
                     score_hash = hashlib.sha256(archive.read("score-percent.png")).hexdigest()
                     default_score = hashlib.sha256((skin / "Assets/score-percent/score-percent.png").read_bytes()).hexdigest()

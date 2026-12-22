@@ -53,6 +53,11 @@ def _plan_notes(sc, plan, root, model, notes, legacy_fallback):
                                  (root, studio.get("tap"), studio.get("ln"))))
         return
     draft = notes.get("studio_draft")
+    label = "Note Studio draft"
+    if not isinstance(draft, Mapping):
+        from data import preset_notes
+        draft = preset_notes.legacy_studio_draft(notes)
+        label = "Note Studio migrated"
     if isinstance(draft, Mapping) and draft.get("tap_shape") and draft.get("ln_shape"):
         def draft_op(r, dry_run=False):
             if dry_run:
@@ -60,7 +65,7 @@ def _plan_notes(sc, plan, root, model, notes, legacy_fallback):
             gen = ns.generate_schemes(r, draft.get("tap_shape"), draft.get("ln_shape"),
                                       draft.get("palette"), tap=True, ln=True)
             return ns.apply_schemes(r, gen["tap"]["id"], gen["ln"]["id"])
-        plan.ops.append(PresetOp("Note Studio draft", draft_op, (root,)))
+        plan.ops.append(PresetOp(label, draft_op, (root,)))
         return
     pal = notes.get("palette")
     tap_name, ln_name = notes.get("tap"), notes.get("ln")
@@ -152,7 +157,9 @@ def build_preset_plan(root, meta, model, runtime=None, stable_config=None):
         plan.ops.append(PresetOp("Custom Notes", sc.apply_preset_note_custom,
                                  (root, preset_dir, baseline_restored)))
     if notes and not notes.get("studio") and not notes.get("studio_draft"):
-        plan.ops.append(PresetOp("Note Studio state", sc.clear_note_studio_applied, (root,)))
+        from data import preset_notes
+        if preset_notes.legacy_studio_draft(notes) is None:
+            plan.ops.append(PresetOp("Note Studio state", sc.clear_note_studio_applied, (root,)))
 
     score = meta.get("score_percent")
     if score:

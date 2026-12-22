@@ -726,21 +726,16 @@ class NotesTab(ttk.Frame):
         if self._preview_ini is None:
             return
         import skin_customizer as sc
-        root = os.path.abspath(self.app.output_root)
-        if getattr(self, "_preview", None) is not None and self._preview_root != root:
-            self._preview = None
         self.app._shared_preview_mode = "notes"
         self._preview_keys = self.app.preview_keys()
-        if getattr(self, "_preview", None) is None:
-            self._preview = sc.SkinPreview(self.preview_canvas, self._preview_ini,
-                                           root, keys=self._preview_keys, show_default=False)
-            self._preview_root = root
-        self._preview.ini = self._preview_ini
-        self._preview.note_overrides = ov
-        self._preview.aspect = sc.parse_preview_aspect(self.app.aspect_var.get())
-        self._preview.aspect_label = self.app.aspect_var.get()
-        self._preview.client = "stable"
-        self._preview.draw(keys=self._preview_keys)
+        preview = self._preview = self.app._get_shared_preview()
+        preview.ini = self._preview_ini
+        preview.note_overrides = ov
+        preview.asset_overrides = {}
+        preview.aspect = sc.parse_preview_aspect(self.app.aspect_var.get())
+        preview.aspect_label = self.app.aspect_var.get()
+        preview.client = "stable"
+        preview.draw(keys=self._preview_keys)
         # Cached images are keyed by path+mtime+size; keep them warm between redraws.
         # Evicted preview directories are dropped only after the canvas has repainted.
         self._flush_preview_drops()
@@ -779,6 +774,32 @@ class NotesTab(ttk.Frame):
             self._set_hint("")
         except Exception as e:
             self._preview_error(e)
+
+    def preview_candidate(self, cand, namespace):
+        """Draw an in-memory candidate (e.g. selected preset) without touching Notes controls or disk."""
+        if not cand or self._busy or not self.winfo_exists():
+            return False
+        try:
+            self._load_preview_ini()
+            clip = self._ln_preview_clip()
+            root = os.path.abspath(self.app.output_root)
+            key = json.dumps({"root": os.path.normcase(root), "ns": namespace, "cand": cand, "clip": clip},
+                             sort_keys=True, ensure_ascii=False, default=str)
+
+            def build(sub):
+                if cand.get("fixed"):
+                    return ns.preview_overrides(root, sub, fixed_scheme=cand["fixed"])
+                return ns.preview_overrides(root, sub, tap_scheme=cand.get("tap"), ln_scheme=cand.get("ln"),
+                                            tap_palette=cand.get("tap", {}).get("palette") if cand.get("tap") else None,
+                                            ln_palette=cand.get("ln", {}).get("palette") if cand.get("ln") else None,
+                                            ln_body_clip=clip)
+            ov = self._cached_overrides(self._preview_cache, self._preview_cache_dirs, "p", key, build)
+            self._draw_overrides(ov, cand)
+            self.app._shared_preview_mode = namespace
+            return True
+        except Exception as e:
+            self._preview_error(e)
+            return False
 
     def _schedule_preview(self):
         if self._busy:

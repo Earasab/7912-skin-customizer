@@ -236,6 +236,8 @@ class SkinPreview:
         # 可选：候选 note 素材覆盖（Notes 大预览 / Note 设计器用；不改磁盘 ini）
         # 键为默认素材基名（mania-note1 / mania-note1H / mania-note1L ...），值为文件路径。
         self.note_overrides = {}
+        # Other draft textures supplied as in-memory PIL images (e.g. score-percent).
+        self.asset_overrides = {}
 
     def _collect_values(self, keys):
         """从 SkinIni 的 [Mania] 段读出字段 dict。"""
@@ -1361,8 +1363,11 @@ class SkinPreview:
         # 为和预览里分数数字（按 1x 显示）保持一致，准确率相对其缩放取 0.6（= 0.576/0.96）。
         ACC_REL = 0.6
         acc_right = sx + screen_w - 17 / 1.6 * scale    # lazer: Margin.Horizontal = 17
-        sp_path = self._img_path_exact("score-percent")
-        sp_img = self._open_img_or_none(sp_path) if sp_path else None
+        if "score-percent" in self.asset_overrides:
+            sp_img = self.asset_overrides["score-percent"]
+        else:
+            sp_path = self._img_path_exact("score-percent")
+            sp_img = self._open_img_or_none(sp_path) if sp_path else None
         sp_w = 0.0
         sp_photo = None
         if sp_img is not None and sp_img.size[0] > 0 and sp_img.size[1] > 0:

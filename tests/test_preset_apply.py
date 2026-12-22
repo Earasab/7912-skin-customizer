@@ -51,7 +51,10 @@ class Planner(unittest.TestCase):
                 planner.calls.append((label, args, kwargs))
                 return {"ok": True} if result is None else result
             return call
-        ns = SimpleNamespace(apply_schemes=recorder("studio"))
+        ns = SimpleNamespace(
+            generate_schemes=recorder("studio_generate", {"tap": {"id": "t1"}, "ln": {"id": "l1"}}),
+            apply_schemes=recorder("studio"),
+        )
         self.runtime = SimpleNamespace(
             PRESET_INI="skin.ini", _ns=ns,
             current_notes_selection=lambda root: ("Pastel Palette", "Tap- bold", "LN- nail"),
@@ -75,7 +78,7 @@ class Planner(unittest.TestCase):
     def test_full_plan_order_arguments_and_dry_run(self):
         plan = build_preset_plan(self.root, self.meta(), Model(), runtime=self.runtime, stable_config={"width": 1920, "height": 1080})
         self.assertEqual([op.label for op in plan.ops], [
-            "Tweaks", "skin.ini snapshot", "Notes", "Custom Notes", "Note Studio state",
+            "Tweaks", "skin.ini snapshot", "Note Studio migrated", "Custom Notes",
             "Score Percent", "Selection Mod", "Judgment line", "Stage light"])
         self.assertTrue(all(isinstance(op, PresetOp) for op in plan.ops))
         self.assertEqual((plan.skipped, plan.missing_resources, plan.warnings), ([], [], []))
@@ -83,13 +86,12 @@ class Planner(unittest.TestCase):
         self.assertEqual(self.calls, [])
         results = [op.run(dry_run=False) for op in plan.ops]
         self.assertTrue(all(r == {"ok": True} for r in results))
-        self.assertEqual(len(self.calls), len(plan.ops))
-        self.assertTrue(all(kw["dry_run"] is False for _label, _args, kw in self.calls))
+        self.assertEqual(len(self.calls), len(plan.ops) + 1)
+        self.assertTrue(all(kw["dry_run"] is False for label, _args, kw in self.calls if label not in ("studio_generate", "studio")))
         by_name = {label: (args, kw) for label, args, kw in self.calls}
         self.assertEqual(by_name["apply_preset_tweaks"][1]["include_textures"], True)
-        self.assertEqual(by_name["rewrite_notes"][0][1:], ("Pastel Palette", "Tap- bold", "LN- nail"))
-        self.assertEqual(by_name["rewrite_notes"][1]["head_mode"], "ln")
-        self.assertEqual(by_name["rewrite_notes"][1]["keep_custom"], True)
+        self.assertEqual(by_name["studio_generate"][0][1:], ("Tap- bold", "LN- nail", "pastel"))
+        self.assertEqual(by_name["studio"][0][1:], ("t1", "l1"))
         self.assertEqual(by_name["apply_score_percent_preset"][0][2], 7)
         self.assertEqual(by_name["apply_score_percent_preset"][1]["stable_config"], {"width": 1920, "height": 1080})
         self.assertEqual(by_name["apply_preset_note_custom"][0][1:], (str(self.preset), True))
