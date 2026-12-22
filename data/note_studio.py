@@ -418,7 +418,7 @@ def percy_tail_preview(palette, throw_px, rows=PERCY_PREVIEW_ROWS,
 # --------------------------------------------------------------------------- #
 def _empty_state():
     return {"custom_palettes": {}, "custom_shapes": {}, "schemes": [],
-            "fixed_schemes": [], "applied": {}}
+            "fixed_schemes": [], "applied": {}, "palette_aliases": {}}
 
 
 def norm_percy_throw(value, default=PERCY_DEFAULT_THROW):
@@ -444,6 +444,9 @@ def load_state(root):
         out["fixed_schemes"] = list(st["fixed_schemes"])
     if isinstance(st.get("applied"), dict):
         out["applied"] = dict(st["applied"])
+    if isinstance(st.get("palette_aliases"), dict):
+        out["palette_aliases"] = {pid: name.strip() for pid, name in st["palette_aliases"].items()
+                                  if pid in BUILTIN_PALETTES and isinstance(name, str) and name.strip()}
     if "percy_throw_px" in st:
         out["percy_throw_px"] = norm_percy_throw(st.get("percy_throw_px"))
     return out
@@ -452,7 +455,7 @@ def load_state(root):
 def save_state(root, state):
     d = _tw.load_tweaks(root)
     keep = _empty_state()
-    for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes", "applied"):
+    for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes", "applied", "palette_aliases"):
         v = state.get(k)
         if v:
             keep[k] = v
@@ -460,7 +463,7 @@ def save_state(root, state):
     if px != PERCY_DEFAULT_THROW:
         keep["percy_throw_px"] = px
     if any(keep.get(k) for k in ("custom_palettes", "custom_shapes", "schemes",
-                                  "fixed_schemes", "applied")) or keep.get("percy_throw_px") is not None:
+                                  "fixed_schemes", "applied", "palette_aliases")) or keep.get("percy_throw_px") is not None:
         d[STATE_KEY] = keep
     else:
         d.pop(STATE_KEY, None)
@@ -512,13 +515,18 @@ def palette_paint_snapshot(pal):
     return out
 
 
+def _builtin_palette_desc(state, pid):
+    p = copy.deepcopy(BUILTIN_PALETTES[pid])
+    alias = (state.get("palette_aliases") or {}).get(pid)
+    if alias:
+        p["name"] = alias
+    return _palette_desc(p, builtin=True)
+
+
 def all_palettes(state):
-    out = [copy.deepcopy(BUILTIN_PALETTES[k]) for k in ("monochrome", "pastel", "vivid")]
+    out = [_builtin_palette_desc(state, pid) for pid in ("monochrome", "pastel", "vivid")]
     for pid in sorted(state.get("custom_palettes") or {}):
-        p = state["custom_palettes"][pid]
-        out.append(_palette_desc(p))
-    # 内置对象补齐新字段（保持顺序）
-    out = [_palette_desc(p, builtin=bool(p.get("builtin"))) for p in out]
+        out.append(_palette_desc(state["custom_palettes"][pid]))
     return out
 
 
@@ -526,7 +534,7 @@ def palette_by_id(state, pid):
     if not pid:
         return None
     if pid in BUILTIN_PALETTES:
-        return _palette_desc(BUILTIN_PALETTES[pid], builtin=True)
+        return _builtin_palette_desc(state, pid)
     p = (state.get("custom_palettes") or {}).get(pid)
     return _palette_desc(p) if p else None
 
@@ -590,19 +598,34 @@ def delete_custom_palette(root, pid):
     return False
 
 
-def rename_custom_palette(root, pid, name):
-    """给自定义/导入的配色改名（内置配色不可改）；返回新的配色描述。"""
+def rename_palette(root, pid, name):
+    """Rename a custom palette, or give a built-in palette a display alias.
+
+    Built-in colours and IDs never change. Related internal scheme labels
+    follow the display name; typing a built-in's original name removes its alias.
+    """
     state = load_state(root)
-    if pid in BUILTIN_PALETTES:
-        raise ValueError("Built-in palettes cannot be renamed.")
-    p = (state.get("custom_palettes") or {}).get(pid)
-    if not p:
-        raise ValueError("Palette not found.")
     nm = (name or "").strip()
     if not nm:
         raise ValueError("Palette name cannot be empty.")
-    old_paint = palette_paint_snapshot(p)
-    p["name"] = _unique_palette_name(state, nm, exclude_id=pid)
+    builtin = pid in BUILTIN_PALETTES
+    if builtin:
+        p = copy.deepcopy(BUILTIN_PALETTES[pid])
+        old_paint = palette_paint_snapshot(p)
+        nm = _unique_palette_name(state, nm, exclude_id=pid)
+        aliases = dict(state.get("palette_aliases") or {})
+        if nm == p["name"]:
+            aliases.pop(pid, None)
+        else:
+            aliases[pid] = nm
+        state["palette_aliases"] = aliases
+        p["name"] = nm
+    else:
+        p = (state.get("custom_palettes") or {}).get(pid)
+        if not p:
+            raise ValueError("Palette not found.")
+        old_paint = palette_paint_snapshot(p)
+        p["name"] = _unique_palette_name(state, nm, exclude_id=pid)
     # Generated schemes keep the palette's display name as a label. Older
     # entries have no palette_id, so identify those by their saved paint too.
     schemes = state.get("schemes") or []
@@ -621,7 +644,14 @@ def rename_custom_palette(root, pid, name):
         scheme["name"] = label
         taken.add(label)
     save_state(root, state)
-    return _palette_desc(p)
+    return _palette_desc(p, builtin=builtin)
+
+
+def rename_custom_palette(root, pid, name):
+    """Backward-compatible custom-only entry point; built-ins use rename_palette."""
+    if pid in BUILTIN_PALETTES:
+        raise ValueError("Built-in palettes cannot be renamed through this entry point.")
+    return rename_palette(root, pid, name)
 
 
 def palette_from_design(root, name, controls, outline=OUTLINE_DEFAULT, outline_pct=None):

@@ -62,6 +62,45 @@ class PaletteRename(unittest.TestCase):
     def pal_control_snapshot(pal):
         return ns.palette_paint_snapshot(pal)
 
+    def test_builtin_rename_is_display_alias_and_updates_only_its_labels(self):
+        pastel = ns.palette_by_id(ns.load_state(self.root), "pastel")
+        ns._make_scheme(self.root, "tap", {"name": "Tap- bold"}, pastel)
+        # Old entry without provenance, plus an unrelated custom scheme.
+        state = ns.load_state(self.root)
+        state["schemes"][-1].pop("palette_id", None)
+        ns.save_state(self.root, state)
+        before_colors = dict(pastel["colors"])
+        result = ns.rename_palette(self.root, "pastel", "Nascent")
+        self.assertEqual(result["id"], "pastel")
+        self.assertTrue(result["builtin"])
+        self.assertEqual(result["name"], "Nascent")
+        self.assertEqual(result["colors"], before_colors)
+        self.assertEqual(ns.BUILTIN_PALETTES["pastel"]["name"], "Pastel")
+        state = ns.load_state(self.root)
+        self.assertEqual(state["palette_aliases"], {"pastel": "Nascent"})
+        labels = {s["name"] for s in state["schemes"]}
+        self.assertIn("Nascent - Tap- bold", labels)
+        self.assertIn("Nurture - Tap- circle", labels)
+        self.assertIn("Ocean - Tap- circle", labels)
+        self.assertFalse(any(s["name"].startswith("Pastel -") for s in state["schemes"]))
+        # A new custom palette can now use the freed name without touching the built-in.
+        custom = ns.save_custom_palette(self.root, "Pastel", {k: "#ff00ffff" for k in ns.COLOR_KEYS})
+        self.assertEqual(custom["name"], "Pastel")
+        self.assertNotEqual(custom["id"], "pastel")
+        self.assertEqual(ns.palette_by_id(ns.load_state(self.root), "pastel")["name"], "Nascent")
+        # Entering the original name removes the alias.
+        restored = ns.rename_palette(self.root, "pastel", "Pastel")
+        self.assertEqual(restored["name"], "Pastel (2)")  # custom Pastel already owns that label now
+        fresh = tempfile.TemporaryDirectory()
+        try:
+            renamed = ns.rename_palette(fresh.name, "pastel", "Nascent")
+            self.assertEqual(renamed["name"], "Nascent")
+            back = ns.rename_palette(fresh.name, "pastel", "Pastel")
+            self.assertEqual(back["name"], "Pastel")
+            self.assertEqual(ns.load_state(fresh.name).get("palette_aliases"), {})
+        finally:
+            fresh.cleanup()
+
 
 if __name__ == "__main__":
     unittest.main()

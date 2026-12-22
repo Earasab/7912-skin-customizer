@@ -413,12 +413,14 @@ class NotesTab(ttk.Frame):
         if not pal:
             return "break"
         menu = tk.Menu(self, tearoff=0)
-        menu.add_command(label=_tr("编辑配色…", "Edit palette…"),
-                         command=lambda: self.edit_palette_by_id(pid))
+        if not pal.get("builtin"):
+            menu.add_command(label=_tr("编辑配色…", "Edit palette…"),
+                             command=lambda: self.edit_palette_by_id(pid))
         menu.add_command(label=_tr("重命名配色…", "Rename palette…"),
                          command=self.rename_current_palette)
-        menu.add_command(label=_tr("删除配色…", "Delete palette…"),
-                         command=self.delete_current_palette)
+        if not pal.get("builtin"):
+            menu.add_command(label=_tr("删除配色…", "Delete palette…"),
+                             command=self.delete_current_palette)
         self._context_menu = menu
         try:
             menu.tk_popup(event.x_root, event.y_root)
@@ -466,6 +468,8 @@ class NotesTab(ttk.Frame):
         if not self._busy:
             self._on_shape_select(which)
         shape = arr[idx]
+        if shape.get("builtin"):
+            return "break"
         menu = tk.Menu(self, tearoff=0)
         if self._shape_editable(shape):
             menu.add_command(label=_tr("编辑形状…", "Edit shape…"),
@@ -1136,19 +1140,17 @@ class NotesTab(ttk.Frame):
         pal = ns.palette_by_id(st, self.palette_id)
         if not pal:
             return
+        prompt = _tr("给当前配色起个新名字：", "New name for this palette:")
         if pal.get("builtin"):
-            messagebox.showinfo(_tr("重命名配色", "Rename palette"),
-                                _tr("内置配色不能重命名；只能重命名自己保存或导入的配色。",
-                                    "Built-in palettes cannot be renamed; only your saved or imported palettes can."))
-            return
-        name = simpledialog.askstring(_tr("重命名配色", "Rename palette"),
-                                      _tr("给当前配色起个新名字：", "New name for this palette:"),
+            prompt += _tr("\n内置配色只改显示名称，颜色不变；输入原名可恢复默认名称。",
+                          "\nBuilt-in colours stay unchanged; enter the original name to restore it.")
+        name = simpledialog.askstring(_tr("重命名配色", "Rename palette"), prompt,
                                       initialvalue=pal["name"], parent=self)
         if not name or name.strip() == pal["name"]:
             return
         try:
             with self.app.change("notes.palette.rename", _tr("重命名配色：%s", "Rename palette: %s") % pal["name"]):
-                newp = ns.rename_custom_palette(self.app.output_root, pal["id"], name)
+                newp = ns.rename_palette(self.app.output_root, pal["id"], name)
         except Exception as e:
             messagebox.showerror(_tr("重命名失败", "Rename failed"), str(e)); return
         self.palette_id = newp["id"]
