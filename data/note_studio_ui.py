@@ -623,9 +623,9 @@ class NotesTab(ttk.Frame):
         ln = {"shape": sh, "palette": pal} if sh else None
         return {"tap": tap, "ln": ln, "palette": pal}
 
-    def _ln_preview_clip(self):
+    def _ln_preview_clip(self, ini=None):
         """Preview-only LN body slice: top for style 1, bottom for style 2, full for stretch."""
-        ini = self._preview_ini
+        ini = ini if ini is not None else self._preview_ini
         if ini is None:
             return None
         try:
@@ -721,17 +721,19 @@ class NotesTab(ttk.Frame):
         else:
             self._preview_ini = None
 
-    def _draw_overrides(self, ov, cand):
+    def _draw_overrides(self, ov, cand, ini=None, asset_overrides=None):
         """两个子标签共用的唯一大预览：给同一块 canvas 注入候选 overrides 并重画。"""
-        if self._preview_ini is None:
+        ini = ini if ini is not None else self._preview_ini
+        if ini is None:
             return
         import skin_customizer as sc
         self.app._shared_preview_mode = "notes"
         self._preview_keys = self.app.preview_keys()
         preview = self._preview = self.app._get_shared_preview()
-        preview.ini = self._preview_ini
+        preview.ini = ini
         preview.note_overrides = ov
-        preview.asset_overrides = {}
+        preview.asset_overrides = dict(asset_overrides or {})
+        preview.hit_text = "300"
         preview.aspect = sc.parse_preview_aspect(self.app.aspect_var.get())
         preview.aspect_label = self.app.aspect_var.get()
         preview.client = "stable"
@@ -775,13 +777,14 @@ class NotesTab(ttk.Frame):
         except Exception as e:
             self._preview_error(e)
 
-    def preview_candidate(self, cand, namespace):
+    def preview_candidate(self, cand, namespace, ini=None, asset_overrides=None):
         """Draw an in-memory candidate (e.g. selected preset) without touching Notes controls or disk."""
         if not cand or self._busy or not self.winfo_exists():
             return False
         try:
             self._load_preview_ini()
-            clip = self._ln_preview_clip()
+            preview_ini = ini if ini is not None else self._preview_ini
+            clip = self._ln_preview_clip(preview_ini)
             root = os.path.abspath(self.app.output_root)
             key = json.dumps({"root": os.path.normcase(root), "ns": namespace, "cand": cand, "clip": clip},
                              sort_keys=True, ensure_ascii=False, default=str)
@@ -794,8 +797,9 @@ class NotesTab(ttk.Frame):
                                             ln_palette=cand.get("ln", {}).get("palette") if cand.get("ln") else None,
                                             ln_body_clip=clip)
             ov = self._cached_overrides(self._preview_cache, self._preview_cache_dirs, "p", key, build)
-            self._draw_overrides(ov, cand)
-            self.app._shared_preview_mode = namespace
+            self._draw_overrides(ov, cand, ini=preview_ini, asset_overrides=asset_overrides)
+            if namespace != "notes":
+                self.app._shared_preview_mode = namespace
             return True
         except Exception as e:
             self._preview_error(e)

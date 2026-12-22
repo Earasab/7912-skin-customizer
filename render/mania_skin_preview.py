@@ -694,9 +694,21 @@ class SkinPreview:
         """
         items = []
         for ch in text:
-            path = self._digit_path(prefix, ch)
+            override = self.asset_overrides.get(f"{prefix}-{_DIGIT_FILES.get(ch, ch)}")
+            if override is not None and override.size[1] > 0:
+                ratio = digit_h / float(override.size[1])
+                im = override.resize((max(1, int(override.size[0] * ratio)), max(1, int(digit_h))), Image.LANCZOS)
+                if tint_rgb is not None:
+                    im = self._tint(im, tint_rgb)
+                override = im
+            else:
+                override = None
+            path = self._digit_path(prefix, ch) if override is None else None
             photo = None
             w = 0
+            if override is not None:
+                photo = self._photo(override, override.size[0], override.size[1])
+                w = override.size[0]
             if path:
                 if tint_rgb is not None:
                     try:
@@ -1013,6 +1025,8 @@ class SkinPreview:
             for i, (x0, x1) in enumerate(cols):
                 img = self._open_img_or_none(light_path)
                 photo = None
+                if "mania-stage-light" in self.asset_overrides:
+                    img = self.asset_overrides["mania-stage-light"]
                 if img is not None:
                     col_light = self._parse_rgba(vals.get(f"ColourLight{i + 1}"),
                                                  (55, 255, 255, 255))
@@ -1390,7 +1404,8 @@ class SkinPreview:
         # 中按图片 1x 逻辑尺寸绘制，因此 x480 坐标系中的显示高度 =
         # 图片 1x 逻辑高度 / 1.6（缺失时回退 44/1.6）。
         combo_y = _num(vals.get("ComboPosition"), 111)
-        combo_img = self._open_skin_image(self._digit_path(combo_prefix, "1"))
+        combo_probe = self.asset_overrides.get(f"{combo_prefix}-1")
+        combo_img = combo_probe if combo_probe is not None else self._open_skin_image(self._digit_path(combo_prefix, "1"))
         combo_h = (combo_img.size[1] / 1.6 if combo_img else 44 / 1.6) * scale
         combo_overlap = _num(self.ini.get("Fonts", "ComboOverlap"), 0) / 1.6 * scale
         # combo 数字按 ColourHold 着色（游戏内 229 显示为绿色，长条身体不变色）
@@ -1418,7 +1433,13 @@ class SkinPreview:
                 hitburst_path = self._resolve_path(ini_path, base)
                 if hitburst_path:
                     break
-        if hitburst_path:
+        draft_hit = self.asset_overrides.get("hitburst")
+        if draft_hit is not None and draft_hit.size[0] > 0 and draft_hit.size[1] > 0:
+            hb_h = max(1, int(round(draft_hit.size[1] / 1.6 * scale)))
+            hb_w = max(1, int(round(draft_hit.size[0] * hb_h / float(draft_hit.size[1]))))
+            photo = self._photo(draft_hit, hb_w, hb_h)
+            self.canvas.create_image(hb_cx, Y(score_y), image=photo, anchor="center", tags=("pick:draft-hit",))
+        elif hitburst_path:
             hb_img = self._open_skin_image(hitburst_path)
             hb_h = (hb_img.size[1] / 1.6 if hb_img else 40 / 1.6) * scale
             photo, _ = self._load_photo_fit_height(hitburst_path, hb_h)

@@ -194,13 +194,13 @@ def _program_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
-def score_percent_draft_image(root, variant, keys=4, stable_config=None):
+def score_percent_draft_image(root, variant, keys=4, stable_config=None, ini=None):
     """Build the selected placement as an in-memory Pillow glyph; never writes skin files."""
     if not isinstance(variant, dict):
         return None
     try:
         if variant.get("name") == "middle":
-            m = score_percent_middle_metrics(root, keys=keys, stable_config=stable_config)
+            m = score_percent_middle_metrics(root, keys=keys, stable_config=stable_config, ini=ini)
             return Image.new("RGBA", (int(m["width"]), int(m["height"])), (0, 0, 0, 0))
         with Image.open(variant["file"]) as raw:
             return raw.convert("RGBA")
@@ -2179,7 +2179,7 @@ def _mania_centerline_info(ini, keys):
             "width": right - left, "center": (left + right) / 2.0}
 
 
-def score_percent_middle_metrics(root, keys=4, stable_config=None):
+def score_percent_middle_metrics(root, keys=4, stable_config=None, ini=None):
     """Inputs and exact PNG sizes for a dynamically centred middle bar."""
     display = detect_osu_stable_display(root, stable_config=stable_config)
     if display:
@@ -2187,13 +2187,13 @@ def score_percent_middle_metrics(root, keys=4, stable_config=None):
     else:
         aspect = 16.0 / 9.0
         display = {"width": 0, "height": 0, "aspect": aspect, "mode": "fallback", "path": None}
-    ini_path = os.path.join(root, "skin.ini")
-    ini = None
-    if os.path.isfile(ini_path):
-        try:
-            ini = SkinIni.load(ini_path)
-        except Exception:
-            ini = None
+    if ini is None:
+        ini_path = os.path.join(root, "skin.ini")
+        if os.path.isfile(ini_path):
+            try:
+                ini = SkinIni.load(ini_path)
+            except Exception:
+                ini = None
     center = _mania_centerline_info(ini, keys)
     if center is None:
         center = {"keys": int(keys), "start": 178.0, "left": 178.0, "right": 474.0,
@@ -4431,8 +4431,45 @@ class PresetTab(ttk.Frame):
                 pass
         self._preview_after = self.after(70, self.refresh_preview)
 
+    def _preview_context(self, meta):
+        """Resolve only the categories stored by this preset; missing categories keep the applied baseline."""
+        root = self.app.output_root
+        pdir = meta.get("dir") or ""
+        ini = None
+        snap = os.path.join(pdir, "skin.ini") if pdir else ""
+        if snap and os.path.isfile(snap):
+            try:
+                ini = SkinIni.load(snap)
+            except Exception:
+                ini = None
+        if ini is None:
+            try:
+                ini = SkinIni.load(os.path.join(root, "skin.ini"))
+            except Exception:
+                ini = None
+        assets = {}
+        if meta.get("texture_tweaks") is not False and pdir:
+            tp = os.path.join(pdir, "tweaks", "tweaks.json")
+            try:
+                with open(tp, "r", encoding="utf-8") as f:
+                    snap_tw = json.load(f)
+                stage = snap_tw.get("stage_light") or {}
+                if "opacity" in stage:
+                    assets["mania-stage-light"] = _sl.preview_baked_image(root, stage["opacity"])
+            except Exception:
+                pass
+        score = meta.get("score_percent")
+        if score:
+            variant = next((s for s in self.model.score_percent if s["name"] == score), None)
+            im = score_percent_draft_image(root, variant,
+                                           keys=_norm_score_percent_keys(meta.get("score_percent_keys"), 4),
+                                           ini=ini)
+            if im is not None:
+                assets["score-percent"] = im
+        return ini, assets
+
     def refresh_preview(self):
-        """Overlay the selected preset's Notes recipe on the current skin in the shared dock."""
+        """Overlay every category stored by the selected preset on the shared dock without writing skin files."""
         self._preview_after = None
         if self.app._shared_preview_mode != "preset" or not self.winfo_exists():
             return
@@ -4443,7 +4480,8 @@ class PresetTab(ttk.Frame):
                 cand = _pn.resolve_preview(_ns.load_state(self.app.output_root), m.get("notes"))
             except Exception as e:
                 self.app.note_ui_error("Preset preview", e)
-        if cand and self.app.tab_notes.preview_candidate(cand, "preset"):
+        ini, assets = self._preview_context(m) if m is not None else (None, {})
+        if cand and self.app.tab_notes.preview_candidate(cand, "preset", ini=ini, asset_overrides=assets):
             return
         # No selection / unmappable legacy Notes: show the real skin, but this
         # page still owns the dock so the next selection triggers immediately.
@@ -5609,6 +5647,7 @@ class TweaksTab(ttk.Frame):
         self._busy = True
         self._imgs = {}
         self._preview_after = None
+        self._preview_templates = {}
         self._tp = self._load_params()
         # 草稿（本次运行内暂存，只有点该子页签的「应用」才写入皮肤；关程序即丢）
         self._hit_drafts = {k: dict(v) for k, v in self._tp["hit"].items()}
@@ -5957,7 +5996,7 @@ class TweaksTab(ttk.Frame):
         row = tk.Frame(lf)
         row.pack(fill="x", padx=6, pady=(4, 0))
         tk.Label(row, text=t("Opacity:")).pack(side="left")
-        self._sl_opacity_sc = self._pct_scale(row, self._sl_opacity, lambda: None, 0, 100, 130)
+        self._sl_opacity_sc = self._pct_scale(row, self._sl_opacity, self._stage_draft_changed, 0, 100, 130)
         self._sl_mode_hint = WrappingLabel(lf, text="", fg="#555")
         self._sl_mode_hint.pack(fill="x", padx=6, pady=(2, 0))
         return lf
@@ -6545,6 +6584,7 @@ class TweaksTab(ttk.Frame):
         """Reload combo/hit/note/judge params and previews from output_root."""
         self._tp = self._load_params()
         self._hit_drafts = {k: dict(v) for k, v in self._tp["hit"].items()}
+        self._preview_templates.clear()
         raw_tw = _tw.load_tweaks(self.app.output_root)
         self._had_combo_apply = bool(raw_tw.get("combo"))
         self._had_hit_keys = set((raw_tw.get("hit") or {}).keys())
@@ -6718,6 +6758,7 @@ class TweaksTab(ttk.Frame):
                 im = _tw.preview_image(root, "hit", _tw.HIT_FILES.get(self._h_key.get()), params)
         except Exception:
             im = None
+        self.schedule_preview()
         label = self._c_prev if prefix == "combo" else self._h_prev
         if im is not None:
             if im.height > 90:
@@ -6740,13 +6781,53 @@ class TweaksTab(ttk.Frame):
                 pass
         self._preview_after = self.after(70, self.refresh_preview)
 
+    def _preview_template(self, key, build):
+        cache = self._preview_templates
+        if key not in cache:
+            value = build()
+            cache[key] = value
+            while len(cache) > 32:
+                cache.pop(next(iter(cache)))
+        return cache[key]
+
     def _preview_asset_overrides(self):
+        assets = {}
+        root = self.app.output_root
         panel = getattr(self.app, "tab_sp", None)
-        if panel is None:
-            return {}
-        variant = next((s for s in self.model.score_percent if s["name"] == panel.var.get()), None)
-        im = score_percent_draft_image(self.app.output_root, variant, keys=panel.get_target_keys())
-        return {"score-percent": im} if im is not None else {}
+        if panel is not None:
+            variant = next((s for s in self.model.score_percent if s["name"] == panel.var.get()), None)
+            skey = ("score", panel.var.get(), panel.get_target_keys())
+            im = self._preview_template(skey, lambda: score_percent_draft_image(root, variant, keys=panel.get_target_keys()))
+            if im is not None:
+                assets["score-percent"] = im
+        try:
+            combo = self._params("combo")
+            prefix = self.app.tab_skin.preview.ini.get("Fonts", "ComboPrefix") or "score"
+            ckey = json.dumps(combo, sort_keys=True)
+            for ch in sorted(set("129") | set(self.app.tab_skin.preview.combo_text)):
+                if ch not in "0123456789":
+                    continue
+                im = self._preview_template(("combo", ckey, ch),
+                                            lambda ch=ch: _tw.preview_image(root, "combo", "combo-%s.png" % ch, combo))
+                if im is not None:
+                    assets["%s-%s" % (prefix, ch)] = im
+            key = self._h_key.get()
+            params = self._params("hit")
+            hit = self._preview_template(("hit", key, json.dumps(params, sort_keys=True)),
+                                         lambda: _tw.preview_image(root, "hit", _tw.HIT_FILES.get(key), params))
+            if hit is not None:
+                assets["hitburst"] = hit
+            if self._judge_var.get() == "line":
+                opacity = round(float(self._sl_opacity.get()), 2)
+                stage = self._preview_template(("stage-light", opacity),
+                                               lambda: _sl.preview_baked_image(root, opacity / 100.0))
+                assets["mania-stage-light"] = stage
+        except Exception:
+            pass
+        return assets
+
+    def _stage_draft_changed(self):
+        self.schedule_preview()
 
     def refresh_preview(self):
         """Render pending texture drafts through the same dock renderer used by other pages."""
@@ -6756,7 +6837,8 @@ class TweaksTab(ttk.Frame):
         tab = getattr(self.app, "tab_skin", None)
         if tab is None or getattr(tab, "_ini", None) is None:
             return
-        tab._draw_shared(None, asset_overrides=self._preview_asset_overrides())
+        tab._draw_shared(None, asset_overrides=self._preview_asset_overrides(),
+                         hit_text=self._h_key.get())
 
     def _combo_preview(self, root, params):
         """预览：combo 0/1/2/3 染色+缩放后的并排缩略图。"""
@@ -7205,7 +7287,7 @@ class SkinEditorTab(ttk.Frame):
         return max(1, min(18, k))
 
     # -- 预览（实际绘制统一落到主窗口右侧常驻画布） -------------------------
-    def _draw_shared(self, overrides, asset_overrides=None):
+    def _draw_shared(self, overrides, asset_overrides=None, hit_text="300"):
         if self._ini is None:
             self.canvas.delete("all")
             self.canvas.create_text(10, 10, anchor="nw", fill="#888",
@@ -7217,6 +7299,7 @@ class SkinEditorTab(ttk.Frame):
         self.preview.client = "stable"
         self.preview.note_overrides = {}
         self.preview.asset_overrides = dict(asset_overrides or {})
+        self.preview.hit_text = hit_text
         self.preview.draw(keys=self._keys(), overrides=overrides)
 
     def render(self):

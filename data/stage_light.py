@@ -120,6 +120,14 @@ def _baked_png(root, alpha):
     return buf.getvalue()
 
 
+def preview_baked_image(root, opacity):
+    """Draft stage-light texture at the given opacity, in memory only."""
+    import io
+    png = _baked_png(root, round(_opacity(opacity) * 255.0))
+    with Image.open(io.BytesIO(png)) as raw:
+        return raw.convert("RGBA")
+
+
 def _write_baked_stage_light(root, alpha):
     """把基准光束烘焙成真正带透明度的根目录贴图；返回是否新写/更新。"""
     data = _baked_png(root, alpha)
