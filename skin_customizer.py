@@ -7114,7 +7114,6 @@ class SkinEditorTab(ttk.Frame):
         self._pending.clear()
         p = self.ini_path()
         self._ini = SkinIni.load(p) if os.path.isfile(p) else None
-        self._seed_rule_remarks()
         if self.preview is not None:
             self.preview.files.root = self.app.output_root
             self.preview.files.scan()
@@ -7130,43 +7129,6 @@ class SkinEditorTab(ttk.Frame):
         self.fill_params()
         self.note_var.set("")
         self._update_cw_generator_visibility()
-
-    def _rule_remarks(self):
-        return {
-            "HitPosition": t("Same as LightPosition; editing this updates both."),
-            "LightPosition": t("Changing this leaves HitPosition unchanged."),
-        }
-
-    def _seed_rule_remarks(self):
-        """把 HitPosition/LightPosition 的行尾规则备注补进还没有行尾 // 的 [Mania] 段。"""
-        ini = self._ini
-        if ini is None:
-            return
-        remarks = self._rule_remarks()
-        old_hit_texts = {
-            "默认与 LightPosition 相同；改这里，LightPosition 同步。",
-            "Same as LightPosition by default; changing this also updates LightPosition.",
-        }
-        changed = False
-        for sec in ini.mania_sections():
-            for key, note in remarks.items():
-                for e in sec.entries:
-                    if e.is_comment or e.key.lower() != key.lower():
-                        continue
-                    if not e.has_comment:
-                        sec.set_comment(key, note)
-                        changed = True
-                    elif key == "HitPosition" and e.comment in old_hit_texts and e.comment != note:
-                        sec.set_comment(key, note)
-                        changed = True
-                    break
-        if not changed:
-            return
-        try:
-            with self.app.change("ini.remarks.default", t("Add HitPosition/LightPosition rule remarks")):
-                ini.save(self.ini_path())
-        except Exception:
-            pass
 
     def _sync_four_six_from_ini(self):
         sec10 = self._ini.mania_for(10) if self._ini is not None else None

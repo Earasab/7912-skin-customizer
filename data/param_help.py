@@ -41,11 +41,12 @@ PARAM_HELP = {
     # ---- 判定线 ----
     "HitPosition": (
         "判定线绘制在哪个高度？",
-        "值：整数。\n默认：402。\nStageHint、LightingN 和 LightingL 绘制在这个高度。",
+        "值：整数。\n默认：402。\nStageHint、LightingN 和 LightingL 绘制在这个高度。\n"
+        "默认与 LightPosition 相同；在编辑器里修改 HitPosition 时，LightPosition 会同步更新，避免判定线和舞台灯分离。",
     ),
     "LightPosition": (
         "舞台灯光绘制在哪个高度？",
-        "值：整数。\n默认：413。\n只对 StageLight 生效。",
+        "值：整数。\n默认：413。\n只对 StageLight 生效。\n修改 LightPosition 不会改变 HitPosition。",
     ),
     "JudgementLine": (
         "是否在 StageHint 上方额外绘制一条线？",
@@ -249,11 +250,12 @@ PARAM_HELP_EN = {
     "HitPosition": (
         "On which height should the judgement line be drawn at?",
         "Value: integer.\nDefault: 402.\n"
-        "StageHint, LightingN, and LightingL are drawn at this position.",
+        "StageHint, LightingN, and LightingL are drawn at this position.\n"
+        "Defaults to the same value as LightPosition; editing HitPosition here also updates LightPosition so the judgement line and stage light do not separate.",
     ),
     "LightPosition": (
         "On which height should the stage lights be drawn at?",
-        "Value: integer.\nDefault: 413.\nThis is only for StageLight.",
+        "Value: integer.\nDefault: 413.\nThis is only for StageLight.\nChanging LightPosition leaves HitPosition unchanged.",
     ),
     "JudgementLine": (
         "Should an additional line be drawn above the StageHint?",

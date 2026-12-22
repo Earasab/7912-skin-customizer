@@ -39,6 +39,15 @@ class ColourLightNormalization(unittest.TestCase):
         self.assertIn("贴图调整 → 舞台灯光", help_for("ColourLight1", "zh")[1])
         self.assertIn("Tweaks → Stage light", help_for("ColourLight1", "en")[1])
 
+    def test_position_sync_rules_are_builtin_help_not_ini_comments(self):
+        from data.param_help import help_for
+        import skin_customizer as sc
+        self.assertIn("同步", help_for("HitPosition", "zh")[1])
+        self.assertIn("不会改变 HitPosition", help_for("LightPosition", "zh")[1])
+        self.assertIn("also updates LightPosition", help_for("HitPosition", "en")[1])
+        self.assertIn("leaves HitPosition unchanged", help_for("LightPosition", "en")[1])
+        self.assertFalse(hasattr(sc.SkinEditorTab, "_seed_rule_remarks"))
+
 
 if __name__ == "__main__":
     unittest.main()
