@@ -28,6 +28,17 @@ class ColourLightNormalization(unittest.TestCase):
             self.assertEqual(path.read_bytes(), expected.encode("utf-8"))
             self.assertEqual(sl.normalize_colour_light_alpha(d, dry_run=True)["changed"], 0)
 
+    def test_colour_light_help_explains_255_and_where_to_adjust_opacity(self):
+        from data.param_help import help_for
+        for lang in ("zh", "en"):
+            summary, detail = help_for("ColourLight3", lang)
+            self.assertIn("255", summary + detail)
+            self.assertIn("stable", detail.lower())
+            self.assertIn("lazer", detail.lower())
+            self.assertIn("StageLight", detail)
+        self.assertIn("贴图调整 → 舞台灯光", help_for("ColourLight1", "zh")[1])
+        self.assertIn("Tweaks → Stage light", help_for("ColourLight1", "en")[1])
+
 
 if __name__ == "__main__":
     unittest.main()

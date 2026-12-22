@@ -82,7 +82,10 @@ PARAM_HELP = {
     ),
     "ColourLight": (
         "该列的光效使用什么颜色？",
-        "值：RGB。\n默认：55,255,255。\n仅用于具体列（StageLight）；# 从 1 开始。",
+        "值：RGB。\n默认：55,255,255。\n仅用于具体列（StageLight）；# 从 1 开始。\n"
+        "为什么第四项强制写成255：osu! stable 只读取 RGB，不使用第四项作透明度；lazer 则会读取并应用第四项 alpha。"
+        "把第四项统一为255，才能让两个客户端的实际灯光一致，不会在 lazer 里被重复压暗。这里只负责颜色。\n"
+        "要调整舞台灯光透明度，请到「贴图调整 → 舞台灯光」调整；工具会把透明度静态烘焙进 StageLight 贴图。",
     ),
     # ---- 小节线 ----
     "BarlineHeight": (
@@ -286,7 +289,10 @@ PARAM_HELP_EN = {
     ),
     "ColourLight": (
         "What colour should be used for the column's lighting?",
-        "Value: RGB.\nDefault: 55,255,255.\nColumn specific (StageLight). # starts at 1.",
+        "Value: RGB.\nDefault: 55,255,255.\nColumn specific (StageLight). # starts at 1.\n"
+        "Why is the fourth field always saved as 255? osu! stable reads only RGB and does not use the fourth field for opacity; lazer reads and applies that alpha. "
+        "Keeping it at 255 makes the rendered lighting consistent between both clients and avoids dimming it twice in lazer. This setting controls colour only.\n"
+        "To adjust stage-light opacity, use Tweaks → Stage light. The tool bakes the opacity into the StageLight texture.",
     ),
     "BarlineHeight": (
         "How thick is the barline?",
