@@ -37,7 +37,7 @@ from PIL import Image
 GEN_DIR = "Custom/JudgementLine"
 STATIC_DIR = "Assets/JudgementLine"   # 出厂只读：横线/empty + 中间版本用于校验的静态烘焙图
 MANIFEST = "manifest.json"
-RECIPE_VERSION = 2
+RECIPE_VERSION = 3
 
 # 设计常量（与 7912 静态烘焙完全一致；改这里必须 bump RECIPE_VERSION）
 PXU = 3.2
@@ -232,10 +232,12 @@ def render_pair(w, hit, ball):
     ROUT = R + t
     CX = (x0 + x1) / 2.0 * s
     CY = hit - (h0 - y1) * s - vis_h / 2.0
-    px_w = int(round(w * PXU))
+    # HD canvas dimensions must be even so the 1x fallback is exactly half in both axes.
+    px_w = max(2, int(round(w * PXU)))
+    px_w += px_w & 1
     canvas_top = (CY - ROUT) - mtop
-    px_h = int(math.ceil((480.0 - canvas_top) * PXU))
-    px_h = max(px_h, 1)
+    px_h = max(2, int(math.ceil((480.0 - canvas_top) * PXU)))
+    px_h += px_h & 1
     xs = (np.arange(px_w) + 0.5) * w / px_w
     ys = 480.0 - (px_h - (np.arange(px_h) + 0.5)) / PXU
     X, Y = np.meshgrid(xs, ys)
@@ -255,6 +257,11 @@ def render_pair(w, hit, ball):
         return Image.fromarray(arr, "RGBA")
 
     return to_img(normal_a), to_img(pressed_a)
+
+
+def half_image(im):
+    """1x fallback: downsample the antialiased @2x canvas by exactly two in each axis."""
+    return im.resize((im.width // 2, im.height // 2), Image.LANCZOS)
 
 
 def _png_bytes(im):
@@ -318,12 +325,14 @@ def ensure_ring_assets(root, force=False):
         bases[(w, hit)] = rel
         fn = os.path.join(dir_abs, base + "@2x.png")
         fg = os.path.join(dir_abs, base + "-glow@2x.png")
+        fn1 = os.path.join(dir_abs, base + ".png")
+        fg1 = os.path.join(dir_abs, base + "-glow.png")
         old = old_entries.get(base)
         fresh = (not force and isinstance(old, dict)
                  and old.get("ball_sig") == ball["sig"]
                  and old.get("recipe") == RECIPE_VERSION
                  and abs(float(old.get("density", 0)) - PXU) < 1e-6
-                 and os.path.isfile(fn) and os.path.isfile(fg))
+                 and all(os.path.isfile(p) for p in (fn, fg, fn1, fg1)))
         if fresh:
             reused.append(base)
             new_entries[base] = old
@@ -335,10 +344,12 @@ def ensure_ring_assets(root, force=False):
             raise RingGenError("render failed for %s: %s" % (base, e))
         payload.append((fn, bn))
         payload.append((fg, bg))
+        payload.append((fn1, _png_bytes(half_image(im_n))))
+        payload.append((fg1, _png_bytes(half_image(im_g))))
         new_entries[base] = {
             "w": w, "hit": hit, "ball_sig": ball["sig"],
             "recipe": RECIPE_VERSION, "density": PXU,
-            "files": [base + "@2x.png", base + "-glow@2x.png"],
+            "files": [base + "@2x.png", base + "-glow@2x.png", base + ".png", base + "-glow.png"],
         }
         generated.append(base)
     # ---- 渲染全部成功，开始落盘 ----
@@ -349,8 +360,7 @@ def ensure_ring_assets(root, force=False):
         needed_files = set()
         for w, hit in pairs:
             b = ring_base(w, hit)
-            needed_files.add(b + "@2x.png")
-            needed_files.add(b + "-glow@2x.png")
+            needed_files.update((b + "@2x.png", b + "-glow@2x.png", b + ".png", b + "-glow.png"))
         for fn in os.listdir(dir_abs):
             if fn.startswith("ring-circle-") and fn.endswith(".png") and fn not in needed_files:
                 try:

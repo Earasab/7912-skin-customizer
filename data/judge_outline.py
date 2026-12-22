@@ -21,7 +21,7 @@ from data import judge_rings as _jr
 
 GEN_DIR = _jr.GEN_DIR
 MANIFEST = "manifest-shape.json"
-RECIPE = 1
+RECIPE = 2
 PXU = 3.2
 RING_A = 128.0
 PRESSED_BASE = 204.0
@@ -119,7 +119,8 @@ def _shape_pair(img_path, w, hit):
     t = _jr.T_REF * w / _jr.REF_W
     sigma_u = _jr.SIGMA_REF * w / _jr.REF_W
     mtop = _jr.MTOP_REF * w / _jr.REF_W
-    px_w = int(round(w * PXU))
+    px_w = max(2, int(round(w * PXU)))
+    px_w += px_w & 1  # even HD width -> exact 2:1 with the 1x fallback
     disp_h = ih / float(iw) * w
     px_disp_h = max(1, int(round(disp_h * PXU)))
     alpha = np.asarray(im.getchannel("A").resize((px_w, px_disp_h), Image.LANCZOS))
@@ -134,7 +135,8 @@ def _shape_pair(img_path, w, hit):
     m_units = max(0.0, (px_w - visible_w_px) / 2.0 / PXU)
     canvas_top = hit - disp_h - t - mtop
     px_h = int(math.ceil((480.0 - canvas_top) * PXU))
-    px_h = max(px_h, px_disp_h + 1)
+    px_h = max(2, px_h, px_disp_h + 1)
+    px_h += px_h & 1  # even HD height -> exact 2:1 with the 1x fallback
     ys = canvas_top + (np.arange(px_h) + 0.5) / PXU
     end_idx = int(round((hit - canvas_top) * PXU))
     end_idx = min(px_h, max(0, end_idx))
@@ -212,13 +214,15 @@ def ensure_outline_assets(root, force=False):
         base = _jr.ring_base(w, hit)
         fn = os.path.join(dir_abs, base + "@2x.png")
         fg = os.path.join(dir_abs, base + "-glow@2x.png")
+        fn1 = os.path.join(dir_abs, base + ".png")
+        fg1 = os.path.join(dir_abs, base + "-glow.png")
         old = old_entries.get(base)
         fresh = (not force and isinstance(old, dict)
                  and old.get("kind") == "circle"
                  and old.get("ball_sig") == ball["sig"]
                  and old.get("recipe") == _jr.RECIPE_VERSION
                  and abs(float(old.get("density", 0)) - PXU) < 1e-6
-                 and os.path.isfile(fn) and os.path.isfile(fg))
+                 and all(os.path.isfile(p) for p in (fn, fg, fn1, fg1)))
         if fresh:
             if base not in reused:
                 reused.append(base)
@@ -230,11 +234,13 @@ def ensure_outline_assets(root, force=False):
             raise _jr.RingGenError("render failed for %s: %s" % (base, e))
         payload.append((fn, _png_bytes(im_n)))
         payload.append((fg, _png_bytes(im_g)))
+        payload.append((fn1, _png_bytes(_jr.half_image(im_n))))
+        payload.append((fg1, _png_bytes(_jr.half_image(im_g))))
         if base not in generated:
             generated.append(base)
         new_entries[base] = {"kind": "circle", "w": w, "hit": hit,
                              "ball_sig": ball["sig"], "recipe": _jr.RECIPE_VERSION,
-                             "density": PXU, "files": [base + "@2x.png", base + "-glow@2x.png"]}
+                             "density": PXU, "files": [base + "@2x.png", base + "-glow@2x.png", base + ".png", base + "-glow.png"]}
         return "Custom/JudgementLine/" + base
 
     for si, k, geo, cols in cols_data:
@@ -266,10 +272,12 @@ def ensure_outline_assets(root, force=False):
                 continue
             fn = os.path.join(dir_abs, base + "@2x.png")
             fg = os.path.join(dir_abs, base + "-glow@2x.png")
+            fn1 = os.path.join(dir_abs, base + ".png")
+            fg1 = os.path.join(dir_abs, base + "-glow.png")
             old = old_entries.get(base)
             fresh = (not force and isinstance(old, dict) and old.get("kind") == "shape"
                      and old.get("src") == src_key
-                     and old.get("recipe") == RECIPE and os.path.isfile(fn) and os.path.isfile(fg))
+                     and old.get("recipe") == RECIPE and all(os.path.isfile(p) for p in (fn, fg, fn1, fg1)))
             if fresh:
                 if base not in reused:
                     reused.append(base)
@@ -286,11 +294,13 @@ def ensure_outline_assets(root, force=False):
             im_n, im_g, sig = res
             payload.append((fn, _png_bytes(im_n)))
             payload.append((fg, _png_bytes(im_g)))
+            payload.append((fn1, _png_bytes(_jr.half_image(im_n))))
+            payload.append((fg1, _png_bytes(_jr.half_image(im_g))))
             if base not in generated:
                 generated.append(base)
             new_entries[base] = {"kind": "shape", "src": src_key, "sig": sig,
                                  "w": w, "hit": hit, "recipe": RECIPE, "density": PXU,
-                                 "files": [base + "@2x.png", base + "-glow@2x.png"]}
+                                 "files": [base + "@2x.png", base + "-glow@2x.png", base + ".png", base + "-glow.png"]}
             bases.append(rel)
         columns[si] = bases
 

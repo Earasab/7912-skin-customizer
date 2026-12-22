@@ -80,7 +80,7 @@ try:
     check(max_margin_normal <= 24 and max_margin_glow <= 24, "worst bottom transparent margin: normal %dpx, pressed glow %dpx (old h402 normal margin was 245px)" % (max_margin_normal, max_margin_glow))
     one = next(f for f in mf["entries"].values() if f.get("w") == 74.0)
     with Image.open(_Path(root) / "Custom" / "JudgementLine" / one["files"][0]) as im:
-        check(im.size == (237, 258), "74-wide current note ring canvas is 237x258, matching the reference osu-sized geometry rather than stale 237x491: %r" % (im.size,))
+        check(im.size == (238, 258), "74-wide current note ring @2x canvas is even 238x258 so its 1x fallback is exactly 119x129: %r" % (im.size,))
     check(tw.apply_judge() is True and sc.current_judge_style(root) == "ring", "re-applying ring with fresh assets remains stable")
 
     print("== 3. 横线恢复记住的 50%，软件显示与实际贴图一致；调 60% 也真实改变贴图 ==")

@@ -38,9 +38,13 @@ class OsuStableRuntimeTruth(unittest.TestCase):
                 im.putpixel((x, y), (255, 255, 255, 255))
         im.save(source)
         normal, glow, _sig = jo._shape_pair(str(source), 74.0, 475.0)
-        # At W=74/HIT=475 the reference osu @2x canvas is 258 px high, not the stale 491 px h402 canvas.
-        self.assertEqual(normal.size, (237, 258))
-        self.assertEqual(glow.size, (237, 258))
+        # At W=74/HIT=475 the @2x canvas is 238x258 (even dimensions), exactly twice the 1x fallback.
+        self.assertEqual(normal.size, (238, 258))
+        self.assertEqual(glow.size, (238, 258))
+        self.assertEqual(jr.half_image(normal).size, (119, 129))
+        self.assertEqual(jr.half_image(glow).size, (119, 129))
+        import numpy as np
+        self.assertTrue(all(v == 0 or v == 255 for v in np.unique(np.asarray(jr.half_image(normal).getchannel("R")))))
         nb = normal.getchannel("A").getbbox()
         gb = glow.getchannel("A").getbbox()
         self.assertTrue(nb and gb)
