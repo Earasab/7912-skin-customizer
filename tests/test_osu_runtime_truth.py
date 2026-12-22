@@ -52,6 +52,26 @@ class OsuStableRuntimeTruth(unittest.TestCase):
         self.assertLessEqual(glow.height - gb[3], 20, "pressed halo must be included at the bottom")
         self.assertGreater(nb[1], 8, "top breathing room stays intact")
 
+    def test_shape_cache_identity_uses_alpha_silhouette_not_tap_colour_path(self):
+        a = Image.new("RGBA", (64, 48), (255, 0, 0, 0))
+        b = Image.new("RGBA", (64, 48), (0, 0, 255, 0))
+        c = Image.new("RGBA", (64, 48), (0, 255, 0, 0))
+        for y in range(8, 40):
+            for x in range(10, 54):
+                a.putpixel((x, y), (255, 0, 0, 255))
+                b.putpixel((x, y), (0, 0, 255, 255))
+                c.putpixel((x, y), (0, 255, 0, 255))
+        c.putpixel((10, 8), (0, 255, 0, 0))
+        files = []
+        for im in (a, b, c):
+            p = self.root / ("tap-%d.png" % len(files)); im.save(p); files.append(p)
+        ra = jo._shape_source_mask(str(files[0]), 40.0, 475.0)
+        rb = jo._shape_source_mask(str(files[1]), 40.0, 475.0)
+        rc = jo._shape_source_mask(str(files[2]), 40.0, 475.0)
+        self.assertEqual(ra[4], rb[4], "tap1/tap2 with identical alpha must share one ring")
+        self.assertNotEqual(ra[4], rc[4], "a real silhouette change must still generate a distinct ring")
+        self.assertEqual(ra[4], jo._shape_pair(str(files[0]), 40.0, 475.0)[2])
+
     def _skin(self):
         baseline = Image.new("RGBA", (8, 8))
         for y in range(8):

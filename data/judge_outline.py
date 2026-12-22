@@ -21,7 +21,7 @@ from data import judge_rings as _jr
 
 GEN_DIR = _jr.GEN_DIR
 MANIFEST = "manifest-shape.json"
-RECIPE = 2
+RECIPE = 3
 PXU = 3.2
 RING_A = 128.0
 PRESSED_BASE = 204.0
@@ -109,16 +109,13 @@ def _section_columns(root):
     return out
 
 
-def _shape_pair(img_path, w, hit):
-    """通用轮廓：返回 (normal_img, glow_img, shape_sig)。"""
+def _shape_source_mask(img_path, w, hit):
+    """Decode the effective Tap silhouette to its raster mask and content signature."""
     with Image.open(img_path) as raw:
         im = raw.convert("RGBA")
     iw, ih = im.size
     if iw <= 0 or ih <= 0:
         return None
-    t = _jr.T_REF * w / _jr.REF_W
-    sigma_u = _jr.SIGMA_REF * w / _jr.REF_W
-    mtop = _jr.MTOP_REF * w / _jr.REF_W
     px_w = max(2, int(round(w * PXU)))
     px_w += px_w & 1  # even HD width -> exact 2:1 with the 1x fallback
     disp_h = ih / float(iw) * w
@@ -127,6 +124,19 @@ def _shape_pair(img_path, w, hit):
     mask = alpha >= 128
     if not mask.any():
         return None
+    sig = hashlib.sha1(mask.tobytes() + ("|%g|%g|%d" % (w, hit, RECIPE)).encode()).hexdigest()[:12]
+    return mask, px_w, disp_h, px_disp_h, sig
+
+
+def _shape_pair(img_path, w, hit, prepared=None):
+    """通用轮廓：返回 (normal_img, glow_img, shape_sig)。"""
+    data = prepared if prepared is not None else _shape_source_mask(img_path, w, hit)
+    if data is None:
+        return None
+    mask, px_w, disp_h, px_disp_h, sig = data
+    t = _jr.T_REF * w / _jr.REF_W
+    sigma_u = _jr.SIGMA_REF * w / _jr.REF_W
+    mtop = _jr.MTOP_REF * w / _jr.REF_W
     bb = np.nonzero(mask.any(axis=1))[0]
     bbx = np.nonzero(mask.any(axis=0))[0]
     if len(bb) == 0 or len(bbx) == 0:
@@ -188,7 +198,6 @@ def _shape_pair(img_path, w, hit):
         arr[:, :, 3] = np.clip(np.round(a), 0, 255).astype(np.uint8)
         return Image.fromarray(arr, "RGBA")
 
-    sig = hashlib.sha1(mask.tobytes() + ("|%g|%g|%d" % (w, hit, RECIPE)).encode()).hexdigest()[:12]
     return to_img(normal_a), to_img(pressed_a), sig
 
 
@@ -261,11 +270,17 @@ def ensure_outline_assets(root, force=False):
             if _jr.is_default_ball(ball):
                 bases.append(_build_circle(w, hit, ball))
                 continue
-            # 用「当前生效 tap 的 ini 值 + 列宽/判定线位置」作为缓存键：
-            # 生成图的文件名本身带参数哈希，所以命中缓存时完全不用重算距离场。
+            # 缓存身份取实际 alpha 轮廓像素，而不是 Tap 文件路径：仅配色不同的 tap1/2/S 共用同一组环图。
             src_key = ("%s|%g|%g|%d" % (val or os.path.relpath(img_path, root), w, hit, RECIPE))
-            sh = hashlib.sha1(src_key.encode("utf-8")).hexdigest()[:12]
-            base = "ring-shape-%s-w%g-h%g" % (sh, w, hit)
+            try:
+                prepared = _shape_source_mask(img_path, w, hit)
+            except Exception as e:
+                raise _jr.RingGenError("shape frame failed for col %d: %s" % (i, e))
+            if prepared is None:
+                bases.append(None)
+                continue
+            sig = prepared[4]
+            base = "ring-shape-%s-w%g-h%g" % (sig, w, hit)
             rel = "Custom/JudgementLine/" + base
             if base in new_entries:
                 bases.append(rel)
@@ -276,8 +291,9 @@ def ensure_outline_assets(root, force=False):
             fg1 = os.path.join(dir_abs, base + "-glow.png")
             old = old_entries.get(base)
             fresh = (not force and isinstance(old, dict) and old.get("kind") == "shape"
-                     and old.get("src") == src_key
-                     and old.get("recipe") == RECIPE and all(os.path.isfile(p) for p in (fn, fg, fn1, fg1)))
+                     and old.get("sig") == sig and old.get("recipe") == RECIPE
+                     and abs(float(old.get("density", 0)) - PXU) < 1e-6
+                     and all(os.path.isfile(p) for p in (fn, fg, fn1, fg1)))
             if fresh:
                 if base not in reused:
                     reused.append(base)
@@ -285,7 +301,7 @@ def ensure_outline_assets(root, force=False):
                 bases.append(rel)
                 continue
             try:
-                res = _shape_pair(img_path, w, hit)
+                res = _shape_pair(img_path, w, hit, prepared)
             except Exception as e:
                 raise _jr.RingGenError("shape frame failed for col %d: %s" % (i, e))
             if res is None:
