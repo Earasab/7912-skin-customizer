@@ -65,6 +65,23 @@ class LnGeometry128Tests(unittest.TestCase):
             mid = top + int(round(r / 2.0))
             self.assertAlmostEqual(float(sums[mid]), 2.0 * r * np.sqrt(3.0) / 2.0, delta=1.5, msg=name)
 
+    def test_visible_tail_endpoint_never_drifts_with_width(self):
+        # The tail must stay at the same top row for every width percentage: width changes radius/diameter only.
+        expected = {"LN- circle": 52, "LN- line": 27, "LN- dash": 24, "LN- percy": 28}
+        sampled = (1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 29, 40, 50, 60, 75, 80, 90, 95, 97, 100)
+        for name, top in expected.items():
+            widths = range(1, 101) if name in ("LN- circle", "LN- line") else sampled
+            for pct in widths:
+                alpha = self.alpha(name, pct, percy_throw_px=0) if name == "LN- percy" else self.alpha(name, pct)
+                peaks = alpha.max(axis=1)
+                peak = int(peaks.max())
+                self.assertGreater(peak, 0, (name, pct))
+                self.assertEqual(int(np.where(peaks > 0)[0][0]), top, (name, pct))
+                self.assertGreaterEqual(int(peaks[top]), peak * 0.85 - 0.5,
+                                        "%s at %d%% has a fading tip that looks shorter" % (name, pct))
+                if name != "LN- dash":
+                    self.assertEqual(int(peaks[-1]), peak, (name, pct, "solid body reaches the canvas end"))
+
     def test_rebuilt_circle_and_line_caps_shrink_proportionally_at_narrow_widths(self):
         for name, top in (("LN- circle", 52), ("LN- line", 27)):
             for pct, diameter in ((3, 4), (6, 8), (29, 37), (97, 124)):
