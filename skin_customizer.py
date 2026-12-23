@@ -88,7 +88,7 @@ try:
     from data.preset_apply import PresetOp, build_preset_plan, ring_fallback_messages
     from data.autohide import AutoHideScrollbar
     from data.preview_pane import PreviewPane
-    from data.scale_controls import bind_scale_keys, make_hsl_slider
+    from data.scale_controls import HSL_ENTRY_WIDTH, bind_scale_keys, make_hsl_slider
     from data.wrapping_label import WrappingLabel
     from data import column_colors as _cc
     from render.mania_skin_preview import SkinPreview
@@ -5903,7 +5903,8 @@ class TweaksTab(ttk.Frame):
         d.outline_hsl_scales = {}
         for key in ("h", "s", "l"):
             tk.Label(orow_hsl, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 5, 0))
-            entry = tk.Entry(orow_hsl, textvariable=d.outline_hsl[key], width=4, justify="right")
+            entry = tk.Entry(orow_hsl, textvariable=d.outline_hsl[key],
+                             width=HSL_ENTRY_WIDTH if key == "h" else 4, justify="right")
             entry.pack(side="left", padx=(1, 0))
             tk.Label(orow_hsl, text="°" if key == "h" else "%").pack(side="left", padx=(1, 0))
             slider = make_hsl_slider(orow_hsl, key, d.outline_hsl[key])
@@ -6653,7 +6654,7 @@ class TweaksTab(ttk.Frame):
         hsl_row.pack(fill="x", padx=6, pady=(2, 0))
         for key in ("h", "s", "l"):
             tk.Label(hsl_row, text=key.upper()).pack(side="left", padx=(8 if key == "h" else 5, 0))
-            tk.Entry(hsl_row, textvariable=v[key], width=4 if key != "h" else 5, justify="right").pack(side="left", padx=(1, 0))
+            tk.Entry(hsl_row, textvariable=v[key], width=HSL_ENTRY_WIDTH if key == "h" else 4, justify="right").pack(side="left", padx=(1, 0))
             tk.Label(hsl_row, text="°" if key == "h" else "%").pack(side="left", padx=(1, 0))
             slider = make_hsl_slider(hsl_row, key, v[key])
             slider.pack(side="left", padx=(3, 0))

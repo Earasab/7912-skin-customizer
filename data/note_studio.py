@@ -293,7 +293,9 @@ def percy_tail_preview(palette, throw_px, rows=PERCY_PREVIEW_ROWS,
                        width=32, height=86, gap=10):
     """Small RGBA preview of Percy's 1L/2L/SL tail caps for the designer panel."""
     full = _ln_geometry_mask(PERCY_MASK_NAME, BUILTIN_SHAPES["LN- percy"]["width"], throw_px)
-    small = full[:max(1, min(int(rows), LN_HEIGHT))]
+    baseline = _ln_geometry_mask(PERCY_MASK_NAME, BUILTIN_SHAPES["LN- percy"]["width"], 0)
+    top = int(np.argmax(baseline.max(axis=1) > 0))
+    small = full[top:top + max(1, min(int(rows), LN_HEIGHT - top))]
     lanes = []
     for typ in TAP_TYPES:
         key = typ + "L"

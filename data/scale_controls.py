@@ -79,6 +79,9 @@ class HueSpectrumScale(tk.Canvas):
         return "break"
 
 
+HSL_ENTRY_WIDTH = 5
+
+
 def make_hsl_slider(parent, key, variable):
     """Compact slider after an HSL entry: H is 0–360°, S/L are 0–100%."""
     if key == "h":
