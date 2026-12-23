@@ -1,5 +1,7 @@
 # 7912 v1.5 使用说明 —— 皮肤与 Skin Customizer
 
+> 文档语言：[简体中文](SkinCustomizer-使用说明-zh.md) · [English](SkinCustomizer-User-Guide-en.md) · [项目总览](README.md) · [English overview](README.en.md)
+
 **7912 v1.5** 是一套 osu!mania 皮肤；**7912 Skin Customizer** 是随皮肤附带的图形化定制工具，不用手动复制文件，就能换贴图、套预设、改 `skin.ini` 和做深度自定义。
 
 本说明只回答玩家的问题：**这套皮肤里有什么、每个标签页怎么用、改完怎么撤销**。想了解「为什么这样设计」，看文末链接的设计经验帖。
@@ -652,7 +654,7 @@
   tests/
     test_*.py           # 67 项单元/合成回归（新增 5 项：真实 ini 注释解析、环图高度、灯光透明贴图烘焙/错误）（含 miniaudio 真实 OGG/MP3 解码）：python -X utf8 -m unittest discover -s tests -p "test_*.py"（含 column_colors 模式/往返/未知模式拒绝测试）
     run_acceptance.py   # 统一串行运行 26 项真实 Tk 窗口验收（真实皮肤只复制不改）；-k 过滤、--verbose、--log-dir
-  README-zh.md / README-eg.md
+  README.md / README.en.md / SkinCustomizer-使用说明-zh.md / SkinCustomizer-User-Guide-en.md
   presets/              # 预设（随程序走）
   backup/               # latest/{manifest.json, files/, state.json}、history/<编号>/、临时 .pending/
   settings.json         # 路径 + 语言
@@ -683,4 +685,4 @@ Assets/                 # 只读素材
 
 ## 想了解「为什么这样设计」
 
-本说明只讲**怎么用、有什么**。设计思路、读谱取舍、几何/透明度为什么这么定，见配套设计经验帖：**[7912的osu!mania 皮肤设计经验帖.md](7912的osu!mania%20皮肤设计经验帖.md)**（面向皮肤设计师与感兴趣的玩家，不是使用本工具的前置阅读）。
+本说明只讲**怎么用、有什么**。设计思路、读谱取舍、几何/透明度为什么这么定，见配套设计经验帖：**[7912的osu!mania 皮肤设计经验帖.md](7912的osu!mania%20皮肤设计经验帖.md)**（[English](7912-osu!mania-skin-design-experience-en.md)；面向皮肤设计师与感兴趣的玩家，不是使用本工具的前置阅读）。

@@ -1,5 +1,7 @@
 # 7912 v1.5 Player Guide — Skin & Skin Customizer
 
+> Documentation language: [English](SkinCustomizer-User-Guide-en.md) · [简体中文](SkinCustomizer-使用说明-zh.md) · [Project overview](README.en.md) · [中文总览](README.md)
+
 **7912 v1.5** is an osu!mania skin; **7912 Skin Customizer** is the graphical customization tool bundled with it. You don't need to copy files by hand to swap textures, apply presets, edit `skin.ini`, or make deeper customizations.
 
 This guide only answers player questions: **what is in this skin, how does each tab work, and how do I undo changes?** For the "why was it designed this way", see the design notes linked at the end.
@@ -646,7 +648,7 @@ Click **`Hitsounds…`** at the bottom right to open a separate window; it adds 
   tests/
     test_*.py           # 67 unit/synthetic regressions (including five new tests: real-ini comment parsing, ring height, baked light transparency and missing-baseline error) (including real OGG/MP3 decoding via miniaudio): python -X utf8 -m unittest discover -s tests -p "test_*.py"
     run_acceptance.py   # runs 26 real-Tk acceptance scripts serially (real skin is copied, never written); -k, --verbose, --log-dir
-  README-zh.md / README-eg.md
+  README.md / README.en.md / SkinCustomizer-使用说明-zh.md / SkinCustomizer-User-Guide-en.md
   presets/              # presets (travel with the program)
   backup/               # latest/{manifest.json, files/, state.json}, history/<id>/, temporary .pending/
   settings.json         # paths + language
@@ -678,4 +680,4 @@ Assets/                 # read-only assets
 
 ## Want to know "why it's designed this way"?
 
-This guide covers only **how to use it and what is in it**. For the design thinking, reading trade-offs, and why the geometry/opacity values are what they are, see the companion design notes: **[7912的osu!mania 皮肤设计经验帖.md](7912的osu!mania%20皮肤设计经验帖.md)** (in Chinese; for skin designers and curious players — not required reading before using the tool).
+This guide covers only **how to use it and what is in it**. For the design thinking, reading trade-offs, and why the geometry/opacity values are what they are, see the companion design notes: **[7912-osu!mania-skin-design-experience-en.md](7912-osu!mania-skin-design-experience-en.md)** ([简体中文](7912的osu!mania%20皮肤设计经验帖.md); for skin designers and curious players — not required reading before using the tool).
