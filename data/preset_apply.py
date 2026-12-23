@@ -9,6 +9,67 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 import json
 import os
+import re
+
+LEGACY_POLLUTED_16K_COLOUR1 = "159,255,255,204"
+LEGACY_DEFAULT_TRACK_COLOUR = "0,0,0,204"
+
+
+def sanitize_legacy_column_colours(path, dry_run=False):
+    """Repair the old snapshot pollution ``16K Colour1: 159,255,255,204``.
+
+    Only the known all-black 16 columns pattern is touched; a deliberately
+    coloured 16K track is left alone. Other lines, spacing, comments, BOM and
+    line endings stay byte-for-byte intact.
+    """
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return {"ok": False, "changed": 0, "written": []}
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    try:
+        text = raw[3 if bom else 0:].decode("utf-8")
+    except UnicodeDecodeError:
+        return {"ok": False, "changed": 0, "written": []}
+    lines = text.splitlines(keepends=True)
+    field = re.compile(r"^([ \t]*)(Keys|Colour\d+)[ \t]*:[ \t]*([^/\r\n]*?)([ \t]*(?://[^\r\n]*)?)(\r?\n?)$")
+    changed = 0
+    i = 0
+    while i < len(lines):
+        header = re.match(r"^[ \t]*\[([^\]]+)\][ \t]*\r?\n?$", lines[i])
+        if not header:
+            i += 1
+            continue
+        is_mania = header.group(1).strip().lower() == "mania"
+        j = i + 1
+        while j < len(lines) and not re.match(r"^[ \t]*\[[^\]]+\][ \t]*\r?\n?$", lines[j]):
+            j += 1
+        if is_mania:
+            found = {}
+            for k in range(i + 1, j):
+                m = field.match(lines[k])
+                if m:
+                    found[m.group(2).lower()] = (k, m)
+            def value(key):
+                item = found.get(key)
+                return item[1].group(3).replace(" ", "") if item else None
+            colours = [value("colour%d" % n) for n in range(1, 17)]
+            if (value("keys") == "16" and colours[0] == LEGACY_POLLUTED_16K_COLOUR1
+                    and all(v == LEGACY_DEFAULT_TRACK_COLOUR for v in colours[1:])):
+                k, m = found["colour1"]
+                lines[k] = lines[k][:m.start(3)] + LEGACY_DEFAULT_TRACK_COLOUR + m.group(4) + m.group(5)
+                changed += 1
+        i = j
+    if changed and not dry_run:
+        out = "".join(lines).encode("utf-8")
+        if bom:
+            out = b"\xef\xbb\xbf" + out
+        tmp = path + ".colour-repair.tmp"
+        with open(tmp, "wb") as f:
+            f.write(out)
+        os.replace(tmp, path)
+    return {"ok": True, "changed": changed, "written": [os.path.basename(path)] if changed and not dry_run else []}
 
 
 @dataclass(frozen=True)

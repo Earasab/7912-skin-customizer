@@ -85,7 +85,7 @@ try:
     from data import preset_notes as _pn
     from data import stage_light as _sl
     from data.backup import SnapshotStore, same_root, format_log, format_empty_log
-    from data.preset_apply import PresetOp, build_preset_plan, ring_fallback_messages
+    from data.preset_apply import PresetOp, build_preset_plan, ring_fallback_messages, sanitize_legacy_column_colours
     from data.autohide import AutoHideScrollbar
     from data.preview_pane import PreviewPane
     from data.scale_controls import HSL_ENTRY_WIDTH, bind_scale_keys, make_hsl_slider
@@ -1953,6 +1953,8 @@ def apply_ini_snapshot(root, variant, dry_run=False):
     if dry_run:
         return info
     shutil.copy2(src, dest)
+    # 旧快照可能把16K第一轨写成159,255,255,204；复制后立即清掉该已知污染。
+    sanitize_legacy_column_colours(dest)
     # 旧预设的 ini 快照可能仍写着 Assets/Custom/notes/...；迁到 Custom/notes/...
     try:
         _tw.migrate_legacy_custom(root)
@@ -3547,6 +3549,10 @@ class App(tk.Tk):
         self.settings = settings
         self.presets_dir = presets_dir      # preset library folder (user-changeable)
         self._runtime_errors = []
+        try:
+            sanitize_legacy_column_colours(os.path.join(output_root, "skin.ini"))
+        except OSError:
+            pass
         self.title(t("7912 Skin Customizer — v1.5"))
         # 1280x860 + 顶到屏幕上沿：在 2560x1440@150%（工作区 1707x912）下 Notes 页的
         # 预览 / 染色区 / 判定线按钮行都能完整显示，不会被任务栏挡住底部的状态栏。
@@ -4151,6 +4157,7 @@ class App(tk.Tk):
             return None
         if res and res.get("state_restored"):
             self.state.reload()
+        sanitize_legacy_column_colours(os.path.join(self.output_root, "skin.ini"))
         self.snapshots.commit(self.output_root)
         self.sync_all_tabs()
         # 状态栏只留一句瞬时确认；写回/删除/state 的明细与“再点一次可撤销”都在「操作日志」页里。
@@ -4187,6 +4194,7 @@ class App(tk.Tk):
             return None
         if res and res.get("state_restored"):
             self.state.reload()
+        sanitize_legacy_column_colours(os.path.join(self.output_root, "skin.ini"))
         self.snapshots.commit(self.output_root)
         self.sync_all_tabs()
         self.set_status(t("Restored selected snapshot."))
