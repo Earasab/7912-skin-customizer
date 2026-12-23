@@ -239,6 +239,7 @@ def _percy_throw_rows(mask, throw_px, rows=None):
 
 
 _LN_GEOMETRY_CACHE = {}
+_LN_EXTRA_INSET = 2                 # shared extra transparent rows for every full-height LN body
 _GRADIENT_HEAD_VISIBLE_COLS = 226   # 237px H; 226/237 is just above L's 122/128, with transparent margins
 
 
@@ -259,11 +260,11 @@ def _native_ln_mask(mask_name, target_w, throw_px=None):
     out = np.zeros((profile.shape[0], LN_TEXTURE_W), dtype=np.float32)
     px = (LN_TEXTURE_W - target_w) // 2
     out[:, px:px + target_w] = profile
+    extra = _LN_EXTRA_INSET
     if mask_name == PERCY_MASK_NAME and throw_px is not None:
         native_top = int(np.argmax(out.max(axis=1) > 0))
-        extra = max(0, int(norm_percy_throw(throw_px)) - native_top)
-        if extra:
-            out = _percy_throw_rows(out, extra)
+        extra += max(0, int(norm_percy_throw(throw_px)) - native_top)
+    out = _percy_throw_rows(out, extra)
     return np.clip(np.rint(out), 0, 255).astype(np.uint8)
 
 
