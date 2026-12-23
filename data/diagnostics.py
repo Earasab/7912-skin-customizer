@@ -298,7 +298,7 @@ class _Redactor:
 
 def _versions():
     out = {}
-    for name, mod in (("pillow", "PIL"), ("numpy", "numpy")):
+    for name, mod in (("customizer", "skin_customizer"), ("pillow", "PIL"), ("numpy", "numpy")):
         try:
             out[name] = getattr(__import__(mod), "__version__", None)
         except Exception:

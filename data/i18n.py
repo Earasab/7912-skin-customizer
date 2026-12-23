@@ -15,7 +15,7 @@ _LANG = "en"
 
 _ZH = {
     # ---- window / tabs ----
-    "7912 Skin Customizer — v1.5": "7912 皮肤定制器 — v1.5",
+    "7912 Skin Customizer — v1.5.0b1": "7912 皮肤定制器 — v1.5.0b1",
     "Preset": "预设",
     "Notes": "音符",
     "Note schemes": "note 方案",
