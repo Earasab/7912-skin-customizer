@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""L textures use a 128px canvas and preserve the native vertical alpha silhouettes."""
+"""Rebuilt 128px LN geometry, per-shape baselines, and native-alpha Percy scaling."""
 import sys
 import unittest
 from pathlib import Path
@@ -14,11 +14,14 @@ PALETTE = ns.BUILTIN_PALETTES["pastel"]
 
 
 class LnGeometry128Tests(unittest.TestCase):
-    def render(self, name, **kwargs):
-        return ns.render_ln_body(ns.BUILTIN_SHAPES[name], PALETTE, "1", **kwargs)
+    def render(self, name, width=None, **kwargs):
+        shape = ns.BUILTIN_SHAPES[name]
+        if width is not None:
+            shape = dict(shape, width=float(width))
+        return ns.render_ln_body(shape, PALETTE, "1", **kwargs)
 
-    def alpha(self, name, **kwargs):
-        return np.asarray(self.render(name, **kwargs).getchannel("A"))
+    def alpha(self, name, width=None, **kwargs):
+        return np.asarray(self.render(name, width, **kwargs).getchannel("A"))
 
     def test_all_ln_canvases_are_128_wide_and_keep_full_native_height(self):
         self.assertEqual(ns.LN_TEXTURE_W, 128)
@@ -27,84 +30,146 @@ class LnGeometry128Tests(unittest.TestCase):
             self.assertEqual(im.width, 128, name)
             self.assertIn(im.height, (1, ns.LN_HEIGHT), name)
 
-    def test_visible_widths_are_percentages_of_128(self):
+    def test_rebuilt_baselines_keep_each_shape_at_the_barline(self):
+        expected = {"LN- square": 28, "LN- gradient": 32, "LN- nail": 28, "LN- percy": 128,
+                    "LN- circle": 52, "LN- classic": 0, "LN- line": 27, "LN- dash": 24}
+        for name, top in expected.items():
+            rows = np.where(self.alpha(name).max(axis=1) > 0)[0]
+            self.assertEqual(int(rows[0]), top, name)
+            if name != "LN- classic":
+                self.assertEqual(int(rows[-1]), ns.LN_HEIGHT - 1, name)
+
+    def test_square_is_rebuilt_as_plain_body_from_row28_while_gradient_uses_native_fade(self):
+        square = self.alpha("LN- square")
+        self.assertEqual(int(square[:28].max()), 0)
+        self.assertEqual(set(np.unique(square[28:, 3:125]).tolist()), {128})
+        gradient = self.alpha("LN- gradient")
+        self.assertEqual(int(gradient[:32].max()), 0)
+        self.assertEqual(int(gradient[32].max()), 3, "gradient starts with its faint native tip")
+        self.assertEqual(int(gradient[197:].max()), 128)
+        peak_rows = gradient.max(axis=1)
+        self.assertTrue(np.all(np.diff(peak_rows[32:198].astype(np.int16)) >= 0))
+
+    def test_circle_and_line_are_rebuilt_round_caps_at_their_baselines(self):
+        for name, top, diameter in (("LN- circle", 52, 102), ("LN- line", 27, 19)):
+            alpha = self.alpha(name).astype(np.int32)
+            peak = float(alpha.max())
+            r = diameter / 2.0
+            sums = alpha.sum(axis=1) / peak
+            self.assertEqual(int(np.where(alpha.max(axis=1) > 0)[0][0]), top, name)
+            self.assertEqual(int(sums[:top].max()), 0, name)
+            monotone = sums[top:top + int(r)]
+            self.assertTrue(np.all(np.diff(monotone) >= -1.01), name)
+            self.assertAlmostEqual(float(sums[top + int(r)]), float(diameter), delta=0.51, msg=name)
+            self.assertAlmostEqual(float(sums[-1]), float(diameter), delta=0.01, msg=name)
+            mid = top + int(round(r / 2.0))
+            self.assertAlmostEqual(float(sums[mid]), 2.0 * r * np.sqrt(3.0) / 2.0, delta=1.5, msg=name)
+
+    def test_rebuilt_circle_and_line_caps_shrink_proportionally_at_narrow_widths(self):
+        for name, top in (("LN- circle", 52), ("LN- line", 27)):
+            for pct, diameter in ((3, 4), (6, 8), (29, 37), (97, 124)):
+                alpha = self.alpha(name, pct).astype(np.int32)
+                peak = float(alpha.max())
+                r = diameter / 2.0
+                sums = alpha.sum(axis=1) / peak
+                rows = np.where(alpha.max(axis=1) > 0)[0]
+                self.assertEqual(int(rows[0]), top, (name, pct))
+                mid = top + int(round(r / 2.0))
+                self.assertAlmostEqual(float(sums[mid]), 2.0 * r * np.sqrt(3.0) / 2.0, delta=1.5, msg=(name, pct))
+                self.assertAlmostEqual(float(sums[top + int(np.ceil(r)) + 1]), float(diameter), delta=0.51, msg=(name, pct))
+                self.assertAlmostEqual(float(sums[-1]), float(diameter), delta=0.01, msg=(name, pct))
+
+    def test_default_visible_widths_follow_128px_canvas(self):
         expected = {"LN- line": 19, "LN- dash": 19, "LN- square": 122, "LN- gradient": 122,
                     "LN- nail": 102, "LN- percy": 104, "LN- circle": 102}
         for name, width in expected.items():
             alpha = self.alpha(name)
             cols = np.where(alpha.max(axis=0) > 0)[0]
-            self.assertEqual(len(cols), width, name)
-            self.assertEqual((int(cols[0]), int(cols[-1])), ((128 - width) // 2, (128 + width) // 2 - 1), name)
+            if name in ("LN- line", "LN- dash"):
+                # Odd diameter has half-covered antialias columns at both outer edges.
+                self.assertEqual(len(cols), width + 1, name)
+                row = alpha[{"LN- line": 27, "LN- dash": 24}[name] + 9]
+                self.assertAlmostEqual(float(row.sum()) / float(alpha.max()), float(width), delta=0.01)
+            else:
+                self.assertEqual(len(cols), width, name)
+            self.assertEqual((int(cols[0]), int(cols[-1])), ((128 - len(cols)) // 2, (128 + len(cols)) // 2 - 1), name)
 
-    def test_each_native_silhouette_keeps_transparent_head_and_density(self):
-        # Transparent rows are part of the tile height and must not be shifted away.
-        expected_top = {"LN- square": 28, "LN- gradient": 32, "LN- nail": 28, "LN- percy": 128,
-                        "LN- circle": 52, "LN- classic": 0, "LN- line": 27, "LN- dash": 24}
-        for name, top in expected_top.items():
-            alpha = self.alpha(name)
-            rows = np.where(alpha.max(axis=1) > 0)[0]
-            self.assertEqual(int(rows[0]), top, name)
-            if name != "LN- classic":
-                self.assertEqual(int(rows[-1]), ns.LN_HEIGHT - 1, name)
-
-    def test_square_and_circle_keep_solid_body_after_native_transparent_inset(self):
-        for name, top in (("LN- square", 28), ("LN- circle", 50)):
-            alpha = self.alpha(name)
-            self.assertEqual(int(alpha[:top].max()), 0, name)
-            self.assertEqual(int(alpha[top:].max()), 128, name)
-            self.assertEqual(int(alpha[-1].max()), 128, name)
-        # Square is a straight solid body once its native inset ends.
-        square = self.alpha("LN- square")
-        self.assertTrue(np.all(square[28:] == square[1000]), "square body must be uniform")
-
-    def test_gradient_starts_at_transparent_tip_and_reaches_body_peak_at_row_197(self):
-        alpha = self.alpha("LN- gradient")
-        self.assertEqual(int(alpha[:32].max()), 0)
-        self.assertEqual(int(alpha[32].max()), 3, "first faint tip is a few alpha levels, not solid")
-        self.assertEqual(int(alpha[197:].max()), 128)
-        self.assertEqual(int(alpha[-1].max()), 128)
-        peak_rows = alpha.max(axis=1)
-        self.assertTrue(np.all(np.diff(peak_rows[32:198].astype(np.int16)) >= 0), "tip fades monotonically into body")
-
-    def test_nail_keeps_native_body_height_and_soft_leading_edge(self):
-        alpha = self.alpha("LN- nail")
-        self.assertEqual(int(alpha[:28].max()), 0)
-        self.assertGreater(int(alpha[28].max()), 100)
-        self.assertEqual(int(alpha[29:].max()), 128)
-        self.assertEqual(int(alpha[-1].max()), 128)
-
-    def test_line_and_dash_keep_their_native_transparent_leadins(self):
-        line = self.alpha("LN- line")
-        self.assertEqual(int(line[:27].max()), 0)
-        self.assertEqual(int(line[27].max()), 3)
-        self.assertEqual(int(line[29].max()), 255)
-        self.assertEqual(int(line[-1].max()), 255)
-
-        dash = self.alpha("LN- dash")
-        rows = np.where(dash.max(axis=1) > 0)[0]
+    def test_dash_caps_are_round_and_keep_vertical_rhythm(self):
+        alpha = self.alpha("LN- dash")
+        rows = np.where(alpha.max(axis=1) > 0)[0]
         starts = [int(rows[0])] + [int(rows[i]) for i in range(1, len(rows)) if rows[i] > rows[i - 1] + 1]
-        self.assertEqual(starts[:4], [24, 62, 99, 137])
-        self.assertEqual(starts[-2:], [32762, 32799])
+        self.assertEqual(starts[0], 24)
+        self.assertTrue(all(37 <= b - a <= 38 for a, b in zip(starts, starts[1:])))
         self.assertEqual(len(starts), 875)
-        self.assertEqual(int(dash[24].max()), 109)
-        self.assertEqual(int(dash[25].max()), 255)
-        self.assertEqual(int(dash[40:62].max()), 0)
-        self.assertEqual(int(dash[-1].max()), 114)
+        self.assertEqual(starts[-1], 32799)
+        first = alpha[24:24 + 19].sum(axis=1) / 255.0
+        self.assertLess(first[0], 8.0)
+        self.assertAlmostEqual(float(first[9]), 19.0, delta=0.51)
+        self.assertAlmostEqual(float(first[0]), float(first[18]), delta=0.1)
 
-    def test_percy_zero_throw_is_native_baseline_and_slider_adds_inset_only(self):
+    def test_narrow_rebuilt_dashes_stay_round_instead_of_becoming_tall_points(self):
+        alpha = self.alpha("LN- dash", 6)
+        cols = np.where(alpha.max(axis=0) > 0)[0]
+        self.assertEqual(len(cols), 8)
+        first = alpha[24:24 + 8].sum(axis=1) / float(alpha.max())
+        self.assertLess(first[0], 4.0)
+        self.assertAlmostEqual(float(first[4]), 8.0, delta=0.51)
+        self.assertEqual(int(alpha[32:61].max()), 0)
+        self.assertGreater(int(alpha[61:69].max()), 0)
+
+    def test_nail_is_rebuilt_smooth_pointed_cone_from_row28(self):
+        alpha = self.alpha("LN- nail")
+        sums = alpha[:128].sum(axis=1) / float(alpha.max())
+        self.assertEqual(int(alpha[:28].max()), 0)
+        self.assertLess(sums[28], 4.0)
+        self.assertTrue(np.all(np.diff(sums[28:92]) > 0))
+        self.assertAlmostEqual(float(sums[94]), 102.0, delta=0.01)
+        self.assertGreater(float(sums[48]), float(sums[33]) * 3.0)
+        self.assertGreater(len(np.unique(alpha[28:98])), 16, "diagonal must carry antialiased coverage levels")
+        self.assertLess(float(np.abs(np.diff(sums[28:94])).max()), 1.7)
+
+    def test_percy_zero_is_native_alpha_baseline_and_throw_is_purely_additive(self):
         self.assertEqual(ns.PERCY_DEFAULT_THROW, 100)
-        native = self.alpha("LN- percy", percy_throw_px=0)
+        baseline = self.alpha("LN- percy", percy_throw_px=0)
         default = self.alpha("LN- percy")
-        self.assertEqual(int(np.where(native.max(axis=1) > 0)[0][0]), 28)
+        self.assertEqual(int(np.where(baseline.max(axis=1) > 0)[0][0]), 28)
         self.assertEqual(int(np.where(default.max(axis=1) > 0)[0][0]), 128)
-        for px, expected_top in ((0, 28), (50, 78), (95, 123), (96, 124), (100, 128), (200, 228)):
+        for px in (0, 1, 50, 95, 96, 100, 200):
             alpha = self.alpha("LN- percy", percy_throw_px=px)
             rows = np.where(alpha.max(axis=1) > 0)[0]
-            self.assertEqual(int(rows[0]), expected_top, px)
+            self.assertEqual(int(rows[0]), 28 + px, px)
             self.assertEqual(int(alpha[-1].max()), 128, px)
-        # Default is the native silhouette five rows lower; zero throw is not stripped to row zero.
-        self.assertEqual(default[128:378].tobytes(), native[28:278].tobytes())
-        self.assertEqual(native[0:28].max(), 0)
+        self.assertEqual(default[128:378].tobytes(), baseline[28:278].tobytes())
+        self.assertEqual(baseline[:28].max(), 0)
+
+    def test_percy_scales_original_alpha_silhouette_proportionally_with_width(self):
+        for pct, width, cap_rows in ((6, 8, 3), (29, 37, 15), (97, 124, 48)):
+            alpha = self.alpha("LN- percy", pct, percy_throw_px=0)
+            cols = np.where(alpha.max(axis=0) > 0)[0]
+            rows = np.where(alpha.max(axis=1) > 0)[0]
+            self.assertEqual(len(cols), width, pct)
+            self.assertEqual(int(rows[0]), 28, pct)
+            coverage = alpha.sum(axis=1) / float(alpha.max())
+            shoulder = next(y for y in range(28, len(coverage))
+                            if coverage[y] >= width - 0.05 and np.all(coverage[y:y + 3] >= width - 0.1))
+            self.assertEqual(shoulder - 28, cap_rows, pct)
+            self.assertEqual(int(alpha[-1].max()), 128, pct)
+
+    def test_percy_default_uses_original_alpha_silhouette_shifted_by_throw(self):
+        percy = self.alpha("LN- percy")
+        legacy = ns.load_mask("ln_percy.png")
+        top = int(np.argmax(legacy.max(axis=1) > 0))
+        available = ns.LN_HEIGHT - 28 - 100
+        expected = np.clip(np.rint(legacy[top:top + available] * (128.0 / 255.0)), 0, 255).astype(np.uint8)
+        self.assertEqual(top, 95)
+        self.assertEqual(int(percy[:128].max()), 0)
+        self.assertEqual(int(percy[128:, :12].max()), 0)
+        self.assertEqual(int(percy[128:, 116:].max()), 0)
+        self.assertEqual(percy[128:, 12:116].tobytes(), expected.tobytes(), "Percy keeps its original silhouette")
+        self.assertEqual(set(np.unique(percy).tolist()), {0, 128})
+        cols = np.where(percy.max(axis=0) > 0)[0]
+        self.assertEqual((int(cols[0]), len(cols)), (12, 104), "native 104px width stays centred")
+        self.assertEqual([int(np.count_nonzero(percy[128 + i])) for i in range(41)], [22,30,36,40,46,50,54,56,60,62,64,68,70,72,74,76,78,80,82,82,84,86,88,88,90,92,92,94,94,96,96,98,98,98,100,100,100,102,102,102,104])
 
     def test_percy_schematic_touches_baseline_at_zero_and_moves_down_with_throw(self):
         baseline = np.asarray(ns.percy_tail_preview(PALETTE, 0).getchannel("A"))
@@ -118,21 +183,6 @@ class LnGeometry128Tests(unittest.TestCase):
             self.assertLess(abs(first - expected), 3.0, (px, first, expected))
             self.assertGreaterEqual(first, previous, px)
             previous = first
-
-    def test_percy_uses_the_original_alpha_mask_pixel_for_pixel(self):
-        percy = self.alpha("LN- percy")
-        legacy = ns.load_mask("ln_percy.png")
-        top = int(np.argmax(legacy.max(axis=1) > 0))
-        expected = np.clip(np.rint(legacy[top:ns.LN_HEIGHT - 100] * (128.0 / 255.0)), 0, 255).astype(np.uint8)
-        self.assertEqual(top, 28)
-        self.assertEqual(int(percy[:128].max()), 0)
-        self.assertEqual(int(percy[128:, :12].max()), 0)
-        self.assertEqual(int(percy[128:, 116:].max()), 0)
-        self.assertEqual(percy[128:, 12:116].tobytes(), expected.tobytes(), "Percy keeps its original alpha silhouette")
-        self.assertEqual(set(np.unique(percy).tolist()), {0, 128})
-        cols = np.where(percy.max(axis=0) > 0)[0]
-        self.assertEqual((int(cols[0]), len(cols)), (12, 104), "native 104px width stays centred")
-        self.assertEqual([int(np.count_nonzero(percy[128 + i])) for i in range(41)], [22,30,36,40,46,50,54,56,60,62,64,68,70,72,74,76,78,80,82,82,84,86,88,88,90,92,92,94,94,96,96,98,98,98,100,100,100,102,102,102,104])
 
     def test_classic_head_is_identical_to_its_body(self):
         shape = ns.BUILTIN_SHAPES["LN- classic"]

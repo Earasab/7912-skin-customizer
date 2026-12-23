@@ -72,7 +72,7 @@
 
 ### 形状
 
-形状分Tap与LN。常用内置形状包括 `Tap- bold`、`Tap- light`、`Tap- round`、`LN- nail`、`LN- percy`、`LN- square`、`LN- circle`、`LN- classic`、`LN- gradient`、`LN- line`、`LN- dash`。内置LN形状保留各自的原生Alpha轮廓、透明起点和纵向节奏，只按目标宽度横向缩放，不重算或裁掉纵向行。各长条的透明起点、尾形和实体密度直接保存在 `data/note_masks` 的素材像素中；需要缩短或退让时直接修改对应素材，生成器不做额外的运行时位移。Percy蒙版的零投出轮廓同样直接写在素材里，零投出默认从第28行开始可见；投出滑条是纯增量，设置N就在素材基准上再向下留出N行。默认投出100对应第128行，最大200对应第228行。`LN- classic`是1像素高的古典线，保持固定高度。所有 `LN-*` 生成画布统一为 **128×32800**，尾端与头端的高度关系由原生轮廓直接保留。
+形状分Tap与LN。常用内置形状包括 `Tap- bold`、`Tap- light`、`Tap- round`、`LN- nail`、`LN- percy`、`LN- square`、`LN- circle`、`LN- classic`、`LN- gradient`、`LN- line`、`LN- dash`。`LN- square`是重建的纯色矩形；`LN- circle`与`LN- line`是重建的抗锯齿上半圆帽加等宽直身；`LN- nail`是重建的抗锯齿锥形；`LN- dash`是重建的等圆点，保持37.5行节奏；它们随宽度改变重算弧顶半径或锥高，不拉伸成细长尖帽。`LN- gradient`使用原生素材的纵向Alpha渐变；`LN- percy`保留原生Alpha圆顶并按目标宽度等比缩放；`LN- classic`是固定的1像素高古典线。各形状从各自的顶部基准开始可见：square第28行、gradient第32行的微弱尾尖、nail第28行、circle第52行、line第27行、dash第24行；Percy零投出从第28行开始，投出滑条是纯增量，设置N就再向下留N行，默认100对应第128行，最大200对应第228行。所有 `LN-*` 生成画布统一为 **128×32800**。
 
 Tap槽、H槽、L槽的色与alpha由配色给出。LN头图可自带，也可使用当前Tap形状提供的H。形状右键或 Ctrl+单击：
 
