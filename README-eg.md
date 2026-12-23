@@ -72,7 +72,7 @@ Built-in and custom names remain unique through suffixes. References use stable 
 
 ### Shapes
 
-Shapes are split into Tap and LN. Built-ins include `Tap- bold`, `Tap- light`, `Tap- round`, `LN- nail`, `LN- percy`, `LN- square`, `LN- circle`, `LN- classic`, `LN- gradient`, `LN- line` and `LN- dash`. Circles, lines and dashes use outlines or procedural geometry. Percy uses a native Alpha contour template, without curve fitting. Every `LN-*` generation canvas is unified at **128×32800**; coordinates, throw and widths are normalised to the 128-wide canvas.
+Shapes are split into Tap and LN. Built-ins include `Tap- bold`, `Tap- light`, `Tap- round`, `LN- nail`, `LN- percy`, `LN- square`, `LN- circle`, `LN- classic`, `LN- gradient`, `LN- line` and `LN- dash`. Built-in LN shapes preserve their own native Alpha silhouettes, transparent starting rows and vertical rhythm. Only horizontal width is resized; vertical rows are never recalculated or cropped. `LN- classic` is the 1px-high classic line. Every `LN-*` generation canvas is **128×32800**; native profiles preserve the exact height relationship between tail and head.
 
 Tap, H and L colours and alpha come from the palette. An LN may carry its own head artwork or use the H supplied by the active Tap shape. Right-click or Ctrl+click a shape:
 

@@ -239,153 +239,53 @@ def _percy_throw_rows(mask, throw_px, rows=None):
 
 
 _LN_GEOMETRY_CACHE = {}
-_LN_FLAT_MASKS = {"ln_square.png": "block", "ln_gradient_L.png": "gradient", "ln_classic_L.png": "classic"}
-_LN_ROUNDED = {"ln_circle.png", "ln_line.png"}
-_LN_SUPERSAMPLE = 8
-_LN_CURVE_SUPERSAMPLE = 16
-_LN_DASH_PITCH = 37.5
-_LN_NAIL_SLOPE = 66.0 / 104.0       # native nail: 66 rows to grow from its 2px apex to 104px
 _GRADIENT_HEAD_VISIBLE_COLS = 226   # 237px H; 226/237 is just above L's 122/128, with transparent margins
 
 
-def _coverage_alpha(coverage):
-    return np.clip(np.rint(coverage * 255.0), 0, 255).astype(np.uint8)
+def _native_ln_mask(mask_name, target_w, throw_px=None):
+    """Scale a native alpha silhouette horizontally only, preserving every vertical pixel.
 
-
-def _rounded_cap_mask(width):
-    """Top-anchored semicircle joined to an equally wide straight body, antialiased by supersampling."""
-    out = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
-    radius = width / 2.0
-    cx = LN_TEXTURE_W / 2.0
-    sub = (np.arange(_LN_SUPERSAMPLE) + 0.5) / _LN_SUPERSAMPLE
-    xs = np.arange(LN_TEXTURE_W, dtype=np.float32)[None, :, None] + sub[None, None, :]
-    last = int(np.ceil(radius)) + 1
-    for y in range(min(LN_HEIGHT, last + 1)):
-        ys = (y + sub)[:, None, None]
-        dx = xs - cx
-        dy = ys - radius
-        inside = (dx * dx + dy * dy <= radius * radius) | ((ys >= radius) & (np.abs(dx) <= radius))
-        out[y] = _coverage_alpha(inside.mean(axis=(0, 2)))
-    if last + 1 < LN_HEIGHT:
-        out[last + 1:] = out[last]
-    return out
-
-
-def _nail_mask(width):
-    """Smooth antialiased pointed cone, joined to a straight body at the same width."""
-    out = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
-    height = width * _LN_NAIL_SLOPE
-    cx = LN_TEXTURE_W / 2.0
-    sub = (np.arange(_LN_CURVE_SUPERSAMPLE) + 0.5) / _LN_CURVE_SUPERSAMPLE
-    xs = np.arange(LN_TEXTURE_W, dtype=np.float32)[None, :, None] + sub[None, None, :]
-    dx = xs - cx
-    last = int(np.ceil(height)) + 1
-    for y in range(min(LN_HEIGHT, last + 1)):
-        t = np.clip(((y + sub) / height)[:, None, None], 0.0, 1.0)
-        half = (width / 2.0) * ((2.0 / 104.0) + (1.0 - 2.0 / 104.0) * t)
-        inside = np.abs(dx) <= half
-        out[y] = _coverage_alpha(inside.mean(axis=(0, 2)))
-    if last + 1 < LN_HEIGHT:
-        out[last + 1:] = out[last]
-    return out
-
-
-def _percy_mask(width):
-    """Percy exception: keep the original alpha silhouette pixel-for-pixel instead of approximating its outline."""
-    src = load_mask(PERCY_MASK_NAME)
-    top = int(np.argmax(src.max(axis=1) > 0))
-    content = src[top:].astype(np.uint8)
-    if width != src.shape[1]:
-        new_h = max(1, int(round(content.shape[0] * width / float(src.shape[1]))))
-        content = np.asarray(Image.fromarray(content, "L").resize((width, new_h), Image.LANCZOS), dtype=np.uint8)
-    canvas = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
-    px = (LN_TEXTURE_W - width) // 2
-    take = min(LN_HEIGHT, content.shape[0])
-    canvas[:take, px:px + width] = content[:take]
-    if take < LN_HEIGHT:
-        canvas[take:, px:px + width] = content[-1]
-    return canvas
-
-
-def _dash_mask(width):
-    """Round dashes thickened with width; keep the native top-aligned 37.5-row rhythm."""
-    out = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
-    radius = width / 2.0
-    cx = LN_TEXTURE_W / 2.0
-    x0 = max(0, int(np.floor(cx - radius)) - 1)
-    x1 = min(LN_TEXTURE_W, int(np.ceil(cx + radius)) + 2)
-    sub = (np.arange(_LN_SUPERSAMPLE) + 0.5) / _LN_SUPERSAMPLE
-    xs = np.arange(x0, x1, dtype=np.float32)[None, :, None] + sub[None, None, :]
-    dx = xs - cx
-    for k in range(int(np.ceil((LN_HEIGHT - radius - radius) / _LN_DASH_PITCH)) + 2):
-        cy = radius + k * _LN_DASH_PITCH
-        y0 = max(0, int(np.floor(cy - radius)))
-        y1 = min(LN_HEIGHT, int(np.ceil(cy + radius)))
-        for y in range(y0, y1):
-            dy = (y + sub)[:, None, None] - cy
-            cov = (dx * dx + dy * dy <= radius * radius).mean(axis=(0, 2))
-            out[y, x0:x1] = np.maximum(out[y, x0:x1], _coverage_alpha(cov))
-    return out
+    The original masks carry the transparent tail/head insets that make a hold end
+    at the next note boundary. Rebuilding these shapes from row zero lengthens
+    every hold past its barline. Percy's slider adds inset beyond its native 95 rows.
+    """
+    src = load_mask(mask_name)
+    if target_w != src.shape[1]:
+        resized = Image.fromarray(np.clip(np.rint(src), 0, 255).astype(np.uint8), "L").resize(
+            (target_w, src.shape[0]), Image.LANCZOS)
+        profile = np.asarray(resized, dtype=np.float32)
+    else:
+        profile = src
+    out = np.zeros((profile.shape[0], LN_TEXTURE_W), dtype=np.float32)
+    px = (LN_TEXTURE_W - target_w) // 2
+    out[:, px:px + target_w] = profile
+    if mask_name == PERCY_MASK_NAME and throw_px is not None:
+        native_top = int(np.argmax(out.max(axis=1) > 0))
+        extra = max(0, int(norm_percy_throw(throw_px)) - native_top)
+        if extra:
+            out = _percy_throw_rows(out, extra)
+    return np.clip(np.rint(out), 0, 255).astype(np.uint8)
 
 
 def _ln_geometry_mask(mask_name, width_pct, throw_px=None):
-    """Rasterize final L alpha directly on 128 x 32800; alpha width = 128 * width_pct / 100."""
+    """Rasterize final L alpha on 128 x 32800 from the native vertical silhouette."""
     pct = max(0.0, min(100.0, float(width_pct)))
     target_w = max(1, min(LN_TEXTURE_W, int(round(LN_TEXTURE_W * pct / 100.0))))
-    px = (LN_TEXTURE_W - target_w) // 2
     key = (mask_name, target_w, int(norm_percy_throw(throw_px)) if mask_name == PERCY_MASK_NAME else None)
     cached = _LN_GEOMETRY_CACHE.get(key)
     if cached is not None:
         return cached
-    if mask_name in _LN_ROUNDED:
-        out = _rounded_cap_mask(target_w)
-    elif mask_name == PERCY_MASK_NAME:
-        # Original alpha silhouette at native 104px; the inset is applied independently.
-        out = _percy_throw_rows(_percy_mask(target_w), throw_px)
-    elif mask_name == "ln_nail.png":
-        out = _nail_mask(target_w)
-    elif mask_name == "ln_dash.png":
-        out = _dash_mask(target_w)
+    if mask_name == "ln_classic_L.png":
+        src = load_mask(mask_name)
+        row = np.asarray(Image.fromarray(np.clip(np.rint(src), 0, 255).astype(np.uint8), "L").resize((target_w, 1), Image.LANCZOS), dtype=np.uint8)
+        out = np.zeros((1, LN_TEXTURE_W), dtype=np.uint8)
+        px = (LN_TEXTURE_W - target_w) // 2
+        out[0, px:px + target_w] = row[0]
     else:
-        out = _ln_shape_mask(mask_name, target_w, px, throw_px)
+        out = _native_ln_mask(mask_name, target_w, throw_px)
     if len(_LN_GEOMETRY_CACHE) >= 8:
         _LN_GEOMETRY_CACHE.pop(next(iter(_LN_GEOMETRY_CACHE)))
     _LN_GEOMETRY_CACHE[key] = out
-    return out
-
-
-def _ln_shape_mask(mask_name, target_w, px, throw_px):
-    kind = _LN_FLAT_MASKS.get(mask_name)
-    if kind == "classic":
-        src = load_mask(mask_name)
-        row = np.asarray(Image.fromarray(src.astype(np.uint8), "L").resize((target_w, 1), Image.LANCZOS), dtype=np.uint8)
-        out = np.zeros((1, LN_TEXTURE_W), dtype=np.uint8)
-        out[0, px:px + target_w] = row[0]
-    elif kind == "block":
-        out = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
-        out[:, px:px + target_w] = 255
-    elif kind == "gradient":
-        src = load_mask(mask_name)
-        top = int(np.argmax(src.max(axis=1) > 0))
-        profile = src[top:, src.shape[1] // 2].astype(np.uint8)
-        out = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
-        take = min(LN_HEIGHT, len(profile))
-        out[:take, px:px + target_w] = profile[:take, None]
-        if take < LN_HEIGHT:
-            out[take:, px:px + target_w] = profile[-1]
-    else:
-        src = load_mask(mask_name)
-        top = int(np.argmax(src.max(axis=1) > 0))
-        content = src[top:]
-        scale = target_w / float(src.shape[1])
-        new_h = max(1, int(round(content.shape[0] * scale)))
-        scaled = np.asarray(Image.fromarray(content.astype(np.uint8), "L").resize((target_w, new_h), Image.LANCZOS), dtype=np.uint8)
-        canvas = np.zeros((LN_HEIGHT, LN_TEXTURE_W), dtype=np.uint8)
-        take = min(LN_HEIGHT, new_h)
-        canvas[:take, px:px + target_w] = scaled[:take]
-        if take < LN_HEIGHT:
-            canvas[take:, px:px + target_w] = scaled[-1]
-        out = _percy_throw_rows(canvas, throw_px) if mask_name == PERCY_MASK_NAME else canvas
     return out
 
 

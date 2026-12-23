@@ -72,7 +72,7 @@
 
 ### 形状
 
-形状分Tap与LN。常用内置形状包括 `Tap- bold`、`Tap- light`、`Tap- round`、`LN- nail`、`LN- percy`、`LN- square`、`LN- circle`、`LN- classic`、`LN- gradient`、`LN- line`、`LN- dash`。圆形、细线、虚线等由轮廓或程序几何生成；Percy使用原生Alpha轮廓模板，不拟合曲线。所有 `LN-*` 生成画布统一为 **128×32800**，坐标、投出和宽度按128宽画布归一。
+形状分Tap与LN。常用内置形状包括 `Tap- bold`、`Tap- light`、`Tap- round`、`LN- nail`、`LN- percy`、`LN- square`、`LN- circle`、`LN- classic`、`LN- gradient`、`LN- line`、`LN- dash`。内置LN形状保留各自的原生Alpha轮廓、透明起点和纵向节奏，只按目标宽度横向缩放，不重算或裁掉纵向行。`LN- classic`是1像素高的古典线。所有 `LN-*` 生成画布统一为 **128×32800**，尾端与头端的高度关系由原生轮廓直接保留。
 
 Tap槽、H槽、L槽的色与alpha由配色给出。LN头图可自带，也可使用当前Tap形状提供的H。形状右键或 Ctrl+单击：
 
