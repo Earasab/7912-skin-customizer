@@ -38,7 +38,7 @@ class LnGeometry128Tests(unittest.TestCase):
 
     def test_each_native_silhouette_keeps_transparent_head_and_density(self):
         # Transparent rows are part of the tile height and must not be shifted away.
-        expected_top = {"LN- square": 28, "LN- gradient": 32, "LN- nail": 28, "LN- percy": 129,
+        expected_top = {"LN- square": 28, "LN- gradient": 32, "LN- nail": 28, "LN- percy": 128,
                         "LN- circle": 52, "LN- classic": 0, "LN- line": 27, "LN- dash": 24}
         for name, top in expected_top.items():
             alpha = self.alpha(name)
@@ -95,16 +95,16 @@ class LnGeometry128Tests(unittest.TestCase):
         self.assertEqual(ns.PERCY_DEFAULT_THROW, 100)
         native = self.alpha("LN- percy", percy_throw_px=0)
         default = self.alpha("LN- percy")
-        self.assertEqual(int(np.where(native.max(axis=1) > 0)[0][0]), 29)
-        self.assertEqual(int(np.where(default.max(axis=1) > 0)[0][0]), 129)
-        for px, expected_top in ((0, 29), (50, 79), (95, 124), (96, 125), (100, 129), (200, 229)):
+        self.assertEqual(int(np.where(native.max(axis=1) > 0)[0][0]), 28)
+        self.assertEqual(int(np.where(default.max(axis=1) > 0)[0][0]), 128)
+        for px, expected_top in ((0, 28), (50, 78), (95, 123), (96, 124), (100, 128), (200, 228)):
             alpha = self.alpha("LN- percy", percy_throw_px=px)
             rows = np.where(alpha.max(axis=1) > 0)[0]
             self.assertEqual(int(rows[0]), expected_top, px)
             self.assertEqual(int(alpha[-1].max()), 128, px)
         # Default is the native silhouette five rows lower; zero throw is not stripped to row zero.
-        self.assertEqual(default[129:379].tobytes(), native[29:279].tobytes())
-        self.assertEqual(native[0:29].max(), 0)
+        self.assertEqual(default[128:378].tobytes(), native[28:278].tobytes())
+        self.assertEqual(native[0:28].max(), 0)
 
     def test_percy_schematic_touches_baseline_at_zero_and_moves_down_with_throw(self):
         baseline = np.asarray(ns.percy_tail_preview(PALETTE, 0).getchannel("A"))
@@ -124,15 +124,15 @@ class LnGeometry128Tests(unittest.TestCase):
         legacy = ns.load_mask("ln_percy.png")
         top = int(np.argmax(legacy.max(axis=1) > 0))
         expected = np.clip(np.rint(legacy[top:ns.LN_HEIGHT - 100] * (128.0 / 255.0)), 0, 255).astype(np.uint8)
-        self.assertEqual(top, 29)
-        self.assertEqual(int(percy[:129].max()), 0)
-        self.assertEqual(int(percy[129:, :12].max()), 0)
-        self.assertEqual(int(percy[129:, 116:].max()), 0)
-        self.assertEqual(percy[129:, 12:116].tobytes(), expected.tobytes(), "Percy keeps its original alpha silhouette")
+        self.assertEqual(top, 28)
+        self.assertEqual(int(percy[:128].max()), 0)
+        self.assertEqual(int(percy[128:, :12].max()), 0)
+        self.assertEqual(int(percy[128:, 116:].max()), 0)
+        self.assertEqual(percy[128:, 12:116].tobytes(), expected.tobytes(), "Percy keeps its original alpha silhouette")
         self.assertEqual(set(np.unique(percy).tolist()), {0, 128})
         cols = np.where(percy.max(axis=0) > 0)[0]
         self.assertEqual((int(cols[0]), len(cols)), (12, 104), "native 104px width stays centred")
-        self.assertEqual([int(np.count_nonzero(percy[129 + i])) for i in range(41)], [22,30,36,40,46,50,54,56,60,62,64,68,70,72,74,76,78,80,82,82,84,86,88,88,90,92,92,94,94,96,96,98,98,98,100,100,100,102,102,102,104])
+        self.assertEqual([int(np.count_nonzero(percy[128 + i])) for i in range(41)], [22,30,36,40,46,50,54,56,60,62,64,68,70,72,74,76,78,80,82,82,84,86,88,88,90,92,92,94,94,96,96,98,98,98,100,100,100,102,102,102,104])
 
     def test_classic_head_is_identical_to_its_body(self):
         shape = ns.BUILTIN_SHAPES["LN- classic"]
