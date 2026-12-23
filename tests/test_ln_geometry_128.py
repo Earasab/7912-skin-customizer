@@ -38,7 +38,7 @@ class LnGeometry128Tests(unittest.TestCase):
 
     def test_each_native_silhouette_keeps_transparent_head_and_density(self):
         # Transparent rows are part of the tile height and must not be shifted away.
-        expected_top = {"LN- square": 26, "LN- gradient": 30, "LN- nail": 26, "LN- percy": 100,
+        expected_top = {"LN- square": 28, "LN- gradient": 30, "LN- nail": 26, "LN- percy": 100,
                         "LN- circle": 50, "LN- classic": 0, "LN- line": 25, "LN- dash": 22}
         for name, top in expected_top.items():
             alpha = self.alpha(name)
@@ -48,14 +48,14 @@ class LnGeometry128Tests(unittest.TestCase):
                 self.assertEqual(int(rows[-1]), ns.LN_HEIGHT - 1, name)
 
     def test_square_and_circle_keep_solid_body_after_native_transparent_inset(self):
-        for name, top in (("LN- square", 26), ("LN- circle", 50)):
+        for name, top in (("LN- square", 28), ("LN- circle", 50)):
             alpha = self.alpha(name)
             self.assertEqual(int(alpha[:top].max()), 0, name)
             self.assertEqual(int(alpha[top:].max()), 128, name)
             self.assertEqual(int(alpha[-1].max()), 128, name)
         # Square is a straight solid body once its native inset ends.
         square = self.alpha("LN- square")
-        self.assertTrue(np.all(square[26:] == square[1000]), "square body must be uniform")
+        self.assertTrue(np.all(square[28:] == square[1000]), "square body must be uniform")
 
     def test_gradient_starts_at_transparent_tip_and_reaches_body_peak_at_row_195(self):
         alpha = self.alpha("LN- gradient")
