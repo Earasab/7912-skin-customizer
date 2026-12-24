@@ -34,6 +34,8 @@ class NoteDesignerTab(ttk.Frame):
         self.app = app
         self.tw = None
         self.outline_pct = tk.StringVar(value="0")
+        self._outline_pct_busy = False
+        self._outline_drafts = {k: {"color": "#ffffff", "pct": 0.0} for k in ns.COLOR_KEYS}
         self.outline_color = "#ffffff"
         self.outline_hex = tk.StringVar(value=self.outline_color)
         self._outline_hex_busy = False
@@ -86,10 +88,47 @@ class NoteDesignerTab(ttk.Frame):
     def attach(self, tw):
         self.tw = tw
         self._bind_page_wheel(self)
-        self.outline_pct.trace_add("write", lambda *_: self._refresh_preview())
+        self.outline_pct.trace_add("write", lambda *_: self._on_outline_pct())
         self.ln_base.trace_add("write", lambda *_: self._on_ln_base_changed())
         self.outline_hex.trace_add("write", lambda *_: self._on_outline_hex())
+        self._load_outline_cell(tw._note_cell)
         self.sync_percy_controls()
+
+    def _store_outline_draft(self, cell=None):
+        cell = cell or (self.tw._note_cell if self.tw is not None else None)
+        if cell not in ns.COLOR_KEYS:
+            return
+        draft = self._outline_drafts.setdefault(cell, {"color": "#ffffff", "pct": 0.0})
+        draft["color"] = ns.norm_hex_rgb(self.outline_color, ns.OUTLINE_DEFAULT)
+        try:
+            draft["pct"] = self._outline_pct_value()
+        except Exception:
+            pass
+
+    def _load_outline_cell(self, cell):
+        draft = self._outline_drafts.get(cell) or {"color": "#ffffff", "pct": 0.0}
+        self.outline_color = ns.norm_hex_rgb(draft.get("color"), ns.OUTLINE_DEFAULT)
+        self._set_outline_hex(self.outline_color)
+        self._outline_pct_busy = True
+        try:
+            self.outline_pct.set("%g" % ns.norm_outline_pct(draft.get("pct", 0.0)))
+        finally:
+            self._outline_pct_busy = False
+
+    def on_note_cell_changed(self, old, new):
+        self._store_outline_draft(old)
+        self._load_outline_cell(new)
+
+    def _on_outline_pct(self):
+        if self._outline_pct_busy or self.tw is None:
+            return
+        self._store_outline_draft()
+        self._refresh_preview()
+
+    def _outline_maps(self):
+        self._store_outline_draft()
+        return ({k: ns.norm_hex_rgb(d.get("color"), ns.OUTLINE_DEFAULT) for k, d in self._outline_drafts.items()},
+                {k: ns.norm_outline_pct(d.get("pct")) for k, d in self._outline_drafts.items()})
 
     def _bind_page_wheel(self, widget):
         widget.bind("<MouseWheel>", self._on_page_wheel, add="+")
@@ -258,6 +297,7 @@ class NoteDesignerTab(ttk.Frame):
             return
         self.outline_color = raw
         self._set_outline_hex(raw)
+        self._store_outline_draft()
         self._refresh_preview()
 
     def _on_outline_hsl(self):
@@ -279,6 +319,7 @@ class NoteDesignerTab(ttk.Frame):
             self.outline_hex.set(raw)
         finally:
             self._outline_hsl_busy = False
+        self._store_outline_draft()
         self._refresh_preview()
 
     def _on_ln_base_changed(self):
@@ -320,11 +361,12 @@ class NoteDesignerTab(ttk.Frame):
     # ------------------------------------------------------------------ #
     def _pick_outline(self):
         res = colorchooser.askcolor(color=self.outline_color, parent=self,
-                                    title=_tr("选择共享描边色", "Choose shared outline colour"))
+                                    title=_tr("选择当前素材的描边色", "Choose outline colour for the selected material"))
         if res and res[0]:
             rr, gg, bb = [int(round(x)) for x in res[0]]
             self.outline_color = "#%02x%02x%02x" % (rr, gg, bb)
             self._set_outline_hex(self.outline_color)
+            self._store_outline_draft()
             self._refresh_preview()
 
     def _outline_pct_value(self):
@@ -349,8 +391,10 @@ class NoteDesignerTab(ttk.Frame):
             ow_pct = self._outline_pct_value()
         except Exception:
             ow_pct = 0.0
+        outline_colors, outline_pcts = self._outline_maps()
         palette = {"colors": ns._palette_colors_from_controls(controls),
-                   "outline": ns.norm_hex_rgb(self.outline_color, ns.OUTLINE_DEFAULT)}
+                   "outline": ns.norm_hex_rgb(self.outline_color, ns.OUTLINE_DEFAULT),
+                   "outlines": outline_colors, "outline_pcts": outline_pcts}
         tap = ns._tap_desc_from_controls("Custom preview Tap", controls, ow_pct, False)
         ln = ns._ln_desc_from_controls("Custom preview LN", controls, self.ln_base.get() or "LN- square",
                                        True, ow_pct)
@@ -361,7 +405,7 @@ class NoteDesignerTab(ttk.Frame):
         return {"tap": tap, "ln": ln, "palette": palette, "percy_throw_px": percy_px}
 
     def load_palette(self, palette):
-        """把配色文件的 9 槽颜色/不透明度 + 共享描边色/描边宽度载入现有九格控件（唯一的配色编辑器）。"""
+        """把配色文件的 9 槽颜色/不透明度与各槽描边色/宽度载入现有九格控件（旧配色共享值载入全部槽）。"""
         if self.tw is None:
             return
         try:
@@ -376,12 +420,12 @@ class NoteDesignerTab(ttk.Frame):
                     r, g, b, a = ns.parse_rgba(colors.get(slot, "#ffffffff"))
                     p["color"] = "#%02x%02x%02x" % (r, g, b)
                     p["opacity"] = round(a * 100.0 / 255.0, 2)
-            self.outline_color = ns.norm_hex_rgb(palette.get("outline"), ns.OUTLINE_DEFAULT)
-            self._set_outline_hex(self.outline_color)
+            for k in ns.COLOR_KEYS:
+                rgb, pct = ns.palette_outline_values(palette, k)
+                self._outline_drafts[k] = {"color": "#%02x%02x%02x" % rgb, "pct": float(pct or 0.0)}
+            self._load_outline_cell(self.tw._note_cell)
             self.tw._note_sync_widgets()
             self.tw._note_mark_cells()
-            # 放在 _note_sync_widgets 之后：设置 outline_pct 会即时触发预览，而预览会 commit 当前格控件
-            self.outline_pct.set("%g" % float(ns.norm_outline_pct(palette.get("outline_pct"))))
             self._refresh_preview()
         except Exception:
             pass
@@ -392,10 +436,11 @@ class NoteDesignerTab(ttk.Frame):
             return False
         tw = self.tw
         tw._note_commit(refresh_hint=False)
-        try:
-            self.outline_pct.set(str(float(shape.get("outline_pct", 0.0))))
-        except (TypeError, ValueError):
-            pass
+        self._store_outline_draft()
+        widths = shape.get("outline_pcts") if isinstance(shape.get("outline_pcts"), dict) else {}
+        for k in ns.COLOR_KEYS:
+            draft = self._outline_drafts.setdefault(k, {"color": "#ffffff", "pct": 0.0})
+            draft["pct"] = ns.norm_outline_pct(widths.get(k, shape.get("outline_pct", 0.0)))
         controls = tw._note_controls
 
         def put(slot, rec, fields):
@@ -432,6 +477,7 @@ class NoteDesignerTab(ttk.Frame):
         self.edit_shape_id = shape_id
         self.edit_shape_kind = kind
         tw._note_cell = first
+        self._load_outline_cell(first)
         tw._note_sync_widgets()
         return True
 
@@ -522,13 +568,16 @@ class NoteDesignerTab(ttk.Frame):
                 return
         base = self.ln_base.get() or "LN- square"
         include_head = bool(self.save_h_ln.get())
+        _, outline_pcts = self._outline_maps()
         if kind == "tap":
             label = _tr("保存 Tap 形状：%s", "Save Tap shape: %s") % name
-            fn = lambda root: ns.shape_from_tap_design(root, name, controls, outline_pct=op, shape_id=editing_id)
+            fn = lambda root: ns.shape_from_tap_design(root, name, controls, outline_pct=op, shape_id=editing_id,
+                                                       outline_pcts=outline_pcts)
         else:
             label = _tr("保存 LN 形状：%s", "Save LN shape: %s") % name
             fn = lambda root: ns.shape_from_ln_design(root, name, controls, base_ln=base,
-                                                       include_head=include_head, outline_pct=op, shape_id=editing_id)
+                                                       include_head=include_head, outline_pct=op, shape_id=editing_id,
+                                                       outline_pcts=outline_pcts)
         res = self._run_import("note_studio.update_shape" if editing_id else "note_studio.import_shape", label, fn)
         if res:
             try:
@@ -567,6 +616,7 @@ class NoteDesignerTab(ttk.Frame):
             messagebox.showwarning(_tr("Note 设计", "Note designer"), str(e)); return
         root = self.app.output_root
         outline = self.outline_color
+        outlines, outline_pcts = self._outline_maps()
         editing_id = self.edit_palette_id
         if editing_id:
             pal = ns.palette_by_id(ns.load_state(root), editing_id)
@@ -576,7 +626,7 @@ class NoteDesignerTab(ttk.Frame):
                 res = self._run_import("note_studio.update_palette",
                                        _tr("更新配色：%s", "Update palette: %s") % name,
                                        lambda root: ns.update_custom_palette(root, editing_id, colors,
-                                                                              outline=outline, outline_pct=op))
+                                                                              outline=outline, outline_pct=op, outlines=outlines, outline_pcts=outline_pcts))
                 if res:
                     try:
                         nt = getattr(getattr(self.app, "tab_notes", None), "notes", None)
@@ -596,7 +646,8 @@ class NoteDesignerTab(ttk.Frame):
             return
         res = self._run_import("note_studio.import_palette", _tr("保存配色：%s", "Save palette: %s") % name,
                                lambda root: ns.palette_from_design(root, name, controls, outline=outline,
-                                                                    outline_pct=op))
+                                                                    outline_pct=op, outlines=outlines,
+                                                                    outline_pcts=outline_pcts))
         if res:
             try:
                 nt = getattr(getattr(self.app, "tab_notes", None), "notes", None)

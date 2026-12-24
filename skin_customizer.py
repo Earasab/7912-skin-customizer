@@ -67,7 +67,7 @@ from data.i18n import t, set_lang, get_lang, t_pair, t_pair_lang
 
 from PIL import Image, ImageDraw, ImageTk
 
-__version__ = "1.5.0b1.dev5"
+__version__ = "1.5.0b2.dev1"
 
 # 新数据层（skin.ini 结构化模型 + 元素目录）与渲染器。缺失时新页签自动隐藏，
 # 不影响其余功能（打包漏带文件时也不会整程序起不来）。
@@ -3555,7 +3555,7 @@ class App(tk.Tk):
             sanitize_legacy_column_colours(os.path.join(output_root, "skin.ini"))
         except OSError:
             pass
-        self.title(t("7912 Skin Customizer — 1.5.0b1.dev5"))
+        self.title(t("7912 Skin Customizer — 1.5.0b2.dev1"))
         # 1280x860 + 顶到屏幕上沿：在 2560x1440@150%（工作区 1707x912）下 Notes 页的
         # 预览 / 染色区 / 判定线按钮行都能完整显示，不会被任务栏挡住底部的状态栏。
         self.geometry("1280x860+%d+0" % max(0, (self.winfo_screenwidth() - 1280) // 2))
@@ -3566,7 +3566,7 @@ class App(tk.Tk):
     def _build(self):
         """(Re)build the notebook + global bar. Safe to call again after the
         skin folder changes, to rebuild every tab against the new model."""
-        self.title(t("7912 Skin Customizer — 1.5.0b1.dev5"))
+        self.title(t("7912 Skin Customizer — 1.5.0b2.dev1"))
         old_sounds = getattr(self, "_hitsound_editor", None)
         if old_sounds is not None:
             try:
@@ -5791,7 +5791,7 @@ class TweaksTab(ttk.Frame):
 
         self._busy = False
         sl_mode = current_judge_style(self.app.output_root)
-        if sl_mode == "ring" or _sl.get_saved_opacity(self.app.output_root) is None:
+        if sl_mode == "ring" or _sl.get_saved_opacity(self.app.output_root) is None or _sl.applied_colours_need_sync(self.app.output_root):
             try:
                 with self.app.change("tweaks.stage_light.ring_sync",
                                      t_pair("Set stage light opacity")):
@@ -6220,6 +6220,9 @@ class TweaksTab(ttk.Frame):
         if self._busy or tgt == self._note_cell:
             return
         self._note_commit(refresh_hint=False)
+        designer = getattr(getattr(self.app, "tab_notes", None), "designer", None)
+        if designer is not None and getattr(designer, "tw", None) is self:
+            designer.on_note_cell_changed(self._note_cell, tgt)
         self._note_cell = tgt
         self._note_sync_widgets()
         # 选中的深蓝高亮必须跟着当前格走（之前只在打开页面时标记了首格）
@@ -6281,7 +6284,7 @@ class TweaksTab(ttk.Frame):
 
     @staticmethod
     def _default_hit_params():
-        return {"color": "#ffffff", "alpha": 1.0, "scale": 100.0}
+        return {"color": "#ffffff", "alpha": 0.75, "scale": 100.0}
 
     def apply_combo(self):
         """只应用当前 Combo 页的草稿；其他页未应用的草稿保持不动。"""
@@ -6561,7 +6564,7 @@ class TweaksTab(ttk.Frame):
         d = _tw.load_tweaks(self.app.output_root)
         return {"combo": dict({"color": "#ffffff", "alpha": 0.25, "scale": 100.0},
                               **(d.get("combo") or {})),
-                "hit": {k: dict({"color": "#ffffff", "alpha": 1.0, "scale": 100.0},
+                "hit": {k: dict({"color": "#ffffff", "alpha": 0.75, "scale": 100.0},
                                 **((d.get("hit") or {}).get(k) or {})) for k in _tw.HIT_FILES}}
 
     @staticmethod
@@ -6577,7 +6580,7 @@ class TweaksTab(ttk.Frame):
         if not h:
             return True
         return (str(h.get("color", "#ffffff")).lower() == "#ffffff"
-                and abs(float(h.get("alpha", 1.0)) - 1.0) < 1e-4
+                and abs(float(h.get("alpha", 0.75)) - 0.75) < 1e-4
                 and abs(float(h.get("scale", 100.0)) - 100.0) < 1e-2)
 
     def _save_params(self):
@@ -6630,7 +6633,7 @@ class TweaksTab(ttk.Frame):
     def _load_hit_controls(self):
         h = self._hit_drafts.get(self._h_key.get()) or {}
         self._h_rgb = list(_tw.hex_to_rgb(h.get("color", "#ffffff")))
-        self._h_alpha.set(float(h.get("alpha", 1.0)) * 100.0)
+        self._h_alpha.set(float(h.get("alpha", 0.75)) * 100.0)
         self._h_scale.set(float(h.get("scale", 100.0)))
         self._sync_inputs("hit")
 

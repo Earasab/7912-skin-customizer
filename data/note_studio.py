@@ -4,7 +4,7 @@
 设计口径（与用户确认）
 ----------------------
 * 形状与配色解耦：形状只存 alpha 蒙版或高分辨率几何配方；配色文件存 9 个 RGBA
-  （Tap 1/2/S、H 1H/2H/SH、L 1L/2L/SL）+ 1 个共享描边色（默认纯白）。
+  （Tap 1/2/S、H 1H/2H/SH、L 1L/2L/SL）+ 每槽独立描边色与宽度（默认纯白/0；旧配色共享值继续兼容）。
 * 通用形状：内置形状来自 data/note_masks/ 的 alpha 蒙版（无颜色）；自定义形状
   来自 Note 设计器的配方（Tap/H 圆角矩形 + 内描边；LN 底形蒙版 + 宽度）。
 * 方案是快照：形状配方 + 9 个 RGBA + 描边色；生成后不随原配色/原形状修改。
@@ -67,7 +67,7 @@ def _type_key(c):
     return "S" if str(c) == "S" else str(int(c))
 
 # --------------------------------------------------------------------------- #
-# 内置配色（9 个 RGBA 槽 + 共享描边色）。alpha 保留各配色原有观感：
+# 内置配色（9 个 RGBA 槽 + 旧式共享描边字段）。alpha 保留各配色原有观感：
 # Pastel: Tap 80% / H 100% / L 50%；Vivid、Monochrome: Tap/H 100% / L 50%。
 # --------------------------------------------------------------------------- #
 FACTORY_PALETTES = {
@@ -553,6 +553,20 @@ def norm_outline_pct(value, default=0.0):
     return round(max(0.0, min(OUTLINE_PCT_MAX, v)), 2)
 
 
+def _normalized_outline_maps(pal, outlines=None, outline_pcts=None, fallback_pct=0.0):
+    pal = pal or {}
+    base_color = norm_hex_rgb(pal.get("outline"), OUTLINE_DEFAULT)
+    color_map = outlines if outlines is not None else pal.get("outlines")
+    pct_map = outline_pcts if outline_pcts is not None else pal.get("outline_pcts")
+    if not isinstance(color_map, dict) and not isinstance(pct_map, dict):
+        return None
+    color_map = color_map if isinstance(color_map, dict) else {}
+    pct_map = pct_map if isinstance(pct_map, dict) else {}
+    base_pct = pal.get("outline_pct") if pal.get("outline_pct") is not None else fallback_pct
+    return ({k: norm_hex_rgb(color_map.get(k), base_color) for k in COLOR_KEYS},
+            {k: norm_outline_pct(pct_map.get(k), norm_outline_pct(base_pct)) for k in COLOR_KEYS})
+
+
 def _palette_desc(pal):
     out = {"id": pal["id"], "name": pal["name"],
            "outline": norm_hex_rgb(pal.get("outline"), OUTLINE_DEFAULT),
@@ -560,16 +574,22 @@ def _palette_desc(pal):
                       for k in COLOR_KEYS}}
     if pal.get("outline_pct") is not None:
         out["outline_pct"] = norm_outline_pct(pal.get("outline_pct"))
+    maps = _normalized_outline_maps(pal)
+    if maps is not None:
+        out["outlines"], out["outline_pcts"] = maps
     return out
 
 
 def palette_paint_snapshot(pal):
-    """配色用于方案快照的部分：9 槽颜色 + 描边色 +（若配色保存了）描边宽度。"""
+    """配色用于方案快照的部分：9 槽颜色/透明度 + 逐槽描边（旧配色沿用共享描边）。"""
     pal = pal or {}
     out = {"colors": {k: norm_hex_rgba((pal.get("colors") or {}).get(k), "#ffffffff") for k in COLOR_KEYS},
            "outline": norm_hex_rgb(pal.get("outline"), OUTLINE_DEFAULT)}
     if pal.get("outline_pct") is not None:
         out["outline_pct"] = norm_outline_pct(pal.get("outline_pct"))
+    maps = _normalized_outline_maps(pal)
+    if maps is not None:
+        out["outlines"], out["outline_pcts"] = maps
     return out
 
 
@@ -602,7 +622,8 @@ def _unique_palette_name(state, name, exclude_id=None):
     return "%s (%d)" % (name, i)
 
 
-def save_custom_palette(root, name, colors, outline=OUTLINE_DEFAULT, pid=None, outline_pct=None):
+def save_custom_palette(root, name, colors, outline=OUTLINE_DEFAULT, pid=None, outline_pct=None,
+                        outlines=None, outline_pcts=None):
     state = load_state(root)
     pid = pid or ("pal_" + _short_hash({"name": name, "colors": colors, "t": time.time()}))
     entry = {
@@ -612,12 +633,16 @@ def save_custom_palette(root, name, colors, outline=OUTLINE_DEFAULT, pid=None, o
     }
     if outline_pct is not None:
         entry["outline_pct"] = norm_outline_pct(outline_pct)
+    maps = _normalized_outline_maps(entry, outlines, outline_pcts, outline_pct)
+    if maps is not None:
+        entry["outlines"], entry["outline_pcts"] = maps
     state["custom_palettes"][pid] = entry
     save_state(root, state)
     return _palette_desc(entry)
 
 
-def update_custom_palette(root, pid, colors, outline=OUTLINE_DEFAULT, outline_pct=None):
+def update_custom_palette(root, pid, colors, outline=OUTLINE_DEFAULT, outline_pct=None,
+                          outlines=None, outline_pcts=None):
     """Update any palette record in place, preserving its id and name."""
     state = load_state(root)
     p = (state.get("custom_palettes") or {}).get(pid)
@@ -626,6 +651,11 @@ def update_custom_palette(root, pid, colors, outline=OUTLINE_DEFAULT, outline_pc
     p["colors"] = {k: norm_hex_rgba((colors or {}).get(k), "#ffffffff") for k in COLOR_KEYS}
     p["outline"] = norm_hex_rgb(outline, OUTLINE_DEFAULT)
     p["outline_pct"] = norm_outline_pct(outline_pct) if outline_pct is not None else norm_outline_pct(p.get("outline_pct"))
+    maps = None if outlines is None and outline_pcts is None else _normalized_outline_maps(p, outlines, outline_pcts, outline_pct)
+    if maps is None:
+        p.pop("outlines", None); p.pop("outline_pcts", None)
+    else:
+        p["outlines"], p["outline_pcts"] = maps
     save_state(root, state)
     return _palette_desc(p)
 
@@ -680,10 +710,12 @@ def rename_custom_palette(root, pid, name):
     return rename_palette(root, pid, name)
 
 
-def palette_from_design(root, name, controls, outline=OUTLINE_DEFAULT, outline_pct=None):
-    """Note 设计器九格 → 新配色（颜色 + 每格当前不透明度作为颜色 alpha；可带描边宽度）。"""
+def palette_from_design(root, name, controls, outline=OUTLINE_DEFAULT, outline_pct=None,
+                        outlines=None, outline_pcts=None):
+    """Note 设计器九格 → 新配色（每格颜色/透明度；描边色与宽度可按槽独立，旧调用仍可传共享值）。"""
     colors = _palette_colors_from_controls(controls)
-    return save_custom_palette(root, name, colors, outline=outline, outline_pct=outline_pct)
+    return save_custom_palette(root, name, colors, outline=outline, outline_pct=outline_pct,
+                               outlines=outlines, outline_pcts=outline_pcts)
 
 
 def _palette_colors_from_controls(controls):
@@ -915,15 +947,15 @@ def prepare_imported_shape(data):
     return desc
 
 
-def shape_from_tap_design(root, name, controls, outline_pct=0.0, gap=False, shape_id=None):
+def shape_from_tap_design(root, name, controls, outline_pct=0.0, gap=False, shape_id=None, outline_pcts=None):
     """Nine-grid controls → 可复用 Tap 形状（几何/描边宽度；不含颜色/透明度）。"""
-    desc = _tap_desc_from_controls(name, controls, outline_pct, gap)
+    desc = _tap_desc_from_controls(name, controls, outline_pct, gap, outline_pcts)
     if shape_id:
         desc["id"] = shape_id
     return save_custom_shape(root, desc)
 
 
-def _tap_desc_from_controls(name, controls, outline_pct=0.0, gap=False):
+def _tap_desc_from_controls(name, controls, outline_pct=0.0, gap=False, outline_pcts=None):
     taps, heads = {}, {}
     for typ in TAP_TYPES:
         p = (controls or {}).get(typ) or {}
@@ -938,30 +970,36 @@ def _tap_desc_from_controls(name, controls, outline_pct=0.0, gap=False):
             "taps": taps, "heads": heads, "has_head": True,
             "outline_pct": norm_outline_pct(outline_pct),
             "gap": bool(gap)}
+    if outline_pcts is not None:
+        desc["outline_pcts"] = {k: norm_outline_pct(outline_pcts.get(k), norm_outline_pct(outline_pct))
+                                for k in COLOR_KEYS}
     return desc
 
 
 def shape_from_ln_design(root, name, controls, base_ln="LN- square",
-                         include_head=False, outline_pct=0.0, shape_id=None):
+                         include_head=False, outline_pct=0.0, shape_id=None, outline_pcts=None):
     """保存 LN 形状；H 默认不存入（留在 Tap），只有 include_head=True 时才把九格 H 一并保存。"""
-    desc = _ln_desc_from_controls(name, controls, base_ln, bool(include_head), outline_pct)
+    desc = _ln_desc_from_controls(name, controls, base_ln, bool(include_head), outline_pct, outline_pcts)
     if shape_id:
         desc["id"] = shape_id
     return save_custom_shape(root, desc)
 
 
 def shape_from_design(root, name, controls, base_ln="LN- square",
-                      include_head=True, outline_pct=0.0):
+                      include_head=True, outline_pct=0.0, outline_pcts=None):
     """九格整体 → 一个自定义形状（同时含 Tap + H + LN 几何；不含颜色/透明度）。"""
-    tap = _tap_desc_from_controls(name, controls, outline_pct, False)
-    ln = _ln_desc_from_controls(name, controls, base_ln, include_head, outline_pct)
+    tap = _tap_desc_from_controls(name, controls, outline_pct, False, outline_pcts)
+    ln = _ln_desc_from_controls(name, controls, base_ln, include_head, outline_pct, outline_pcts)
     desc = {"kind": "both", "name": name, "tap": tap, "ln": ln,
             "outline_pct": norm_outline_pct(outline_pct)}
+    if outline_pcts is not None:
+        desc["outline_pcts"] = {k: norm_outline_pct(outline_pcts.get(k), norm_outline_pct(outline_pct))
+                                for k in COLOR_KEYS}
     return save_custom_shape(root, desc)
 
 
 def _ln_desc_from_controls(name, controls, base_ln="LN- square",
-                           include_head=False, outline_pct=0.0):
+                           include_head=False, outline_pct=0.0, outline_pcts=None):
     base = BUILTIN_SHAPES.get(base_ln if base_ln in LN_BASE_CHOICES else "LN- square")
     widths = {}
     for typ in TAP_TYPES:
@@ -978,6 +1016,9 @@ def _ln_desc_from_controls(name, controls, base_ln="LN- square",
             desc["heads"][typ] = {"width": round(float(h.get("width", 100.0)), 2),
                                   "height": round(float(h.get("height", 50.0)), 2),
                                   "radius": round(float(h.get("radius", 0.0)), 2)}
+    if outline_pcts is not None:
+        desc["outline_pcts"] = {k: norm_outline_pct(outline_pcts.get(k), norm_outline_pct(outline_pct))
+                                for k in COLOR_KEYS}
     return desc
 
 
@@ -1297,16 +1338,37 @@ def _fill_alpha(palette, key):
     return parse_rgba((palette.get("colors") or {}).get(key, "#ffffffff"))[3]
 
 
-def _outline_rgb(palette):
-    h = norm_hex_rgb(palette.get("outline"), OUTLINE_DEFAULT)
-    return (int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16))
+def palette_outline_values(palette, key):
+    """Effective outline colour and width for one material slot; legacy palettes stay shared."""
+    palette = palette or {}
+    colors = palette.get("outlines")
+    raw = colors.get(key) if isinstance(colors, dict) and key in colors else palette.get("outline")
+    h = norm_hex_rgb(raw, OUTLINE_DEFAULT)
+    rgb = (int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16))
+    widths = palette.get("outline_pcts")
+    if isinstance(widths, dict) and key in widths:
+        return rgb, norm_outline_pct(widths.get(key))
+    if palette.get("outline_pct") is not None:
+        return rgb, norm_outline_pct(palette.get("outline_pct"))
+    return rgb, None
 
 
-def effective_outline_pct(shape, palette):
-    """描边宽度：配色若保存了它就用配色的；否则用形状自己的（旧配色/内置配色没有该字段）。"""
-    if isinstance(palette, dict) and palette.get("outline_pct") is not None:
+def _outline_rgb(palette, key=None):
+    return palette_outline_values(palette, key)[0]
+
+
+def effective_outline_pct(shape, palette, key=None):
+    """Per-slot palette width wins, then legacy palette width, then the shape's per-slot/global width."""
+    shape = shape or {}
+    if key is not None and isinstance(palette, dict):
+        rgb, width = palette_outline_values(palette, key)
+        if width is not None:
+            return width
+    elif isinstance(palette, dict) and palette.get("outline_pct") is not None:
         return norm_outline_pct(palette.get("outline_pct"))
-    return norm_outline_pct((shape or {}).get("outline_pct", 0.0))
+    if key is not None and isinstance(shape.get("outline_pcts"), dict):
+        return norm_outline_pct(shape["outline_pcts"].get(key, shape.get("outline_pct", 0.0)))
+    return norm_outline_pct(shape.get("outline_pct", 0.0))
 
 
 def _render_builtin_mask(mask, rgb, outline_rgb, alpha, pct):
@@ -1330,19 +1392,18 @@ def _render_builtin_mask(mask, rgb, outline_rgb, alpha, pct):
 
 def render_tap_image(shape, palette, typ, which="tap"):
     """渲染一个 Tap/H 目标（Tap 1/2/S 或 H 1H/2H/SH → typ 为 1/2/S）。"""
+    key = typ if which == "tap" else typ + "H"
     if shape.get("builtin"):
         mask_name = shape.get("tap_mask") if which == "tap" else shape.get("head_mask")
         if not mask_name:
             return None
-        key = typ if which == "tap" else typ + "H"
-        return _render_builtin_mask(load_mask(mask_name), _fill_rgb(palette, key), _outline_rgb(palette),
-                                    _fill_alpha(palette, key), effective_outline_pct(shape, palette))
-    key = typ if which == "tap" else typ + "H"
+        return _render_builtin_mask(load_mask(mask_name), _fill_rgb(palette, key), _outline_rgb(palette, key),
+                                    _fill_alpha(palette, key), effective_outline_pct(shape, palette, key))
     recipe = ((shape.get("taps") if which == "tap" else shape.get("heads")) or {}).get(typ)
     if recipe is None:
         return None
-    return render_recipe(recipe, _fill_rgb(palette, key), _outline_rgb(palette),
-                         _fill_alpha(palette, key), effective_outline_pct(shape, palette))
+    return render_recipe(recipe, _fill_rgb(palette, key), _outline_rgb(palette, key),
+                         _fill_alpha(palette, key), effective_outline_pct(shape, palette, key))
 
 
 def _ln_base_mask(shape):
@@ -1406,13 +1467,13 @@ def render_ln_head(shape, palette, typ):
             mask[:, :left] = 0
             mask[:, left + visible:] = 0
         # H 蒙版均已是 237 宽画布；直接上色
-        return _render_builtin_mask(mask, _fill_rgb(palette, key), _outline_rgb(palette),
-                                    _fill_alpha(palette, key), effective_outline_pct(shape, palette))
+        return _render_builtin_mask(mask, _fill_rgb(palette, key), _outline_rgb(palette, key),
+                                    _fill_alpha(palette, key), effective_outline_pct(shape, palette, key))
     recipe = (shape.get("heads") or {}).get(typ)
     if recipe is None:
         return None
-    return render_recipe(recipe, _fill_rgb(palette, key), _outline_rgb(palette),
-                         _fill_alpha(palette, key), effective_outline_pct(shape, palette))
+    return render_recipe(recipe, _fill_rgb(palette, key), _outline_rgb(palette, key),
+                         _fill_alpha(palette, key), effective_outline_pct(shape, palette, key))
 
 
 # --------------------------------------------------------------------------- #
@@ -1811,7 +1872,8 @@ def preview_overrides(root, out_dir, tap_shape=None, ln_shape=None,
     # Resolve LN heads first: when LN supplies H for a type, the Tap H render
     # would be completely overwritten and must not be rendered or written.
     def colour_sig(palette, key):
-        return ((palette.get("colors") or {}).get(key), palette.get("outline"), palette.get("outline_pct"))
+        return ((palette.get("colors") or {}).get(key), palette.get("outline"), palette.get("outline_pct"),
+                palette.get("outlines"), palette.get("outline_pcts"))
 
     ln_head_types = set()
     if ln_shape and ln_palette:

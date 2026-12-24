@@ -72,8 +72,8 @@ class NotesTab(ttk.Frame):
         self.bind("<Configure>", _fit_notes_wrap, add="+")
 
         # ① 配色（一套 9 槽，同时作用于 Tap + LN） #
-        qf = tk.LabelFrame(self, text=_tr("① 配色 — 9 槽颜色 + 共享描边",
-                                          "① Palette — 9 colours + shared outline"))
+        qf = tk.LabelFrame(self, text=_tr("① 配色 — 9 槽颜色 + 逐素材描边",
+                                          "① Palette — 9 colours + per-material outline"))
         qf.pack(fill="x", padx=12, pady=(4, 3))
         quick_wrap = tk.Frame(qf)
         quick_wrap.pack(fill="x", padx=6, pady=(3, 1))
@@ -331,9 +331,8 @@ class NotesTab(ttk.Frame):
         for p in self._palettes:
             if (all(ns.norm_hex_rgba((p.get("colors") or {}).get(k), "#ffffffff") ==
                     ns.norm_hex_rgba((pal.get("colors") or {}).get(k), "#ffffffff") for k in ns.COLOR_KEYS)
-                    and ns.norm_hex_rgb(p.get("outline"), ns.OUTLINE_DEFAULT) ==
-                    ns.norm_hex_rgb(pal.get("outline"), ns.OUTLINE_DEFAULT)
-                    and ns.norm_outline_pct(p.get("outline_pct")) == ns.norm_outline_pct(pal.get("outline_pct"))):
+                    and all(ns.palette_outline_values(p, k) == ns.palette_outline_values(pal, k)
+                            for k in ns.COLOR_KEYS)):
                 return p["id"]
         return None
 
@@ -784,7 +783,9 @@ class NotesTab(ttk.Frame):
                     parts[side] = ["raw", c.get("shape"),
                                    (c.get("palette") or {}).get("colors"),
                                    (c.get("palette") or {}).get("outline"),
-                                   (c.get("palette") or {}).get("outline_pct")]
+                                   (c.get("palette") or {}).get("outline_pct"),
+                                   (c.get("palette") or {}).get("outlines"),
+                                   (c.get("palette") or {}).get("outline_pcts")]
                 key = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str)
 
             def build(sub):
@@ -1259,7 +1260,9 @@ class NotesTab(ttk.Frame):
             name = data.get("name") or os.path.splitext(os.path.basename(p))[0]
             entry = ns.save_custom_palette(self.app.output_root, name, colors,
                                            outline=data.get("outline", "#ffffff"),
-                                           outline_pct=data.get("outline_pct"))
+                                           outline_pct=data.get("outline_pct"),
+                                           outlines=data.get("outlines") if isinstance(data.get("outlines"), dict) else None,
+                                           outline_pcts=data.get("outline_pcts") if isinstance(data.get("outline_pcts"), dict) else None)
         except Exception as e:
             messagebox.showerror(_tr("导入配色失败", "Import palette failed"), str(e))
             return
@@ -1282,6 +1285,9 @@ class NotesTab(ttk.Frame):
             out = {"name": pal["name"], "colors": pal["colors"], "outline": pal.get("outline", "#ffffff")}
             if pal.get("outline_pct") is not None:
                 out["outline_pct"] = pal["outline_pct"]
+            for field in ("outlines", "outline_pcts"):
+                if isinstance(pal.get(field), dict):
+                    out[field] = pal[field]
             with open(p, "w", encoding="utf-8") as f:
                 json.dump(out, f, indent=2, ensure_ascii=False)
         except Exception as e:
@@ -1310,8 +1316,10 @@ class NotesTab(ttk.Frame):
             pal = ((t or {}).get("palette") or (l or {}).get("palette") or {})
             pal_name = "NoteStudio"
             for p in ns.all_palettes(st):
-                if (p["colors"] == pal.get("colors") and p.get("outline") == pal.get("outline")
-                        and ns.norm_outline_pct(p.get("outline_pct")) == ns.norm_outline_pct(pal.get("outline_pct"))):
+                if (all(ns.norm_hex_rgba((p.get("colors") or {}).get(k), "#ffffffff") ==
+                        ns.norm_hex_rgba((pal.get("colors") or {}).get(k), "#ffffffff") for k in ns.COLOR_KEYS)
+                        and all(ns.palette_outline_values(p, k) == ns.palette_outline_values(pal, k)
+                                for k in ns.COLOR_KEYS)):
                     pal_name = p["name"]; break
             return {"palette": pal_name,
                     "tap": (t.get("shape") or {}).get("name") if t else None,

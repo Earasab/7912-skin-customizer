@@ -560,7 +560,7 @@ def apply_hit(root, key, params):
         return 0
     ensure_group_orig(root, "hit")
     rgb = _rgb_from_params(params)
-    alpha = float((params or {}).get("alpha", 1.0))
+    alpha = float((params or {}).get("alpha", 0.75))
     scale = float((params or {}).get("scale", 100.0))
     n = 0
     for fn in files:
@@ -613,8 +613,9 @@ def preview_image(root, group, fn=None, params=None):
         fn = files[0]
     scale = float((params or {}).get("scale", 100.0))
     im = _load_orig(root, group, fn).convert("RGBA")
+    default_alpha = 0.75 if group == "hit" else 1.0
     return apply_transform(im, rgb=_rgb_from_params(params),
-                           alpha=float((params or {}).get("alpha", 1.0)), scale=scale)
+                           alpha=float((params or {}).get("alpha", default_alpha)), scale=scale)
 
 
 # --------------------------------------------------------------------------- #

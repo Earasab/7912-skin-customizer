@@ -124,6 +124,7 @@ try:
     check(tw._note_btns["1L"].cget("bg") == "#1565c0" and tw._note_btns["1"].cget("bg") != "#1565c0", "highlight moves from cell 1 to 1L")
     tw._note_select_cell("2H"); app.update()
     check(tw._note_btns["2H"].cget("bg") == "#1565c0" and tw._note_btns["1L"].cget("bg") != "#1565c0" and tw._note_cell == "2H", "highlight moves to 2H and target cell follows")
+    tw._note_select_cell("1"); app.update()
     ws.designer.outline_pct.set("5"); ws.designer.outline_color = "#ff00aa"
     old_ask = ndui.simpledialog.askstring; ndui.simpledialog.askstring = lambda *a, **k: "Outline Five"
     try:

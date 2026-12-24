@@ -75,6 +75,39 @@ def colors_from_palette(palette):
     return out
 
 
+def _visible_average_rgb(path):
+    """Alpha-weighted mean RGB of the visible pixels in one rendered Tap image."""
+    try:
+        with Image.open(path) as raw:
+            data = raw.convert("RGBA").tobytes()
+    except (OSError, ValueError):
+        return None
+    red = green = blue = weight = 0
+    for pos in range(0, len(data), 4):
+        alpha = data[pos + 3]
+        if not alpha:
+            continue
+        red += data[pos] * alpha
+        green += data[pos + 1] * alpha
+        blue += data[pos + 2] * alpha
+        weight += alpha
+    if not weight:
+        return None
+    return tuple((total + weight // 2) // weight for total in (red, green, blue))
+
+
+def colors_from_fixed_art(root, fid):
+    """Representative RGB for the applied Tap 1/2/S artwork of a fixed special scheme."""
+    out = {}
+    for typ in TAP_TYPES:
+        path = os.path.join(root, *ns.RENDER_DIR.split("/"), fid, ns.NOTE_BASE[typ] + ".png")
+        rgb = _visible_average_rgb(path)
+        if rgb is None:
+            return None
+        out[typ] = rgb
+    return out
+
+
 def current_tap_colors(root):
     """当前已应用的 Tap 配色 RGB（1/2/S）。不看 LN 的 H 颜色。"""
     state = ns.load_state(root)
@@ -83,7 +116,41 @@ def current_tap_colors(root):
         out = colors_from_palette((half or {}).get("palette"))
         if out:
             return out
+    applied = state.get("applied") or {}
+    fixed_ids = {f.get("id") for f in ns.all_fixed_schemes(state)}
+    for side in ("tap", "ln"):
+        fid = applied.get(side)
+        if fid in fixed_ids:
+            out = colors_from_fixed_art(root, fid)
+            if out:
+                return out
     return None
+
+
+def applied_colours_need_sync(root):
+    """Whether the active skin.ini still stores RGB that differs from the applied Tap colours."""
+    colors = current_tap_colors(root)
+    if not colors:
+        return False
+    path = os.path.join(root, "skin.ini")
+    if not os.path.isfile(path):
+        return False
+    try:
+        ini = SkinIni.load(path)
+        mode_4k = cc.mode_for_ini(ini)
+        for sec in ini.mania_sections():
+            k = _keys(sec)
+            if not k:
+                continue
+            types = _column_types(k, mode_4k)
+            for i, typ in enumerate(types):
+                raw = sec.get("ColourLight%d" % (i + 1))
+                got = _rgba(raw)[:3] if raw else DEFAULT_RGB
+                if got != colors.get(str(typ)):
+                    return True
+    except Exception:
+        return False
+    return False
 
 
 def colors_from_active_ini(root):
@@ -320,6 +387,9 @@ def sync_for_judge_mode(root, mode, dry_run=False):
         target = int(round(saved * 255.0))
     else:
         return {"ok": True, "mode": mode, "written": []}
+    colors = current_tap_colors(root)
+    if colors:
+        return apply_stage_light(root, saved, colors, mode=mode, dry_run=dry_run)
     baked_written = _write_baked_stage_light(root, target)
     changed = False
     for sec in ini.mania_sections():

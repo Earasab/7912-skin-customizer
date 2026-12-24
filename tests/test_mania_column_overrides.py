@@ -30,11 +30,13 @@ class ManiaColumnOverrides(unittest.TestCase):
         self.assertEqual(int(_choice(vals.get("NoteBodyStyle2"), style)), 2)
         self.assertEqual(int(_choice(vals.get("NoteBodyStyle3"), style)), 1)
 
-    def test_combo_default_is_25_percent_and_hit_stays_100(self):
+    def test_combo_default_is_25_percent_and_hit_defaults_to_75_percent(self):
         self.assertEqual(sc.TweaksTab._default_combo_params()["alpha"], 0.25)
-        self.assertEqual(sc.TweaksTab._default_hit_params()["alpha"], 1.0)
+        self.assertEqual(sc.TweaksTab._default_hit_params()["alpha"], 0.75)
         self.assertTrue(sc.TweaksTab._is_default_combo({"color": "#ffffff", "alpha": 0.25, "scale": 100.0}))
         self.assertFalse(sc.TweaksTab._is_default_combo({"color": "#ffffff", "alpha": 1.0, "scale": 100.0}))
+        self.assertTrue(sc.TweaksTab._is_default_hit({"color": "#ffffff", "alpha": 0.75, "scale": 100.0}))
+        self.assertFalse(sc.TweaksTab._is_default_hit({"color": "#ffffff", "alpha": 1.0, "scale": 100.0}))
 
     def test_every_listed_parameter_has_chinese_and_english_help(self):
         for _group, fields in sc.SkinEditorTab.PARAM_GROUPS:
