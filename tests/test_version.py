@@ -10,16 +10,16 @@ from data import diagnostics, i18n
 
 
 class VersionTests(unittest.TestCase):
-    def test_current_version_is_pep440_internal_dev3(self):
-        self.assertEqual(sc.__version__, "1.5.0b1.dev3")
-        self.assertEqual(diagnostics._versions()["customizer"], "1.5.0b1.dev3")
+    def test_current_version_is_pep440_internal_dev4(self):
+        self.assertEqual(sc.__version__, "1.5.0b1.dev4")
+        self.assertEqual(diagnostics._versions()["customizer"], "1.5.0b1.dev4")
 
     def test_window_title_shows_release_version_in_both_languages(self):
-        key = "7912 Skin Customizer — 1.5.0b1.dev3"
+        key = "7912 Skin Customizer — 1.5.0b1.dev4"
         self.assertEqual(i18n.t(key), key)
         i18n.set_lang("zh")
         try:
-            self.assertEqual(i18n.t(key), "7912 皮肤定制器 — 1.5.0b1.dev3")
+            self.assertEqual(i18n.t(key), "7912 皮肤定制器 — 1.5.0b1.dev4")
         finally:
             i18n.set_lang("en")
 
