@@ -1408,36 +1408,38 @@ class SkinPreview:
                           sx + screen_w - hud_right, sy + 10 / 1.6 * scale,
                           "right", score_h, score_overlap, tag="score-0")
 
-        # score-percent（按 osu!lazer 的实际渲染，而不是“按屏幕动态居中”）：
-        #   lazer 的 LegacySpriteText 把准确率文本里的 '%' 映射到 score-percent 贴图
-        #   （LegacyGlyphStore: '%' -> "percent"）；它只是紧跟在数字后的一个字形：
-        #   - 大小 = 贴图 1x 逻辑尺寸 × 准确率计数器缩放（LegacyAccuracyCounter.Scale
-        #     = 0.6 × 0.96）；@2x 已在 _open_skin_image 里折半；
-        #   - 整个“数字 + %”以 TopRight 锚点右对齐，右边距 17（x768 基准，÷1.6 换到
-        #     x480 预览）；数字紧贴 % 左侧，间距 = -ScoreOverlap；
-        #   - 所以宽透明长条（middle）就按自己的固有宽度把准确率数字往左顶——它不会
-        #     随画面比例拉伸/居中；画面比例只影响预览屏幕的宽度（sx/screen_w）。
-        # 为和预览里分数数字（按 1x 显示）保持一致，准确率相对其缩放取 0.6（= 0.576/0.96）。
-        ACC_REL = 0.6
-        acc_right = sx + screen_w - 17 / 1.6 * scale    # lazer: Margin.Horizontal = 17
+        # score-percent 是紧跟在准确率数字后的一个字形（% 图标；middle 用它生成透明宽条）。
+        # 原始可见 % 图标按 lazer 的右对齐 HUD 近似；软件动态生成的 middle 则以 stable
+        # 模型（缩放 0.576、右边距 10）决定数字位置，预览定位必须与生成器使用同一组常数，
+        # 否则透明条宽度虽然正确，演示文字仍会被右侧锚点推到面板中轴左边。
         if "score-percent" in self.asset_overrides:
             sp_img = self.asset_overrides["score-percent"]
         else:
             sp_path = self._img_path_exact("score-percent")
             sp_img = self._open_img_or_none(sp_path) if sp_path else None
+        middle_bar = False
+        if sp_img is not None:
+            try:
+                middle_bar = sp_img.convert("RGBA").getchannel("A").getbbox() is None
+            except Exception:
+                pass
+        acc_rel = 0.576 if middle_bar else 0.6
+        acc_margin = 10.0 if middle_bar else 17.0
+        acc_right = sx + screen_w - acc_margin / 1.6 * scale
         sp_w = 0.0
         sp_photo = None
         if sp_img is not None and sp_img.size[0] > 0 and sp_img.size[1] > 0:
-            sp_w = sp_img.size[0] * ACC_REL / 1.6 * scale
-            sp_h = max(1, int(round(sp_img.size[1] * ACC_REL / 1.6 * scale)))
+            sp_w = sp_img.size[0] * acc_rel / 1.6 * scale
+            sp_h = max(1, int(round(sp_img.size[1] * acc_rel / 1.6 * scale)))
             sp_photo = self._photo(sp_img, max(1, int(round(sp_w))), sp_h)
-        acc_h = score_h * ACC_REL
+        acc_h = score_h * acc_rel
         acc_y = sy + 60 / 1.6 * scale
         if sp_photo is not None:
             self.canvas.create_image(acc_right, acc_y, image=sp_photo,
                                      anchor="ne", tags=("pick:score-percent",))
-        # 数字在 % 字形左侧；lazer 的 Spacing = -ScoreOverlap（这里 overlap 已换算成预览像素）
-        acc_x = acc_right - sp_w + score_overlap
+        # middle follows the stable generator: digits end where the transparent bar starts,
+        # with -ScoreOverlap only between digit glyphs. Visible % keeps the lazer-like gap.
+        acc_x = acc_right - sp_w + (0.0 if middle_bar else score_overlap)
         self._draw_number(self.acc_text, score_prefix, acc_x, acc_y,
                           "right", acc_h, score_overlap, tag="score-0")
 
