@@ -48,7 +48,7 @@ try:
     pt=app.tab_preset; pt._open_editor(None); app.update(); time.sleep(.15); app.update()
     dlg=next(w for w in walk(app) if w.winfo_class()=="Toplevel")
     cbs=[w for w in walk(dlg) if w.winfo_class()=="Checkbutton"]; titles=[txt(w) for w in cbs]
-    check(titles==["note 方案",".ini 编辑器","百分比","选择模组","贴图调整"], "zh preset dialog category labels match tabs: %r" % titles)
+    check(titles==["Note 方案",".ini 编辑器","百分比","选择模组","贴图调整"], "zh preset dialog category labels match tabs: %r" % titles)
     # value labels are the labels to the right of each checkbutton inside its row
     vals=[]
     for cb in cbs:
@@ -63,7 +63,7 @@ try:
     for old in ("current root skin.ini","Simple version","middle","tap=Tap-","ln=LN-"):
         check(old not in allv, "no leftover untranslated value %r" % old)
     # details summary
-    summ=sc.preset_summary(pt.presets[0]); check("note 方案:" in summ and ".ini 编辑器:" in summ and "百分比:" in summ and "选择模组:" in summ and "贴图调整:" in summ, "details summary categories also localized: %r" % summ.splitlines()[:5])
+    summ=sc.preset_summary(pt.presets[0]); check("Note 方案:" in summ and ".ini 编辑器:" in summ and "百分比:" in summ and "选择模组:" in summ and "贴图调整:" in summ, "details summary categories also localized: %r" % summ.splitlines()[:5])
     dlg.destroy(); app.update()
     print('== 3. 设置切换语言：不白屏，全部页签/预设对话框双语正确 ==')
     def switch(label):
@@ -87,7 +87,7 @@ try:
     check(vals2[1]=="current root skin.ini" and vals2[2]=="Middle (wide transparent bar)" and vals2[3]=="Simple version" and vals2[4].startswith("Stage light "), "en preset values localized correctly: %r" % vals2)
     check(vals2[0].startswith("[") and "Tap=" in vals2[0] and "LN=" in vals2[0] and ", " in vals2[0], "en notes value uses English separator: %r" % vals2[0])
     dlg2.destroy(); app.update()
-    before_err=len(errs); tabs=switch("中文"); check(tabs==["预设","note 方案",".ini 编辑器","贴图调整","操作日志"] and len(errs)==before_err and app.notebook.winfo_ismapped(), "second switch back to Chinese works with no errors and full tabs")
+    before_err=len(errs); tabs=switch("中文"); check(tabs==["预设","Note 方案",".ini 编辑器","贴图调整","操作日志"] and len(errs)==before_err and app.notebook.winfo_ismapped(), "second switch back to Chinese works with no errors and full tabs")
     app.notebook.select(app.tab_notes); app.update(); ws3=app.tab_notes; ws3.show_notes(); app.update(); time.sleep(.25); app.update()
     check(any(txt(w)=="预设 Note 方案" for w in labels_in(ws3.notes)) and ws3.preview_canvas.winfo_ismapped(), "Notes page after second rebuild shows renamed heading + preview")
     print('callback errors:',len(errs)); [print(e[:900]) for e in errs[:2]]

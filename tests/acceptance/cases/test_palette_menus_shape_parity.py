@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path as _Path
-"""配色操作归并 + 去掉新建配色；形状补齐 当前形状(重命名/删除) + 导入导出；顶层标签 note 方案。"""
+"""配色操作归并 + 去掉新建配色；形状补齐 当前形状(重命名/删除) + 导入导出；顶层标签 Note 方案。"""
 import os, shutil, sys, tempfile, time, json
 D = str(_Path(__file__).resolve().parents[3]); R = str(_Path(__file__).resolve().parents[4])
 sys.path.insert(0, D)
@@ -37,7 +37,9 @@ try:
 
     print("== 1. 顶层标签与配色操作菜单 ==")
     tabs = [app.notebook.tab(i, "text") for i in range(app.notebook.index("end"))]
-    check(tabs[1] == "note 方案" and tabs == ["预设", "note 方案", ".ini 编辑器", "贴图调整", "操作日志"], "top-level Notes tab is renamed to note 方案: %r" % tabs)
+    check(tabs[1] == "Note 方案" and tabs == ["预设", "Note 方案", ".ini 编辑器", "贴图调整", "操作日志"], "top-level Notes tab is renamed to Note 方案: %r" % tabs)
+    sub_tabs = [ws.nb.tab(i, "text") for i in range(ws.nb.index("end"))]
+    check(sub_tabs == ["预设 Note 方案", "自定义 Note 方案"], "Note uses title-case Note consistently in both sub-tabs: %r" % sub_tabs)
     mbs = [w for w in walk(t) if w.winfo_class() == "Menubutton"]
     mbt = {m.cget("text"): m for m in mbs}
     check("当前配色… ▾" not in mbt and "当前形状… ▾" not in mbt and "导入导出 ▾" in mbt and "更多配色… ▾" not in mbt, "palette/shape toolbars no longer carry Current… dropdown buttons; only Import / Export remains")

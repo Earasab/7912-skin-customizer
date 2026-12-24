@@ -57,7 +57,7 @@ try:
     snap=app.snapshot_selection(); check(snap.get("texture_tweaks") is True and "舞台灯光 50%" in snap.get("texture_tweaks_summary",""), "snapshot_selection exposes Texture tweaks summary: %r" % snap.get("texture_tweaks_summary"))
     pt._open_editor(None); app.update(); dlg=toplevels(app)[0]; app.update(); cbs=checkbuttons(dlg); titles=[str(c.cget("text")) for c in cbs]; labels=[str(w.cget("text")) for w in walk(dlg) if w.winfo_class()=="Label"]
     print('   checkboxes:',titles)
-    check(titles == ["note 方案",".ini 编辑器","百分比","选择模组","贴图调整"], "preset editor now has five categories matching the tab names: %r" % titles)
+    check(titles == ["Note 方案",".ini 编辑器","百分比","选择模组","贴图调整"], "preset editor now has five categories matching the tab names: %r" % titles)
     check(any("舞台灯光 50%" in s for s in labels), "贴图调整 value label shows current Combo/Hit/stage light summary (舞台灯光 50%%)")
     txt_cb=next(c for c in cbs if str(c.cget("text"))=="贴图调整"); check(dlg.getvar(str(txt_cb.cget("variable"))) is True or str(dlg.getvar(str(txt_cb.cget("variable"))))=="1", "贴图调整 is ticked by default because stage light tweak exists")
     pt_labels=[str(w.cget("text")) for w in walk(pt) if w.winfo_class()=="Label"]
@@ -83,7 +83,7 @@ try:
     check(m2c.get("texture_tweaks") is False and "stage_light" not in t2c and "note_studio" in t2c, "re-unticking removes texture keys while preserving note_studio")
 
     print("== 3. 只勾“贴图调整”的新预设：只保存贴图数据；只恢复贴图调整、不动 Notes 状态 ==")
-    pt._open_editor(None); app.update(); dlg=toplevels(app)[0]; app.update(); dialog_save(app,"TextureOnly",uncheck=("note 方案",".ini 编辑器","百分比","选择模组")); m3=next(p for p in pt.presets if p.get("name")=="TextureOnly"); d3=m3["dir"]
+    pt._open_editor(None); app.update(); dlg=toplevels(app)[0]; app.update(); dialog_save(app,"TextureOnly",uncheck=("Note 方案",".ini 编辑器","百分比","选择模组")); m3=next(p for p in pt.presets if p.get("name")=="TextureOnly"); d3=m3["dir"]
     t3=json.load(open(os.path.join(d3,"tweaks","tweaks.json"),encoding="utf-8"))
     check(m3.get("texture_tweaks") is True and m3.get("notes") is None and m3.get("columnwidth") is None and m3.get("score_percent") is None and m3.get("selection_mod") is None, "texture-only preset stores only Texture tweaks category")
     check(set(t3.keys())=={"stage_light"}, "texture-only snapshot contains only stage_light (no note_studio): %r" % sorted(t3.keys()))

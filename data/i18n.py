@@ -15,10 +15,10 @@ _LANG = "en"
 
 _ZH = {
     # ---- window / tabs ----
-    "7912 Skin Customizer — 1.5.0b2": "7912 皮肤定制器 — 1.5.0b2",
+    "7912 Skin Customizer — 1.5.0b1.dev5": "7912 皮肤定制器 — 1.5.0b1.dev5",
     "Preset": "预设",
     "Notes": "音符",
-    "Note schemes": "note 方案",
+    "Note schemes": "Note 方案",
     "Score Percent": "百分比",
     "Selection Mod": "选择模组",
     ".ini editor": ".ini 编辑器",
@@ -87,7 +87,7 @@ _ZH = {
     "Note schemes, .ini editor, Score Percent, Selection Mod and Texture tweaks.\n"
     "Click \"New preset\" to save. Applying a preset restores only the categories it "
     "contains; the rest stay unchanged.":
-        "预设会保存其他页签当前的固定组合：note 方案、.ini 编辑器、百分比、选择模组、贴图调整。\n"
+        "预设会保存其他页签当前的固定组合：Note 方案、.ini 编辑器、百分比、选择模组、贴图调整。\n"
         "点「新建预设」保存；应用时只恢复预设包含的类别，其余保持原样。",
     "New preset": "新建预设",
     "full snapshot": "整份快照",
@@ -508,7 +508,7 @@ _ZH = {
     "Tap colours:": "Tap 颜色：",
     "Current: ring judgement line — stage light hidden automatically (opacity 0%)": "当前：环形判定线 — 舞台灯光自动隐藏（透明度 0%）",
     "Current: line judgement line — stage light active": "当前：横线判定线 — 舞台灯光生效",
-    "No applied Tap palette was found. Apply a note palette first.": "没有找到当前已应用的 Tap 配色。请先在 note 方案里应用一套配色。",
+    "No applied Tap palette was found. Apply a note palette first.": "没有找到当前已应用的 Tap 配色。请先在 Note 方案里应用一套配色。",
     "Apply stage light": "应用舞台灯光",
     "Stage light applied: ring judgement line hides it automatically (opacity 0%).": "已应用舞台灯光：环形判定线自动隐藏（透明度 0%）。",
     "Stage light applied: Tap colours, opacity %d%%.": "已应用舞台灯光：按 Tap 配色，透明度 %d%%。",

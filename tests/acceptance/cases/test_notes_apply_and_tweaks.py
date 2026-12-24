@@ -49,7 +49,7 @@ try:
 
     print("== 1. 主页面 / Tweaks 五块 ==")
     tabs = [app.notebook.tab(i, "text") for i in range(app.notebook.index("end"))]
-    check(tabs == ["预设", "note 方案", ".ini 编辑器", "贴图调整", "操作日志"], "top-level tabs are 5: %s" % tabs)
+    check(tabs == ["预设", "Note 方案", ".ini 编辑器", "贴图调整", "操作日志"], "top-level tabs are 5: %s" % tabs)
     check(str(app.tab_sp).startswith(str(tw)) and str(app.tab_sm).startswith(str(tw)), "Score Percent & Selection Mod live inside Tweaks (not top-level tabs)")
     check(not hasattr(tw, "_sub") and len(tw._top_host.pack_slaves()) == 2, "Tweaks has no sub-notebook; top host holds the two moved blocks")
     order = tw._content.pack_slaves()

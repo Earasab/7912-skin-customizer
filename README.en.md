@@ -54,7 +54,7 @@ Starting with `1.5.0b1`, releases follow **PEP 440**. GitHub Release tags, asset
 | `1.5.0b1` | First beta prerelease | Ships the complete program ZIP, pure-skin OSK, source code, README files and design notes |
 | **`1.5.0b2`** | Latest public release | Unifies palettes and special schemes as ordinary library records while only shapes keep the built-in geometry-edit distinction; adds asset rename/delete, in-place editing of any palette, the new default palette name Nascent, and fixes the intro hint alignment. Ships the complete program ZIP, pure-skin OSK, source code, all bilingual docs |
 
-Version order is release order. Only versions explicitly designated for publication are uploaded as public Releases. Unreleased builds after `1.5.0b1` used the internal names `1.5.0b1.dev1`…`1.5.0b1.dev4` and got no separate public Release. The current source and latest public release are both `1.5.0b2`. Earlier `dev` versions are preserved only as source snapshots or historical backups and are not being repacked as EXEs.
+Version order is release order. Only versions explicitly designated for publication are uploaded as public Releases. Unreleased builds after `1.5.0b1` used the internal names `1.5.0b1.dev1`…`1.5.0b1.dev4` and got no separate public Release. The latest public release is `1.5.0b2`; later unpublished internal changes continue with internal names such as `1.5.0b1.dev5`. Earlier `dev` versions are preserved only as source snapshots or historical backups and are not being repacked as EXEs.
 
 ## Source, authorship and documentation
 

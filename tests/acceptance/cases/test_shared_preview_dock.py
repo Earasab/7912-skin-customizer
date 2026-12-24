@@ -37,7 +37,7 @@ try:
     labels = [str(w.cget("text")) for w in walk(app) if w.winfo_class() in ("Label", "TLabelframe", "Labelframe") and w.keys() and "text" in w.keys()]
     check(not any("大预览" in s or "Big preview" in s or "7K，共用" in s for s in labels), "obsolete big-preview / fixed-7K heading is gone")
     check(not any("其他调整项见" in s for s in labels), "obsolete 'other adjustments are on Tweaks' footer is gone")
-    for name, tab in (("预设", app.tab_preset), ("note 方案", ws), (".ini 编辑器", ink), ("贴图调整", tw), ("操作日志", app.tab_log)):
+    for name, tab in (("预设", app.tab_preset), ("Note 方案", ws), (".ini 编辑器", ink), ("贴图调整", tw), ("操作日志", app.tab_log)):
         app.notebook.select(tab); settle(app, .38)
         check(app.notebook.index("current") >= 0 and canvas.winfo_ismapped() and app._preview_pane.winfo_ismapped() and canvas.winfo_width() >= 240 and len(canvas.find_all()) > 20, "%s: dock stays visible beside the active tab, canvas %dx%d with live content" % (name, canvas.winfo_width(), canvas.winfo_height()))
 
@@ -87,7 +87,7 @@ try:
     print("== 7. 最小窗口 1024×680：右侧仍常驻，左侧主要页至少保留其可用宽度 ==")
     app.geometry("1024x680+10+10"); settle(app, .9)
     check(app.winfo_width() == 1024 and canvas.winfo_width() >= 235 and app._preview_pane.winfo_ismapped(), "at 1024×680 the dock remains visible with a usable canvas: %dx%d" % (canvas.winfo_width(), canvas.winfo_height()))
-    for name, tab in (("预设", app.tab_preset), ("贴图调整", tw), ("note 方案", ws), (".ini 编辑器", ink)):
+    for name, tab in (("预设", app.tab_preset), ("贴图调整", tw), ("Note 方案", ws), (".ini 编辑器", ink)):
         app.notebook.select(tab); settle(app, .3)
         check(tab.winfo_width() >= min(746, app.notebook.winfo_width()) if name in ("预设", "贴图调整") else tab.winfo_width() >= 700, "%s keeps working width beside dock: %d×%d" % (name, tab.winfo_width(), tab.winfo_height()))
 finally:
