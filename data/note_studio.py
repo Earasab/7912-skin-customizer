@@ -420,7 +420,9 @@ def percy_tail_preview(palette, throw_px, rows=PERCY_PREVIEW_ROWS,
 # --------------------------------------------------------------------------- #
 def _empty_state():
     return {"custom_palettes": {}, "custom_shapes": {}, "schemes": [],
-            "fixed_schemes": [], "applied": {}, "palette_aliases": {}}
+            "fixed_schemes": [], "applied": {}, "palette_aliases": {},
+            "shape_aliases": {}, "fixed_aliases": {},
+            "deleted_builtin_palettes": [], "deleted_builtin_shapes": [], "deleted_builtin_fixed": []}
 
 
 def norm_percy_throw(value, default=PERCY_DEFAULT_THROW):
@@ -446,9 +448,18 @@ def load_state(root):
         out["fixed_schemes"] = list(st["fixed_schemes"])
     if isinstance(st.get("applied"), dict):
         out["applied"] = dict(st["applied"])
-    if isinstance(st.get("palette_aliases"), dict):
-        out["palette_aliases"] = {pid: name.strip() for pid, name in st["palette_aliases"].items()
-                                  if pid in BUILTIN_PALETTES and isinstance(name, str) and name.strip()}
+    for key, builtin_ids in (("palette_aliases", BUILTIN_PALETTES), ("shape_aliases", BUILTIN_SHAPES),
+                             ("fixed_aliases", BUILTIN_FIXED)):
+        raw = st.get(key)
+        if isinstance(raw, dict):
+            out[key] = {bid: name.strip() for bid, name in raw.items()
+                        if bid in builtin_ids and isinstance(name, str) and name.strip()}
+    for key, builtin_ids in (("deleted_builtin_palettes", BUILTIN_PALETTES),
+                             ("deleted_builtin_shapes", BUILTIN_SHAPES),
+                             ("deleted_builtin_fixed", BUILTIN_FIXED)):
+        raw = st.get(key)
+        if isinstance(raw, list):
+            out[key] = [bid for bid in builtin_ids if bid in raw]
     if "percy_throw_px" in st:
         out["percy_throw_px"] = norm_percy_throw(st.get("percy_throw_px"))
     return out
@@ -457,15 +468,17 @@ def load_state(root):
 def save_state(root, state):
     d = _tw.load_tweaks(root)
     keep = _empty_state()
-    for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes", "applied", "palette_aliases"):
+    for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes", "applied", "palette_aliases",
+              "shape_aliases", "fixed_aliases", "deleted_builtin_palettes", "deleted_builtin_shapes", "deleted_builtin_fixed"):
         v = state.get(k)
         if v:
             keep[k] = v
     px = norm_percy_throw(state.get("percy_throw_px"))
     if px != PERCY_DEFAULT_THROW:
         keep["percy_throw_px"] = px
-    if any(keep.get(k) for k in ("custom_palettes", "custom_shapes", "schemes",
-                                  "fixed_schemes", "applied", "palette_aliases")) or keep.get("percy_throw_px") is not None:
+    if any(keep.get(k) for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes", "applied",
+                                  "palette_aliases", "shape_aliases", "fixed_aliases", "deleted_builtin_palettes",
+                                  "deleted_builtin_shapes", "deleted_builtin_fixed")) or keep.get("percy_throw_px") is not None:
         d[STATE_KEY] = keep
     else:
         d.pop(STATE_KEY, None)
@@ -526,14 +539,15 @@ def _builtin_palette_desc(state, pid):
 
 
 def all_palettes(state):
-    out = [_builtin_palette_desc(state, pid) for pid in ("monochrome", "pastel", "vivid")]
+    deleted = set(state.get("deleted_builtin_palettes") or [])
+    out = [_builtin_palette_desc(state, pid) for pid in ("monochrome", "pastel", "vivid") if pid not in deleted]
     for pid in sorted(state.get("custom_palettes") or {}):
         out.append(_palette_desc(state["custom_palettes"][pid]))
     return out
 
 
 def palette_by_id(state, pid):
-    if not pid:
+    if not pid or pid in (state.get("deleted_builtin_palettes") or []):
         return None
     if pid in BUILTIN_PALETTES:
         return _builtin_palette_desc(state, pid)
@@ -590,9 +604,15 @@ def update_custom_palette(root, pid, colors, outline=OUTLINE_DEFAULT, outline_pc
 
 
 def delete_custom_palette(root, pid):
+    """Delete a custom palette, or hide a built-in one from this skin's library."""
     state = load_state(root)
     if pid in BUILTIN_PALETTES:
-        return False
+        if pid in state["deleted_builtin_palettes"]:
+            return False
+        state["deleted_builtin_palettes"].append(pid)
+        state["palette_aliases"].pop(pid, None)
+        save_state(root, state)
+        return True
     if pid in state["custom_palettes"]:
         state["custom_palettes"].pop(pid, None)
         save_state(root, state)
@@ -601,16 +621,18 @@ def delete_custom_palette(root, pid):
 
 
 def rename_palette(root, pid, name):
-    """Rename a custom palette, or give a built-in palette a display alias.
+    """Rename a custom palette, or give a visible built-in palette a display alias.
 
     Built-in colours and IDs never change. Related internal scheme labels
-    follow the display name; typing a built-in's original name removes its alias.
+    follow the display name; typing a built-in's original name restores its alias.
     """
     state = load_state(root)
     nm = (name or "").strip()
     if not nm:
         raise ValueError("Palette name cannot be empty.")
     builtin = pid in BUILTIN_PALETTES
+    if builtin and pid in state["deleted_builtin_palettes"]:
+        raise ValueError("Palette not found.")
     if builtin:
         p = copy.deepcopy(BUILTIN_PALETTES[pid])
         old_paint = palette_paint_snapshot(p)
@@ -678,8 +700,8 @@ def _palette_colors_from_controls(controls):
 
 def _unique_shape_name(state, name, exclude_name=None):
     name = (name or "").strip() or "Custom Shape"
-    taken = set(BUILTIN_SHAPES) | set(LEGACY_SHAPE_ALIASES)
-    for s in state.get("custom_shapes", {}).values():
+    taken = set(LEGACY_SHAPE_ALIASES)
+    for s in all_tap_shapes(state) + all_ln_shapes(state):
         if s.get("name") != exclude_name:
             taken.add(s.get("name"))
     if name not in taken:
@@ -688,6 +710,24 @@ def _unique_shape_name(state, name, exclude_name=None):
     while "%s (%d)" % (name, i) in taken:
         i += 1
     return "%s (%d)" % (name, i)
+
+
+def _builtin_shape_desc(state, original):
+    s = copy.deepcopy(BUILTIN_SHAPES[original])
+    s["name"] = (state.get("shape_aliases") or {}).get(original, original)
+    s["id"] = original
+    s["builtin"] = True
+    return s
+
+
+def _builtin_shape_name(state, ref):
+    deleted = set(state.get("deleted_builtin_shapes") or [])
+    if ref in BUILTIN_SHAPES and ref not in deleted:
+        return ref
+    for original in BUILTIN_SHAPES:
+        if original not in deleted and _builtin_shape_desc(state, original)["name"] == ref:
+            return original
+    return None
 
 
 def _shape_part(entry, kind):
@@ -711,10 +751,8 @@ def _shape_part(entry, kind):
 
 
 def all_tap_shapes(state):
-    out = []
-    for n in BUILTIN_TAP_SHAPES:
-        s = copy.deepcopy(BUILTIN_SHAPES[n]); s["name"] = n; s["builtin"] = True
-        out.append(s)
+    deleted = set(state.get("deleted_builtin_shapes") or [])
+    out = [_builtin_shape_desc(state, n) for n in BUILTIN_TAP_SHAPES if n not in deleted]
     for sid in sorted(state.get("custom_shapes") or {}):
         s = _shape_part(state["custom_shapes"][sid], "tap")
         if s is not None:
@@ -723,10 +761,8 @@ def all_tap_shapes(state):
 
 
 def all_ln_shapes(state):
-    out = []
-    for n in BUILTIN_LN_SHAPES:
-        s = copy.deepcopy(BUILTIN_SHAPES[n]); s["name"] = n; s["builtin"] = True
-        out.append(s)
+    deleted = set(state.get("deleted_builtin_shapes") or [])
+    out = [_builtin_shape_desc(state, n) for n in BUILTIN_LN_SHAPES if n not in deleted]
     for sid in sorted(state.get("custom_shapes") or {}):
         s = _shape_part(state["custom_shapes"][sid], "ln")
         if s is not None:
@@ -738,11 +774,15 @@ def shape_by_name(state, name, kind=None):
     if not name:
         return None
     name = LEGACY_SHAPE_ALIASES.get(name, name)
-    if name in BUILTIN_SHAPES:
-        s = copy.deepcopy(BUILTIN_SHAPES[name]); s["name"] = name; s["builtin"] = True
-        if kind and s["kind"] != kind:
-            return None
-        return s
+    deleted = set(state.get("deleted_builtin_shapes") or [])
+    for original in BUILTIN_SHAPES:
+        if original in deleted:
+            continue
+        s = _builtin_shape_desc(state, original)
+        if s["name"] == name:
+            if kind and s["kind"] != kind:
+                return None
+            return s
     for s in (state.get("custom_shapes") or {}).values():
         if s.get("name") != name:
             continue
@@ -775,7 +815,14 @@ def save_custom_shape(root, desc):
 
 
 def delete_custom_shape(root, name):
+    """Delete a custom shape, or hide a built-in shape from this skin's library."""
     state = load_state(root)
+    original = _builtin_shape_name(state, name)
+    if original is not None:
+        state["deleted_builtin_shapes"].append(original)
+        state["shape_aliases"].pop(original, None)
+        save_state(root, state)
+        return True
     for sid, s in list((state.get("custom_shapes") or {}).items()):
         if s.get("name") == name or sid == name:
             state["custom_shapes"].pop(sid, None)
@@ -785,10 +832,21 @@ def delete_custom_shape(root, name):
 
 
 def rename_custom_shape(root, shape_ref, name):
-    """重命名一个自定义形状记录（内置形状不可改名）；返回更新后的记录。"""
+    """Rename a custom shape or alias a built-in shape; return the updated record."""
     state = load_state(root)
-    if shape_ref in BUILTIN_SHAPES or shape_ref in LEGACY_SHAPE_ALIASES:
-        raise ValueError("Built-in shapes cannot be renamed.")
+    nm = (name or "").strip()
+    if not nm:
+        raise ValueError("Shape name cannot be empty.")
+    original = _builtin_shape_name(state, shape_ref)
+    if original is not None:
+        old = _builtin_shape_desc(state, original)["name"]
+        new_name = _unique_shape_name(state, nm, exclude_name=old)
+        if new_name == original:
+            state["shape_aliases"].pop(original, None)
+        else:
+            state["shape_aliases"][original] = new_name
+        save_state(root, state)
+        return _builtin_shape_desc(state, original)
     entry = None
     for sid, s in (state.get("custom_shapes") or {}).items():
         if sid == shape_ref or s.get("name") == shape_ref:
@@ -796,9 +854,6 @@ def rename_custom_shape(root, shape_ref, name):
             break
     if entry is None:
         raise ValueError("Shape not found: %r" % (shape_ref,))
-    nm = (name or "").strip()
-    if not nm:
-        raise ValueError("Shape name cannot be empty.")
     entry["name"] = _unique_shape_name(state, nm, exclude_name=entry.get("name"))
     save_state(root, state)
     return copy.deepcopy(entry)
@@ -932,8 +987,17 @@ def shape_has_head(shape):
     return bool(shape.get("has_head"))
 
 
+def _builtin_fixed_desc(state, fid):
+    f = copy.deepcopy(BUILTIN_FIXED[fid])
+    alias = (state.get("fixed_aliases") or {}).get(fid)
+    if alias:
+        f["name"] = alias
+    return f
+
+
 def all_fixed_schemes(state):
-    out = [copy.deepcopy(v) for v in BUILTIN_FIXED.values()]
+    deleted = set(state.get("deleted_builtin_fixed") or [])
+    out = [_builtin_fixed_desc(state, fid) for fid in BUILTIN_FIXED if fid not in deleted]
     for f in state.get("fixed_schemes") or []:
         out.append(copy.deepcopy(f))
     return out
@@ -955,37 +1019,54 @@ def _unique_fixed_name(state, name, exclude_id=None):
 
 
 def rename_fixed_scheme(root, fid, name):
-    """Rename an imported special scheme; built-in artwork is fixed."""
+    """Rename an imported special scheme or alias the visible built-in O2jam entry."""
     state = load_state(root)
-    entry = _custom_fixed_entry(state, fid)
-    if entry is None or entry.get("builtin") or fid in BUILTIN_FIXED:
-        raise ValueError("Built-in special schemes cannot be renamed / 内置专用方案不能重命名。")
     nm = (name or "").strip()
     if not nm:
         raise ValueError("Special scheme name cannot be empty. / 专用方案名称不能为空。")
+    if fid in BUILTIN_FIXED:
+        if fid in state["deleted_builtin_fixed"]:
+            raise ValueError("Special scheme not found / 找不到专用方案。")
+        new_name = _unique_fixed_name(state, nm, exclude_id=fid)
+        if new_name == BUILTIN_FIXED[fid]["name"]:
+            state["fixed_aliases"].pop(fid, None)
+        else:
+            state["fixed_aliases"][fid] = new_name
+        save_state(root, state)
+        return _builtin_fixed_desc(state, fid)
+    entry = _custom_fixed_entry(state, fid)
+    if entry is None:
+        raise ValueError("Special scheme not found / 找不到专用方案。")
     entry["name"] = _unique_fixed_name(state, nm, exclude_id=fid)
     save_state(root, state)
     return copy.deepcopy(entry)
 
 
 def delete_fixed_scheme(root, fid):
-    """Delete an imported special scheme and its copied source artwork.
+    """Delete a special scheme from the library without touching applied output.
 
-    The stable scheme ID is separate from its display name. Already rendered
-    files are left intact so a skin currently using them keeps working.
+    Imported schemes also lose their copied source artwork. The built-in
+    artwork shipped with the program stays on disk, but disappears from this
+    skin's library just like the others. Already rendered files are preserved.
     """
     state = load_state(root)
-    entry = _custom_fixed_entry(state, fid)
-    if entry is None or entry.get("builtin") or fid in BUILTIN_FIXED:
+    builtin = fid in BUILTIN_FIXED
+    if builtin:
+        if fid in state["deleted_builtin_fixed"]:
+            return False
+        state["deleted_builtin_fixed"].append(fid)
+        state["fixed_aliases"].pop(fid, None)
+    elif _custom_fixed_entry(state, fid) is not None:
+        state["fixed_schemes"] = [f for f in state["fixed_schemes"] or [] if f.get("id") != fid]
+    else:
         return False
-    state["fixed_schemes"] = [f for f in state.get("fixed_schemes") or [] if f.get("id") != fid]
     applied = dict(state.get("applied") or {})
     for side in ("tap", "ln"):
         if applied.get(side) == fid:
             applied.pop(side, None)
     state["applied"] = applied
     save_state(root, state)
-    if fid not in (".", "..") and os.path.basename(fid) == fid:
+    if not builtin and fid not in (".", "..") and os.path.basename(fid) == fid:
         src = os.path.join(root, *STUDIO_DIR.split("/"), "fixed", fid)
         if os.path.isdir(src):
             shutil.rmtree(src)

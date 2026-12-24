@@ -105,7 +105,7 @@ try:
         t.rename_current_palette(); app.update()
     finally:
         nsui.simpledialog.askstring = old_ask
-    check(any(m[0] == "showinfo" for m in msgs) and ns.palette_by_id(ns.load_state(skin), "pastel")["name"] == "Pastel", "built-in palette cannot be renamed (info shown, name unchanged)")
+    check(not [m for m in msgs if m[0] in ("showinfo", "showerror")] and ns.palette_by_id(ns.load_state(skin), "pastel")["name"] == "Never Builtin" and ns.palette_by_id(ns.load_state(skin), "pastel")["colors"] == p0["colors"], "built-in palette can be renamed as a display alias without changing its colours")
     # save custom palette then rename it
     pal = ns.save_custom_palette(skin, "Rename Me", p0["colors"], outline=p0["outline"], pid="pal_for_rename_test")
     t.refresh_all(); t._select_palette(pal["id"]); app.update()

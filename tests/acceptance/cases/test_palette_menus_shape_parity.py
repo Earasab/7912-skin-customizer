@@ -67,10 +67,16 @@ try:
     sd = ns.load_state(skin); names = [s["name"] for s in sd["custom_shapes"].values()]
     check("Renamed LN" in names and "Export LN Base" not in names, "rename_current_shape renames the custom LN record")
     check(t.ln_choice == ("shape", "Renamed LN") and "Renamed LN" in [s["name"] for s in t._ln_shapes], "renamed LN is reflected in choice and LN list")
-    # builtin rename rejected
+    # builtin rename is an alias: display name changes, original mask descriptor stays intact
     t.tap_lb.selection_clear(0, "end"); t.tap_lb.selection_set(0); t._on_shape_select("tap"); app.update()
-    msgs.clear(); t.rename_current_shape(); app.update()
-    check(any(m[0] == "showinfo" for m in msgs) and ns.all_tap_shapes(ns.load_state(skin))[0]["name"] == "Tap- bold", "built-in shape rename rejected with info; built-in name unchanged")
+    old_ask = nsui.simpledialog.askstring; nsui.simpledialog.askstring = lambda *a, **k: "Bold Renamed"
+    msgs.clear()
+    try:
+        t.rename_current_shape(); app.update()
+    finally:
+        nsui.simpledialog.askstring = old_ask
+    sd = ns.load_state(skin)
+    check(not [m for m in msgs if m[0] in ("showinfo", "showerror")] and ns.all_tap_shapes(sd)[0]["name"] == "Bold Renamed" and sd["shape_aliases"] == {"Tap- bold": "Bold Renamed"} and t.tap_choice == ("shape", "Bold Renamed"), "built-in shape can be renamed; the new alias is reflected in the list and choice")
     # export active custom LN to JSON
     t.ln_lb.selection_clear(0, "end"); t.ln_lb.selection_set([s["name"] for s in t._ln_shapes].index("Renamed LN")); t._on_shape_select("ln"); app.update()
     outpath = os.path.join(tmp, "renamed_ln.json")

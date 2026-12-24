@@ -269,7 +269,7 @@ class NotesTab(ttk.Frame):
                     # 外部恢复/撤销：候选不再等于刚应用的组合，不当作新草稿
                     self._notes_dirty = False
             if self.palette_id not in [p["id"] for p in self._palettes]:
-                self.palette_id = self._palettes[0]["id"] if self._palettes else "pastel"
+                self.palette_id = self._palettes[0]["id"] if self._palettes else ""
             if self.tap_choice[0] != "shape" or not any(s["name"] == self.tap_choice[1] for s in self._tap_shapes):
                 self.tap_choice = ("shape", self._first_shape_name("tap"))
             if self.ln_choice[0] != "shape" or not any(s["name"] == self.ln_choice[1] for s in self._ln_shapes):
@@ -429,9 +429,8 @@ class NotesTab(ttk.Frame):
                              command=lambda: self.edit_palette_by_id(pid))
         menu.add_command(label=_tr("重命名配色…", "Rename palette…"),
                          command=self.rename_current_palette)
-        if not pal.get("builtin"):
-            menu.add_command(label=_tr("删除配色…", "Delete palette…"),
-                             command=self.delete_current_palette)
+        menu.add_command(label=_tr("删除配色…", "Delete palette…"),
+                         command=self.delete_current_palette)
         self._context_menu = menu
         try:
             menu.tk_popup(event.x_root, event.y_root)
@@ -467,7 +466,7 @@ class NotesTab(ttk.Frame):
         return bool(raw and raw.get("kind") in ("tap", "ln") and raw.get("kind") == shape.get("kind"))
 
     def _show_shape_menu(self, event, which):
-        """Right-click a real shape row; built-ins (alpha masks) omit Edit entirely."""
+        """Right-click any shape row: every shape can be renamed or deleted; built-in masks omit Edit."""
         lb = self.tap_lb if which == "tap" else self.ln_lb
         arr = self._tap_shapes if which == "tap" else self._ln_shapes
         idx = lb.nearest(event.y)
@@ -479,8 +478,6 @@ class NotesTab(ttk.Frame):
         if not self._busy:
             self._on_shape_select(which)
         shape = arr[idx]
-        if shape.get("builtin"):
-            return "break"
         menu = tk.Menu(self, tearoff=0)
         if self._shape_editable(shape):
             menu.add_command(label=_tr("编辑形状…", "Edit shape…"),
@@ -635,7 +632,7 @@ class NotesTab(ttk.Frame):
             name = self.fixed_var.get()
             f = next((x for x in self._fixed if x["id"] == self.fixed_id), None) or next(
                 (x for x in self._fixed if x["name"] == name), None)
-        if not f or f.get("builtin"):
+        if not f:
             return "break"
         self.fixed_var.set(f["name"])
         self._on_fixed_select()
@@ -656,7 +653,7 @@ class NotesTab(ttk.Frame):
 
     def rename_fixed_by_id(self, fid):
         f = next((x for x in self._fixed if x.get("id") == fid), None)
-        if not f or f.get("builtin"):
+        if not f:
             return None
         name = simpledialog.askstring(_tr("重命名专用方案", "Rename special scheme"),
                                       _tr("给这个专用方案起个新名字：", "New name for this special scheme:"),
@@ -679,15 +676,15 @@ class NotesTab(ttk.Frame):
 
     def delete_fixed_by_id(self, fid):
         f = next((x for x in self._fixed if x.get("id") == fid), None)
-        if not f or f.get("builtin"):
+        if not f:
             return False
         state = ns.load_state(self.app.output_root)
         applied = state.get("applied") or {}
         in_use = fid in (applied.get("tap"), applied.get("ln"))
         prompt = _tr("删除专用方案「%s」？", "Delete special scheme “%s”?") % f["name"]
         if in_use:
-            prompt += _tr("\n它当前已应用：皮肤上已经生成的图像会保留；程序只会清除库记录和供以后再次应用的源副本。",
-                          "\nIt is currently applied: images already generated in the skin stay intact; only the library record and the source copy for future applications will be removed.")
+            prompt += _tr("\n它当前已应用：皮肤上已经生成的图像会保留；程序只会把它从专用方案库移除。",
+                          "\nIt is currently applied: images already generated in the skin stay intact; it is only removed from the special-scheme library.")
         if not messagebox.askyesno(_tr("删除专用方案", "Delete special scheme"), prompt, parent=self):
             return False
         self._notes_dirty = True
@@ -1073,15 +1070,10 @@ class NotesTab(ttk.Frame):
                                 _tr("请先在 Tap 形状 / LN 形状列表里选中一个形状。",
                                     "Select a Tap or LN shape first."))
             return
-        if any(s.get("builtin") for _w, s in picked):
-            messagebox.showinfo(_tr("删除形状", "Delete shape"),
-                                _tr("内置形状不能删除；只能删除你自己导入的形状。",
-                                    "Built-in shapes cannot be deleted; only your imported shapes can."))
-            return
         names = [s["name"] for _w, s in picked]
         if not messagebox.askyesno(_tr("删除形状", "Delete shape"),
-                                   _tr("删除选中的自定义形状？\n%s\n已经应用的配色/形状不受影响。",
-                                       "Delete the selected custom shape(s)?\n%s\nAlready applied palettes and shapes are unaffected.") % "\n".join(names)):
+                                   _tr("删除选中的形状？\n%s\n已经应用的配色/形状不受影响。",
+                                       "Delete the selected shape(s)?\n%s\nAlready applied palettes and shapes are unaffected.") % "\n".join(names)):
             return
         root = self.app.output_root
         self._notes_dirty = True
@@ -1113,15 +1105,10 @@ class NotesTab(ttk.Frame):
         item = self._selected_shape()
         if not item:
             messagebox.showinfo(_tr("重命名形状", "Rename shape"),
-                                _tr("请先在 Tap 形状 / LN 形状列表里选中一个自定义形状。",
-                                    "Select a custom Tap or LN shape first."))
+                                _tr("请先在 Tap 形状 / LN 形状列表里选中一个形状。",
+                                    "Select a Tap or LN shape first."))
             return
         which, shape = item
-        if shape.get("builtin"):
-            messagebox.showinfo(_tr("重命名形状", "Rename shape"),
-                                _tr("内置形状不能重命名；只能重命名自己保存或导入的形状。",
-                                    "Built-in shapes cannot be renamed; only your saved or imported shapes can."))
-            return
         old = shape["name"]
         name = simpledialog.askstring(_tr("重命名形状", "Rename shape"),
                                       _tr("给当前形状起个新名字：", "New name for this shape:"),
@@ -1207,11 +1194,6 @@ class NotesTab(ttk.Frame):
         pal = ns.palette_by_id(self._state(), self.palette_id)
         if not pal:
             return
-        if pal.get("builtin"):
-            messagebox.showinfo(_tr("删除配色", "Delete palette"),
-                                _tr("内置配色不能删除；只能删除自己保存或导入的配色。",
-                                    "Built-in palettes cannot be deleted; only your saved or imported palettes can."))
-            return
         if not messagebox.askyesno(_tr("删除配色", "Delete palette"),
                                    _tr("删除当前配色「%s」？", "Delete the current palette “%s”?") % pal["name"]):
             return
@@ -1226,7 +1208,7 @@ class NotesTab(ttk.Frame):
         st = self._state()
         self._palettes = ns.all_palettes(st)
         if self.palette_id not in [p["id"] for p in self._palettes]:
-            self.palette_id = self._palettes[0]["id"] if self._palettes else "pastel"
+            self.palette_id = self._palettes[0]["id"] if self._palettes else ""
         self.refresh_all()
         self.app.set_status(_tr("配色已删除。", "Palette deleted."))
 

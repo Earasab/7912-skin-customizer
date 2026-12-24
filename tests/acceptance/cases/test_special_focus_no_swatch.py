@@ -109,8 +109,15 @@ try:
         check(not any(f["id"] == imported["id"] for f in state["fixed_schemes"]) and not os.path.exists(os.path.join(skin, *imported["dir_rel"].split("/"))), "Delete removes the library entry and its copied source folder")
         check(t.fixed_id is None and t.fixed_var.get() == "", "deleted scheme is no longer selected in the dropdown")
         t.fixed_var.set("O2jam style"); t._on_fixed_select(); app.update(); t._context_menu = None
+        before = len(posted_menus)
         t._show_fixed_menu(SimpleNamespace(widget=t.fixed_cb, x_root=200, y_root=200))
-        check(t._context_menu is None, "built-in O2jam scheme shows no rename/delete menu")
+        builtin_labels = [t._context_menu.entrycget(i, "label") for i in range(t._context_menu.index("end") + 1)]
+        check(len(posted_menus) == before + 1 and builtin_labels == ["重命名专用方案…", "删除专用方案…"], "built-in O2jam also offers Rename and Delete")
+        t._context_menu.invoke(0); app.update()
+        check(t.fixed_id == "fx_o2jam" and t.fixed_var.get() == "Renamed Demo" and ns.load_state(skin)["fixed_aliases"] == {"fx_o2jam": "Renamed Demo"}, "built-in O2jam can be renamed through the same menu")
+        t._show_fixed_menu(SimpleNamespace(widget=t.fixed_cb, x_root=200, y_root=200)); t._context_menu.invoke(1); app.update()
+        check("fx_o2jam" in ns.load_state(skin)["deleted_builtin_fixed"] and not any(f["id"] == "fx_o2jam" for f in t._fixed) and t.fixed_var.get() == "", "built-in O2jam can be deleted; it disappears from the library and dropdown")
+        check(os.path.isfile(os.path.join(skin, "Custom", "NoteStudio", "rendered", "fx_o2jam", "mania-note1.png")), "deleting O2jam leaves the rendered artwork already applied to the skin")
     finally:
         tk.Menu.tk_popup = original_popup; sc.simpledialog.askstring = old_ask; sc.messagebox.askyesno = old_yes
     app.destroy(); print("\nFAILS:", len(fails))

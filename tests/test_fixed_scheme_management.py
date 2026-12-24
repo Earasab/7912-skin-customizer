@@ -57,7 +57,12 @@ class FixedSchemeManagement(unittest.TestCase):
         with self.assertRaises(ValueError):
             ns.rename_fixed_scheme(str(self.root), self.fid, "   ")
         with self.assertRaises(ValueError):
-            ns.rename_fixed_scheme(str(self.root), "fx_o2jam", "Not allowed")
+            ns.rename_fixed_scheme(str(self.root), "fx_missing", "Not allowed")
+        builtin = ns.rename_fixed_scheme(str(self.root), "fx_o2jam", "Imported Art")
+        self.assertEqual((builtin["id"], builtin["name"], builtin["builtin"]), ("fx_o2jam", "Imported Art (2)", True))
+        restored = ns.rename_fixed_scheme(str(self.root), "fx_o2jam", "O2jam style")
+        self.assertEqual((restored["id"], restored["name"]), ("fx_o2jam", "O2jam style"))
+        self.assertEqual(ns.load_state(str(self.root))["fixed_aliases"], {})
         first = ns.rename_fixed_scheme(str(self.root), self.fid, "O2jam style")
         self.assertEqual(first["name"], "O2jam style (2)")
         second = ns.import_fixed_from_folder(str(self.root), "O2jam style (2)", str(self.external))
@@ -85,15 +90,34 @@ class FixedSchemeManagement(unittest.TestCase):
         self.assertEqual(state["applied"]["files"], [ns.RENDER_DIR + "/" + self.fid + "/mania-note1.png"])
         self.assertFalse(ns.delete_fixed_scheme(str(self.root), self.fid))
 
-    def test_builtin_and_unknown_fixed_schemes_are_protected(self):
-        before = [f["id"] for f in ns.all_fixed_schemes(ns.load_state(str(self.root)))]
+    def test_builtin_fixed_scheme_can_be_renamed_and_deleted_without_losing_rendered_files(self):
+        rendered = self.root / ns.RENDER_DIR / "fx_o2jam"
+        rendered.mkdir(parents=True)
+        applied_file = rendered / "mania-note1.png"
+        applied_file.write_bytes(b"o2jam already applied")
+        state = ns.load_state(str(self.root))
+        state["applied"] = {"tap": "fx_o2jam", "ln": "fx_o2jam", "files": [ns.RENDER_DIR + "/fx_o2jam/mania-note1.png"]}
+        ns.save_state(str(self.root), state)
+        renamed = ns.rename_fixed_scheme(str(self.root), "fx_o2jam", "O2jam Neon")
+        self.assertEqual((renamed["id"], renamed["name"], renamed["fixed"]), ("fx_o2jam", "O2jam Neon", "o2jam"))
+        listing = ns.all_fixed_schemes(ns.load_state(str(self.root)))
+        self.assertIn("O2jam Neon", [f["name"] for f in listing])
+        self.assertNotIn("O2jam style", [f["name"] for f in listing])
+        self.assertEqual(ns.BUILTIN_FIXED["fx_o2jam"]["name"], "O2jam style")
+        restored = ns.rename_fixed_scheme(str(self.root), "fx_o2jam", "O2jam style")
+        self.assertEqual(restored["name"], "O2jam style")
+        ns.rename_fixed_scheme(str(self.root), "fx_o2jam", "O2jam Neon")
+        self.assertTrue(ns.delete_fixed_scheme(str(self.root), "fx_o2jam"))
+        state = ns.load_state(str(self.root))
+        self.assertEqual(state["deleted_builtin_fixed"], ["fx_o2jam"])
+        self.assertNotIn("fx_o2jam", [f["id"] for f in ns.all_fixed_schemes(state)])
+        self.assertNotIn("tap", state["applied"])
+        self.assertNotIn("ln", state["applied"])
+        self.assertEqual(applied_file.read_bytes(), b"o2jam already applied")
         self.assertFalse(ns.delete_fixed_scheme(str(self.root), "fx_o2jam"))
-        self.assertFalse(ns.delete_fixed_scheme(str(self.root), "fx_missing"))
         with self.assertRaises(ValueError):
-            ns.rename_fixed_scheme(str(self.root), "fx_missing", "Anything")
-        after = [f["id"] for f in ns.all_fixed_schemes(ns.load_state(str(self.root)))]
-        self.assertEqual(after, before)
-        self.assertIn("fx_o2jam", after)
+            ns.rename_fixed_scheme(str(self.root), "fx_o2jam", "Back again")
+        self.assertFalse(ns.delete_fixed_scheme(str(self.root), "fx_missing"))
 
 
 if __name__ == "__main__":
