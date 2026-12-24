@@ -18,7 +18,7 @@
 
 Skin Customizer is written in Python with Tkinter and Pillow. It provides a live skin preview, nine presets, palette and shape designers, an `.ini` editor, texture tweaks, backup and restore, an operation log, read-only skin diagnostics and `.osk` export.
 
-- **Distribution:** the latest public release `1.5.0b1` is published as the complete program ZIP `7912-Skin-Customizer-1.5.0b1.zip`. Extract the whole archive to obtain the `7912 Skin Customizer/` folder, then run `SkinCustomizer.exe` inside it. Keep the EXE together with the Python sources and the `data/`, `vendor/`, `presets/` and other accompanying folders.
+- **Distribution:** the latest public release `1.5.0b2` is published as the complete program ZIP `7912-Skin-Customizer-1.5.0b2.zip`. Extract the whole archive to obtain the `7912 Skin Customizer/` folder, then run `SkinCustomizer.exe` inside it. Keep the EXE together with the Python sources and the `data/`, `vendor/`, `presets/` and other accompanying folders.
 - **The program is extracted separately by default, and you choose where it lives:** the release supplies the complete program ZIP separately from the skin OSK, and the program is not placed in the skin root by default. Extract everything and keep the whole `7912 Skin Customizer/` folder together; do not take the EXE alone. You may put the folder wherever is convenient: **stable users can keep it anywhere they like, while lazer users are advised to keep it outside the skin folder for easier editing or importing**. Although the EXE embeds its runtime libraries and can start by itself, the nine bundled presets and much supporting material live outside it in `presets/` and related folders; the EXE alone gives you an empty preset library. On first launch the program looks for an installed skin, or asks you to choose the skin root manually if detection fails. Presets, settings and backups stay in the program folder; the selected skin is written only when you apply changes. The pure `.py` source archive is for reading and archiving, not a stand-alone runnable package.
 - **From source:** the entry point is `skin_customizer.py` and requires Python 3, Tkinter, Pillow and NumPy. Miniaudio is included for audio audition. See the manual for usage and folder details.
 
@@ -51,9 +51,10 @@ Starting with `1.5.0b1`, releases follow **PEP 440**. GitHub Release tags, asset
 |---|---|---|
 | `1.5.0.dev1` – `1.5.0.dev9` | dev1 – dev9 | Early development snapshots |
 | `1.5.0a1` – `1.5.0a4` | dev10 – dev13 | Alpha prereleases |
-| **`1.5.0b1`** | Latest public release | First beta prerelease; ships the complete program ZIP, pure-skin OSK, source code, README files and design notes |
+| `1.5.0b1` | First beta prerelease | Ships the complete program ZIP, pure-skin OSK, source code, README files and design notes |
+| **`1.5.0b2`** | Latest public release | Unifies palettes and special schemes as ordinary library records while only shapes keep the built-in geometry-edit distinction; adds asset rename/delete, in-place editing of any palette, the new default palette name Nascent, and fixes the intro hint alignment. Ships the complete program ZIP, pure-skin OSK, source code, all bilingual docs |
 
-Version order is release order. Internal development builds after `1.5.0b1` are named `1.5.0b1.dev1`, `1.5.0b1.dev2`, … (current source: `1.5.0b1.dev4`) and do not create public Releases; only a version explicitly designated for release is published. Earlier `dev` versions are preserved only as source snapshots or historical backups and are not being repacked as EXEs.
+Version order is release order. Only versions explicitly designated for publication are uploaded as public Releases. Unreleased builds after `1.5.0b1` used the internal names `1.5.0b1.dev1`…`1.5.0b1.dev4` and got no separate public Release. The current source and latest public release are both `1.5.0b2`. Earlier `dev` versions are preserved only as source snapshots or historical backups and are not being repacked as EXEs.
 
 ## Source, authorship and documentation
 

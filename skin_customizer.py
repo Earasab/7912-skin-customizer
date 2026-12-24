@@ -67,7 +67,7 @@ from data.i18n import t, set_lang, get_lang, t_pair, t_pair_lang
 
 from PIL import Image, ImageDraw, ImageTk
 
-__version__ = "1.5.0b1.dev4"
+__version__ = "1.5.0b2"
 
 # 新数据层（skin.ini 结构化模型 + 元素目录）与渲染器。缺失时新页签自动隐藏，
 # 不影响其余功能（打包漏带文件时也不会整程序起不来）。
@@ -3555,7 +3555,7 @@ class App(tk.Tk):
             sanitize_legacy_column_colours(os.path.join(output_root, "skin.ini"))
         except OSError:
             pass
-        self.title(t("7912 Skin Customizer — 1.5.0b1.dev4"))
+        self.title(t("7912 Skin Customizer — 1.5.0b2"))
         # 1280x860 + 顶到屏幕上沿：在 2560x1440@150%（工作区 1707x912）下 Notes 页的
         # 预览 / 染色区 / 判定线按钮行都能完整显示，不会被任务栏挡住底部的状态栏。
         self.geometry("1280x860+%d+0" % max(0, (self.winfo_screenwidth() - 1280) // 2))
@@ -3566,7 +3566,7 @@ class App(tk.Tk):
     def _build(self):
         """(Re)build the notebook + global bar. Safe to call again after the
         skin folder changes, to rebuild every tab against the new model."""
-        self.title(t("7912 Skin Customizer — 1.5.0b1.dev4"))
+        self.title(t("7912 Skin Customizer — 1.5.0b2"))
         old_sounds = getattr(self, "_hitsound_editor", None)
         if old_sounds is not None:
             try:
