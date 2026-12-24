@@ -60,7 +60,7 @@ class NotesTab(ttk.Frame):
             "Pick a palette and a shape, then click Apply palette and Apply shape separately. They stack into the "
             "final look without replacing each other. To edit, import or create your own, switch to “Custom Note "
             "schemes” above."),
-            fg="#555", justify="left", wraplength=560)
+            fg="#555", justify="left", anchor="w", wraplength=560)
         self._intro_lbl.pack(anchor="w", fill="x", padx=12, pady=(1, 0))
         def _fit_notes_wrap(event):
             try:
@@ -424,9 +424,8 @@ class NotesTab(ttk.Frame):
         if not pal:
             return "break"
         menu = tk.Menu(self, tearoff=0)
-        if not pal.get("builtin"):
-            menu.add_command(label=_tr("编辑配色…", "Edit palette…"),
-                             command=lambda: self.edit_palette_by_id(pid))
+        menu.add_command(label=_tr("编辑配色…", "Edit palette…"),
+                         command=lambda: self.edit_palette_by_id(pid))
         menu.add_command(label=_tr("重命名配色…", "Rename palette…"),
                          command=self.rename_current_palette)
         menu.add_command(label=_tr("删除配色…", "Delete palette…"),
@@ -1218,9 +1217,6 @@ class NotesTab(ttk.Frame):
         if not pal:
             return
         prompt = _tr("给当前配色起个新名字：", "New name for this palette:")
-        if pal.get("builtin"):
-            prompt += _tr("\n内置配色只改显示名称，颜色不变；输入原名可恢复默认名称。",
-                          "\nBuilt-in colours stay unchanged; enter the original name to restore it.")
         name = simpledialog.askstring(_tr("重命名配色", "Rename palette"), prompt,
                                       initialvalue=pal["name"], parent=self)
         if not name or name.strip() == pal["name"]:

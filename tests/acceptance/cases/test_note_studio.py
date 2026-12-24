@@ -36,7 +36,7 @@ try:
     check([p["name"] for p in ns.all_palettes(st)[:3]] == ["Monochrome", "Pastel", "Vivid"], "builtin quick palettes: Monochrome/Pastel/Vivid")
     check(len(ns.COLOR_KEYS) == 9 and set(ns.COLOR_KEYS) == {"1", "2", "S", "1H", "2H", "SH", "1L", "2L", "SL"}, "palette = 9 body slots (3x3)")
     check(all(p.get("outline") == "#ffffff" for p in ns.all_palettes(st)), "builtin shared outline colour default pure white")
-    pa = ns.BUILTIN_PALETTES["pastel"]; vi = ns.BUILTIN_PALETTES["vivid"]; mo = ns.BUILTIN_PALETTES["monochrome"]
+    pa = ns.FACTORY_PALETTES["pastel"]; vi = ns.FACTORY_PALETTES["vivid"]; mo = ns.FACTORY_PALETTES["monochrome"]
     check(ns.parse_rgba(pa["colors"]["1"])[3] == 204 and ns.parse_rgba(pa["colors"]["1H"])[3] == 255 and ns.parse_rgba(pa["colors"]["1L"])[3] == 128, "Pastel alpha: Tap 80% / H 100% / L 50%")
     check(ns.parse_rgba(vi["colors"]["1"])[3] == 255 and ns.parse_rgba(mo["colors"]["1"])[3] == 255, "Vivid/Monochrome Tap alpha 100%")
     check("Tap- bold" in ns.BUILTIN_TAP_SHAPES and "Tap- bold (Separated)" in ns.BUILTIN_TAP_SHAPES and "Tap- light (Separated)" in ns.BUILTIN_TAP_SHAPES, "Tap- bold/light have Mono gap variants (English names)")

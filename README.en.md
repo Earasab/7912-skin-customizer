@@ -53,7 +53,7 @@ Starting with `1.5.0b1`, releases follow **PEP 440**. GitHub Release tags, asset
 | `1.5.0a1` – `1.5.0a4` | dev10 – dev13 | Alpha prereleases |
 | **`1.5.0b1`** | Latest public release | First beta prerelease; ships the complete program ZIP, pure-skin OSK, source code, README files and design notes |
 
-Version order is release order. Internal development builds after `1.5.0b1` are named `1.5.0b1.dev1`, `1.5.0b1.dev2`, … (current source: `1.5.0b1.dev2`) and do not create public Releases; only a version explicitly designated for release is published. Earlier `dev` versions are preserved only as source snapshots or historical backups and are not being repacked as EXEs.
+Version order is release order. Internal development builds after `1.5.0b1` are named `1.5.0b1.dev1`, `1.5.0b1.dev2`, … (current source: `1.5.0b1.dev3`) and do not create public Releases; only a version explicitly designated for release is published. Earlier `dev` versions are preserved only as source snapshots or historical backups and are not being repacked as EXEs.
 
 ## Source, authorship and documentation
 

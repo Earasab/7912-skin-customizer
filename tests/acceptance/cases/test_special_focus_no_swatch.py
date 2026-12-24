@@ -27,10 +27,13 @@ try:
     app = sc.App(sc.SkinModel(os.path.join(skin, "Assets")), skin, stobj, os.path.join(tmp, "backup"), settings, os.path.join(D, "presets"))
     app.geometry("1280x860+20+10"); app.update(); app.notebook.select(app.tab_notes); app.update(); time.sleep(.55); app.update()
     ws = app.tab_notes; t = ws.notes
+    o2_name = next(f["name"] for f in t._fixed if f["id"] == "fx_o2jam")
+    if t.fixed_id:  # the copied live skin may currently have a special scheme applied; start from an ordinary palette candidate
+        t._select_palette(t._palettes[0]["id"]); app.update(); time.sleep(.15); app.update()
 
     print("== 1. 选择专用方案 -> 上方 Tap/LN 列表蓝色选中消失 ==")
     check(len(t.tap_lb.curselection()) > 0 and len(t.ln_lb.curselection()) > 0, "before choosing a special scheme both shape lists have a blue selection")
-    t.fixed_var.set("O2jam style"); t._on_fixed_select(); app.update(); time.sleep(.15); app.update()
+    t.fixed_var.set(o2_name); t._on_fixed_select(); app.update(); time.sleep(.15); app.update()
     check(t.fixed_id == "fx_o2jam" and t._candidate().get("fixed", {}).get("id") == "fx_o2jam", "selecting O2jam in the special dropdown switches the candidate preview to the special scheme")
     check(t.tap_lb.curselection() == () and t.ln_lb.curselection() == (), "selecting special scheme clears the blue selection in BOTH Tap and LN shape lists")
     # Selecting the dropdown item itself previews; the redundant Preview special button is gone.
@@ -46,7 +49,7 @@ try:
     t._select_palette("pastel"); app.update(); time.sleep(.2); app.update()
     check(t.fixed_id is None and t.fixed_var.get() == "" and not t._candidate().get("fixed"), "clicking a palette card leaves special preview")
     check(len(t.tap_lb.curselection()) == 1 and len(t.ln_lb.curselection()) == 1, "leaving special mode restores the Tap/LN selection highlight to the current shapes")
-    t.fixed_var.set("O2jam style"); t._on_fixed_select(); app.update()
+    t.fixed_var.set(o2_name); t._on_fixed_select(); app.update()
     check(t.tap_lb.curselection() == () and t.ln_lb.curselection() == (), "selecting special again clears both lists")
     # user clicks a Tap shape in the listbox while in special mode
     idx = [s["name"] for s in t._tap_shapes].index("Tap- circle")
@@ -108,15 +111,18 @@ try:
         state = ns.load_state(skin)
         check(not any(f["id"] == imported["id"] for f in state["fixed_schemes"]) and not os.path.exists(os.path.join(skin, *imported["dir_rel"].split("/"))), "Delete removes the library entry and its copied source folder")
         check(t.fixed_id is None and t.fixed_var.get() == "", "deleted scheme is no longer selected in the dropdown")
-        t.fixed_var.set("O2jam style"); t._on_fixed_select(); app.update(); t._context_menu = None
+        t.fixed_var.set(o2_name); t._on_fixed_select(); app.update(); t._context_menu = None
         before = len(posted_menus)
         t._show_fixed_menu(SimpleNamespace(widget=t.fixed_cb, x_root=200, y_root=200))
         builtin_labels = [t._context_menu.entrycget(i, "label") for i in range(t._context_menu.index("end") + 1)]
         check(len(posted_menus) == before + 1 and builtin_labels == ["重命名专用方案…", "删除专用方案…"], "built-in O2jam also offers Rename and Delete")
         t._context_menu.invoke(0); app.update()
-        check(t.fixed_id == "fx_o2jam" and t.fixed_var.get() == "Renamed Demo" and ns.load_state(skin)["fixed_aliases"] == {"fx_o2jam": "Renamed Demo"}, "built-in O2jam can be renamed through the same menu")
+        renamed_state = ns.load_state(skin)
+        renamed_o2 = next((f for f in renamed_state["fixed_schemes"] if f["id"] == "fx_o2jam"), None)
+        check(t.fixed_id == "fx_o2jam" and t.fixed_var.get() == "Renamed Demo" and renamed_o2 is not None and renamed_o2["name"] == "Renamed Demo" and "builtin" not in renamed_o2, "O2jam is renamed as an ordinary shared-library record")
         t._show_fixed_menu(SimpleNamespace(widget=t.fixed_cb, x_root=200, y_root=200)); t._context_menu.invoke(1); app.update()
-        check("fx_o2jam" in ns.load_state(skin)["deleted_builtin_fixed"] and not any(f["id"] == "fx_o2jam" for f in t._fixed) and t.fixed_var.get() == "", "built-in O2jam can be deleted; it disappears from the library and dropdown")
+        deleted_state = ns.load_state(skin)
+        check(not any(f["id"] == "fx_o2jam" for f in deleted_state["fixed_schemes"]) and not any(f["id"] == "fx_o2jam" for f in t._fixed) and t.fixed_var.get() == "" and "deleted_builtin_fixed" not in deleted_state, "deleting O2jam removes the same record type; it disappears from library and dropdown")
         check(os.path.isfile(os.path.join(skin, "Custom", "NoteStudio", "rendered", "fx_o2jam", "mania-note1.png")), "deleting O2jam leaves the rendered artwork already applied to the skin")
     finally:
         tk.Menu.tk_popup = original_popup; sc.simpledialog.askstring = old_ask; sc.messagebox.askyesno = old_yes

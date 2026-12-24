@@ -152,7 +152,7 @@ class NoteDesignerTab(ttk.Frame):
                     return pal
         except Exception:
             pass
-        return ns._palette_desc(ns.BUILTIN_PALETTES["pastel"], builtin=True)
+        return ns._palette_desc(ns.FACTORY_PALETTES["pastel"])
 
     def _percy_preview_draw(self, px):
         if not self._percy_panel_ready:
@@ -461,14 +461,9 @@ class NoteDesignerTab(ttk.Frame):
             self.edit_palette_id = None
             return
         self.load_palette(pal)
-        if pal.get("builtin"):
-            self.edit_palette_id = None
-            self.app.set_status(_tr("已载入内置配色「%s」；修改后点「保存配色」会创建新的自定义配色。",
-                                    "Loaded built-in palette “%s”; Save palette will create a new custom palette.") % pal["name"])
-        else:
-            self.edit_palette_id = pal["id"]
-            self.app.set_status(_tr("已载入配色「%s」；修改后点「保存配色」会更新这个配色。回预设页点「应用配色」后写入贴图。",
-                                    "Loaded palette “%s”; Save palette updates this palette. Use Apply palette on Preset Note schemes to write it to the skin.") % pal["name"])
+        self.edit_palette_id = pal["id"]
+        self.app.set_status(_tr("已载入配色「%s」；修改后点「保存配色」会更新这个配色。回预设页点「应用配色」后写入贴图。",
+                                "Loaded palette “%s”; Save palette updates this palette. Use Apply palette on Preset Note schemes to write it to the skin.") % pal["name"])
 
     def _ask_name(self, title, default):
         return simpledialog.askstring(title, _tr("给这个项目起个英文名字：", "Enter an English name:"),
@@ -575,7 +570,7 @@ class NoteDesignerTab(ttk.Frame):
         editing_id = self.edit_palette_id
         if editing_id:
             pal = ns.palette_by_id(ns.load_state(root), editing_id)
-            if pal and not pal.get("builtin"):
+            if pal:
                 name = pal["name"]
                 colors = ns._palette_colors_from_controls(controls)
                 res = self._run_import("note_studio.update_palette",

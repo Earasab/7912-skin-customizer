@@ -73,12 +73,12 @@ try:
     check(not [m for m in msgs if m[0] in ('showerror',)], "no error dialog while applying")
 
     print('== 4. 仅 Percy 受影响；Square/Nail 在其他投出值下保持原有顶部透明量 ==')
-    sq=ns.render_ln_body(ns.BUILTIN_SHAPES['LN- square'],ns.BUILTIN_PALETTES['pastel'],'1',percy_throw_px=0)
-    nail=ns.render_ln_body(ns.BUILTIN_SHAPES['LN- nail'],ns.BUILTIN_PALETTES['pastel'],'1',percy_throw_px=200)
+    sq=ns.render_ln_body(ns.BUILTIN_SHAPES['LN- square'],ns.FACTORY_PALETTES['pastel'],'1',percy_throw_px=0)
+    nail=ns.render_ln_body(ns.BUILTIN_SHAPES['LN- nail'],ns.FACTORY_PALETTES['pastel'],'1',percy_throw_px=200)
     tops_sq=int(np.argmax(np.asarray(sq.getchannel('A')).max(axis=1)>0)); tops_n=int(np.argmax(np.asarray(nail.getchannel('A')).max(axis=1)>0))
     check(tops_sq==0 and tops_n==26, "Square top stays 0 and Nail top stays 26 regardless of Percy inset (got %d/%d)" % (tops_sq,tops_n))
     for px in (0,50,95,200):
-        im=ns.render_ln_body(ns.BUILTIN_SHAPES['LN- percy'],ns.BUILTIN_PALETTES['pastel'],'2',percy_throw_px=px); top,size=top_alpha(im.filename) if getattr(im,'filename',None) else (int(np.argmax(np.asarray(im.getchannel('A')).max(axis=1)>0)), im.size)
+        im=ns.render_ln_body(ns.BUILTIN_SHAPES['LN- percy'],ns.FACTORY_PALETTES['pastel'],'2',percy_throw_px=px); top,size=top_alpha(im.filename) if getattr(im,'filename',None) else (int(np.argmax(np.asarray(im.getchannel('A')).max(axis=1)>0)), im.size)
         check(top==px and size==(237,32800), "Percy at %d px renders top transparent rows=%d and keeps height 32800" % (px,px))
 
     print('== 5. 状态在其他 note_studio 保存操作中不丢失；默认值不污染 state ==')
@@ -86,7 +86,7 @@ try:
     ns.set_percy_throw_px(skin,95); saved=ns.load_state(skin)
     check('percy_throw_px' not in saved or saved.get('percy_throw_px')==95, "setting back to default 95 normalizes stored value")
     # save a custom palette (calls save_state) and make sure non-default px survives
-    ns.set_percy_throw_px(skin,37); ns.save_custom_palette(skin,'KeepPercyTest',ns.BUILTIN_PALETTES['pastel']['colors'],outline='#ffffff')
+    ns.set_percy_throw_px(skin,37); ns.save_custom_palette(skin,'KeepPercyTest',ns.FACTORY_PALETTES['pastel']['colors'],outline='#ffffff')
     check(ns.get_percy_throw_px(skin)==37, "percy_throw_px survives another save_state operation (custom palette save)")
     app.destroy(); app=None
 finally:

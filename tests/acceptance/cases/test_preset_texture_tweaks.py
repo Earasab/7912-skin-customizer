@@ -88,7 +88,7 @@ try:
     check(m3.get("texture_tweaks") is True and m3.get("notes") is None and m3.get("columnwidth") is None and m3.get("score_percent") is None and m3.get("selection_mod") is None, "texture-only preset stores only Texture tweaks category")
     check(set(t3.keys())=={"stage_light"}, "texture-only snapshot contains only stage_light (no note_studio): %r" % sorted(t3.keys()))
     # change root stage light to 80% and change note_studio draft/library marker; texture-only apply must restore only stage light
-    colors=sl.current_tap_colors(skin) or sl.colors_from_palette(ns.BUILTIN_PALETTES["vivid"])
+    colors=sl.current_tap_colors(skin) or sl.colors_from_palette(ns.FACTORY_PALETTES["vivid"])
     sl.apply_stage_light(skin,0.8,colors,mode="line"); sl.save_opacity(skin,0.8)
     before_ns=json.dumps((tk.load_tweaks(skin).get("note_studio") or {}), sort_keys=True)
     app.tab_tweaks.reload_from_disk(); app.update(); time.sleep(.2); app.update()
@@ -119,7 +119,7 @@ try:
         tw=json.load(open(os.path.join(d,"tweaks","tweaks.json"),encoding="utf-8"))
         if abs((tw.get("stage_light") or {}).get("opacity",-1)-0.5)>1e-6: mig_bad.append((p["name"],"opacity")); continue
         if set(tw.keys())!={"stage_light"}: mig_bad.append((p["name"],"keys",sorted(tw.keys()))); continue
-        ini=sc.SkinIni.load(os.path.join(d,"skin.ini")); pid=colors_map[(p.get("notes") or {}).get("palette")]; tap_cols=sl.colors_from_palette(ns.BUILTIN_PALETTES[pid])
+        ini=sc.SkinIni.load(os.path.join(d,"skin.ini")); pid=colors_map[(p.get("notes") or {}).get("palette")]; tap_cols=sl.colors_from_palette(ns.FACTORY_PALETTES[pid])
         pmode=cc.mode_for_ini(ini)
         for sec in ini.mania_sections():
             k=int(sec.get("Keys"))
@@ -134,9 +134,9 @@ try:
     pt.reload_presets(); app.update(); pm=next(p for p in pt.presets if p.get("name")=="For LN WALL player - Circle")
     check("贴图调整: 舞台灯光 50%" in sc.preset_summary(pm), "migrated preset summary shows 贴图调整: 舞台灯光 50%%")
     # apply migrated Pastel preset after changing root stage light to 80% vivid
-    vivid=sl.colors_from_palette(ns.BUILTIN_PALETTES["vivid"]); sl.apply_stage_light(skin,0.8,vivid,mode="line"); sl.save_opacity(skin,0.8); app.update()
+    vivid=sl.colors_from_palette(ns.FACTORY_PALETTES["vivid"]); sl.apply_stage_light(skin,0.8,vivid,mode="line"); sl.save_opacity(skin,0.8); app.update()
     msgs.clear(); app.apply_preset(pm); app.update(); time.sleep(.8); app.update()
-    twroot=tk.load_tweaks(skin); ini=sc.SkinIni.load(os.path.join(skin,"skin.ini")); pastel=sl.colors_from_palette(ns.BUILTIN_PALETTES["pastel"])
+    twroot=tk.load_tweaks(skin); ini=sc.SkinIni.load(os.path.join(skin,"skin.ini")); pastel=sl.colors_from_palette(ns.FACTORY_PALETTES["pastel"])
     check(abs((twroot.get("stage_light") or {}).get("opacity",-1)-0.5)<1e-6, "applying migrated old preset restores stage_light opacity 0.5")
     bad=[]; rmode=cc.mode_for_ini(ini)
     for sec in ini.mania_sections():

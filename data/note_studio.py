@@ -70,9 +70,9 @@ def _type_key(c):
 # 内置配色（9 个 RGBA 槽 + 共享描边色）。alpha 保留各配色原有观感：
 # Pastel: Tap 80% / H 100% / L 50%；Vivid、Monochrome: Tap/H 100% / L 50%。
 # --------------------------------------------------------------------------- #
-BUILTIN_PALETTES = {
+FACTORY_PALETTES = {
     "pastel": {
-        "id": "pastel", "name": "Pastel", "builtin": True, "outline": "#ffffff",
+        "id": "pastel", "name": "Pastel", "outline": "#ffffff",
         "colors": {
             "1": "#ffffffcc", "2": "#80bfffcc", "S": "#ffdf80cc",
             "1H": "#ffffffff", "2H": "#80bfffff", "SH": "#ffdf80ff",
@@ -80,7 +80,7 @@ BUILTIN_PALETTES = {
         },
     },
     "vivid": {
-        "id": "vivid", "name": "Vivid", "builtin": True, "outline": "#ffffff",
+        "id": "vivid", "name": "Vivid", "outline": "#ffffff",
         "colors": {
             "1": "#ffffffff", "2": "#40cfffff", "S": "#ffcf40ff",
             "1H": "#ffffffff", "2H": "#00bfffff", "SH": "#ffbf00ff",
@@ -88,7 +88,7 @@ BUILTIN_PALETTES = {
         },
     },
     "monochrome": {
-        "id": "monochrome", "name": "Monochrome", "builtin": True, "outline": "#ffffff",
+        "id": "monochrome", "name": "Monochrome", "outline": "#ffffff",
         "colors": {
             "1": "#ffffffff", "2": "#ffffffff", "S": "#ffffffff",
             "1H": "#99ccffff", "2H": "#99ccffff", "SH": "#99ccffff",
@@ -145,12 +145,14 @@ O2JAM_SOURCES = {
     "tap": "Assets/Notes/Vivid Palette/Tap- o2jam",
     "ln": "Assets/Notes/Vivid Palette/LN- o2jam",
 }
-BUILTIN_FIXED = {
+FACTORY_FIXED = {
     "fx_o2jam": {
-        "id": "fx_o2jam", "name": "O2jam style", "builtin": True, "kind": "fixed",
-        "fixed": "o2jam",
+        "id": "fx_o2jam", "name": "O2jam style", "kind": "fixed", "fixed": "o2jam",
     },
 }
+
+PALETTE_SCHEMA = 2
+FIXED_SCHEMA = 2
 
 
 # --------------------------------------------------------------------------- #
@@ -418,11 +420,18 @@ def percy_tail_preview(palette, throw_px, rows=PERCY_PREVIEW_ROWS,
 # --------------------------------------------------------------------------- #
 # 状态读写
 # --------------------------------------------------------------------------- #
+def _factory_palette_record(pid):
+    p = copy.deepcopy(FACTORY_PALETTES[pid])
+    p.pop("builtin", None)
+    return p
+
+
 def _empty_state():
-    return {"custom_palettes": {}, "custom_shapes": {}, "schemes": [],
-            "fixed_schemes": [], "applied": {}, "palette_aliases": {},
-            "shape_aliases": {}, "fixed_aliases": {},
-            "deleted_builtin_palettes": [], "deleted_builtin_shapes": [], "deleted_builtin_fixed": []}
+    return {"custom_palettes": {pid: _factory_palette_record(pid) for pid in ("monochrome", "pastel", "vivid")},
+            "custom_shapes": {}, "schemes": [],
+            "fixed_schemes": [copy.deepcopy(FACTORY_FIXED["fx_o2jam"])], "applied": {},
+            "shape_aliases": {}, "deleted_builtin_shapes": [],
+            "palette_schema": PALETTE_SCHEMA, "fixed_schema": FIXED_SCHEMA}
 
 
 def norm_percy_throw(value, default=PERCY_DEFAULT_THROW):
@@ -438,28 +447,66 @@ def load_state(root):
     d = _tw.load_tweaks(root)
     st = d.get(STATE_KEY) or {}
     out = _empty_state()
-    if isinstance(st.get("custom_palettes"), dict):
-        out["custom_palettes"] = dict(st["custom_palettes"])
+    raw_palettes = st.get("custom_palettes")
+    existing_palettes = {pid: copy.deepcopy(p) for pid, p in raw_palettes.items() if isinstance(p, dict)} if isinstance(raw_palettes, dict) else {}
+    for p in existing_palettes.values():
+        p.pop("builtin", None)
+    if st.get("palette_schema") == PALETTE_SCHEMA:
+        out["custom_palettes"] = existing_palettes
+    else:
+        # Older saves kept factory palettes outside the library. Move them in
+        # as ordinary records, applying any legacy display aliases/tombstones.
+        aliases = st.get("palette_aliases") if isinstance(st.get("palette_aliases"), dict) else {}
+        deleted = st.get("deleted_builtin_palettes") if isinstance(st.get("deleted_builtin_palettes"), list) else []
+        records = {}
+        for pid in ("monochrome", "pastel", "vivid"):
+            if pid in existing_palettes:
+                records[pid] = existing_palettes.pop(pid)
+            elif pid not in deleted:
+                rec = _factory_palette_record(pid)
+                alias = aliases.get(pid)
+                if isinstance(alias, str) and alias.strip():
+                    rec["name"] = alias.strip()
+                records[pid] = rec
+        records.update(existing_palettes)
+        out["custom_palettes"] = records
+    out["palette_schema"] = PALETTE_SCHEMA
     if isinstance(st.get("custom_shapes"), dict):
         out["custom_shapes"] = dict(st["custom_shapes"])
     if isinstance(st.get("schemes"), list):
         out["schemes"] = list(st["schemes"])
-    if isinstance(st.get("fixed_schemes"), list):
-        out["fixed_schemes"] = list(st["fixed_schemes"])
+    raw_fixed = st.get("fixed_schemes")
+    existing_fixed = []
+    if isinstance(raw_fixed, list):
+        for f in raw_fixed:
+            if isinstance(f, dict):
+                f = copy.deepcopy(f)
+                f.pop("builtin", None)
+                existing_fixed.append(f)
+    if st.get("fixed_schema") == FIXED_SCHEMA:
+        out["fixed_schemes"] = existing_fixed
+    else:
+        deleted = st.get("deleted_builtin_fixed") if isinstance(st.get("deleted_builtin_fixed"), list) else []
+        aliases = st.get("fixed_aliases") if isinstance(st.get("fixed_aliases"), dict) else {}
+        records = []
+        if not any(f.get("id") == "fx_o2jam" for f in existing_fixed) and "fx_o2jam" not in deleted:
+            rec = copy.deepcopy(FACTORY_FIXED["fx_o2jam"])
+            alias = aliases.get("fx_o2jam")
+            if isinstance(alias, str) and alias.strip():
+                rec["name"] = alias.strip()
+            records.append(rec)
+        records.extend(existing_fixed)
+        out["fixed_schemes"] = records
+    out["fixed_schema"] = FIXED_SCHEMA
     if isinstance(st.get("applied"), dict):
         out["applied"] = dict(st["applied"])
-    for key, builtin_ids in (("palette_aliases", BUILTIN_PALETTES), ("shape_aliases", BUILTIN_SHAPES),
-                             ("fixed_aliases", BUILTIN_FIXED)):
-        raw = st.get(key)
-        if isinstance(raw, dict):
-            out[key] = {bid: name.strip() for bid, name in raw.items()
-                        if bid in builtin_ids and isinstance(name, str) and name.strip()}
-    for key, builtin_ids in (("deleted_builtin_palettes", BUILTIN_PALETTES),
-                             ("deleted_builtin_shapes", BUILTIN_SHAPES),
-                             ("deleted_builtin_fixed", BUILTIN_FIXED)):
-        raw = st.get(key)
-        if isinstance(raw, list):
-            out[key] = [bid for bid in builtin_ids if bid in raw]
+    raw = st.get("shape_aliases")
+    if isinstance(raw, dict):
+        out["shape_aliases"] = {bid: name.strip() for bid, name in raw.items()
+                                if bid in BUILTIN_SHAPES and isinstance(name, str) and name.strip()}
+    raw = st.get("deleted_builtin_shapes")
+    if isinstance(raw, list):
+        out["deleted_builtin_shapes"] = [bid for bid in BUILTIN_SHAPES if bid in raw]
     if "percy_throw_px" in st:
         out["percy_throw_px"] = norm_percy_throw(st.get("percy_throw_px"))
     return out
@@ -468,20 +515,16 @@ def load_state(root):
 def save_state(root, state):
     d = _tw.load_tweaks(root)
     keep = _empty_state()
-    for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes", "applied", "palette_aliases",
-              "shape_aliases", "fixed_aliases", "deleted_builtin_palettes", "deleted_builtin_shapes", "deleted_builtin_fixed"):
+    keep["custom_palettes"] = copy.deepcopy(state.get("custom_palettes") or {})
+    keep["fixed_schemes"] = copy.deepcopy(state.get("fixed_schemes") or [])
+    for k in ("custom_shapes", "schemes", "applied", "shape_aliases", "deleted_builtin_shapes"):
         v = state.get(k)
         if v:
             keep[k] = v
     px = norm_percy_throw(state.get("percy_throw_px"))
     if px != PERCY_DEFAULT_THROW:
         keep["percy_throw_px"] = px
-    if any(keep.get(k) for k in ("custom_palettes", "custom_shapes", "schemes", "fixed_schemes", "applied",
-                                  "palette_aliases", "shape_aliases", "fixed_aliases", "deleted_builtin_palettes",
-                                  "deleted_builtin_shapes", "deleted_builtin_fixed")) or keep.get("percy_throw_px") is not None:
-        d[STATE_KEY] = keep
-    else:
-        d.pop(STATE_KEY, None)
+    d[STATE_KEY] = keep
     _tw.save_tweaks(root, d)
 
 
@@ -510,8 +553,8 @@ def norm_outline_pct(value, default=0.0):
     return round(max(0.0, min(OUTLINE_PCT_MAX, v)), 2)
 
 
-def _palette_desc(pal, builtin=False):
-    out = {"id": pal["id"], "name": pal["name"], "builtin": bool(pal.get("builtin", builtin)),
+def _palette_desc(pal):
+    out = {"id": pal["id"], "name": pal["name"],
            "outline": norm_hex_rgb(pal.get("outline"), OUTLINE_DEFAULT),
            "colors": {k: norm_hex_rgba((pal.get("colors") or {}).get(k), "#ffffffff")
                       for k in COLOR_KEYS}}
@@ -530,27 +573,13 @@ def palette_paint_snapshot(pal):
     return out
 
 
-def _builtin_palette_desc(state, pid):
-    p = copy.deepcopy(BUILTIN_PALETTES[pid])
-    alias = (state.get("palette_aliases") or {}).get(pid)
-    if alias:
-        p["name"] = alias
-    return _palette_desc(p, builtin=True)
-
-
 def all_palettes(state):
-    deleted = set(state.get("deleted_builtin_palettes") or [])
-    out = [_builtin_palette_desc(state, pid) for pid in ("monochrome", "pastel", "vivid") if pid not in deleted]
-    for pid in sorted(state.get("custom_palettes") or {}):
-        out.append(_palette_desc(state["custom_palettes"][pid]))
-    return out
+    return [_palette_desc(p) for p in (state.get("custom_palettes") or {}).values()]
 
 
 def palette_by_id(state, pid):
-    if not pid or pid in (state.get("deleted_builtin_palettes") or []):
+    if not pid:
         return None
-    if pid in BUILTIN_PALETTES:
-        return _builtin_palette_desc(state, pid)
     p = (state.get("custom_palettes") or {}).get(pid)
     return _palette_desc(p) if p else None
 
@@ -578,7 +607,7 @@ def save_custom_palette(root, name, colors, outline=OUTLINE_DEFAULT, pid=None, o
     pid = pid or ("pal_" + _short_hash({"name": name, "colors": colors, "t": time.time()}))
     entry = {
         "id": pid, "name": _unique_palette_name(state, name, exclude_id=pid),
-        "builtin": False, "outline": norm_hex_rgb(outline, OUTLINE_DEFAULT),
+        "outline": norm_hex_rgb(outline, OUTLINE_DEFAULT),
         "colors": {k: norm_hex_rgba((colors or {}).get(k), "#ffffffff") for k in COLOR_KEYS},
     }
     if outline_pct is not None:
@@ -589,10 +618,8 @@ def save_custom_palette(root, name, colors, outline=OUTLINE_DEFAULT, pid=None, o
 
 
 def update_custom_palette(root, pid, colors, outline=OUTLINE_DEFAULT, outline_pct=None):
-    """原地更新一个自定义/导入的配色（保留 id/name；内置配色不可覆盖）。"""
+    """Update any palette record in place, preserving its id and name."""
     state = load_state(root)
-    if pid in BUILTIN_PALETTES:
-        raise ValueError("Built-in palettes cannot be updated.")
     p = (state.get("custom_palettes") or {}).get(pid)
     if not p:
         raise ValueError("Palette not found: %r" % (pid,))
@@ -604,52 +631,29 @@ def update_custom_palette(root, pid, colors, outline=OUTLINE_DEFAULT, outline_pc
 
 
 def delete_custom_palette(root, pid):
-    """Delete a custom palette, or hide a built-in one from this skin's library."""
+    """Remove a palette record from this skin's library."""
     state = load_state(root)
-    if pid in BUILTIN_PALETTES:
-        if pid in state["deleted_builtin_palettes"]:
-            return False
-        state["deleted_builtin_palettes"].append(pid)
-        state["palette_aliases"].pop(pid, None)
-        save_state(root, state)
-        return True
-    if pid in state["custom_palettes"]:
-        state["custom_palettes"].pop(pid, None)
+    if pid in (state.get("custom_palettes") or {}):
+        state["custom_palettes"].pop(pid)
         save_state(root, state)
         return True
     return False
 
 
 def rename_palette(root, pid, name):
-    """Rename a custom palette, or give a visible built-in palette a display alias.
+    """Rename any palette record, keeping its id and colours.
 
-    Built-in colours and IDs never change. Related internal scheme labels
-    follow the display name; typing a built-in's original name restores its alias.
+    Related internal scheme labels follow the new display name.
     """
     state = load_state(root)
     nm = (name or "").strip()
     if not nm:
         raise ValueError("Palette name cannot be empty.")
-    builtin = pid in BUILTIN_PALETTES
-    if builtin and pid in state["deleted_builtin_palettes"]:
+    p = (state.get("custom_palettes") or {}).get(pid)
+    if not p:
         raise ValueError("Palette not found.")
-    if builtin:
-        p = copy.deepcopy(BUILTIN_PALETTES[pid])
-        old_paint = palette_paint_snapshot(p)
-        nm = _unique_palette_name(state, nm, exclude_id=pid)
-        aliases = dict(state.get("palette_aliases") or {})
-        if nm == p["name"]:
-            aliases.pop(pid, None)
-        else:
-            aliases[pid] = nm
-        state["palette_aliases"] = aliases
-        p["name"] = nm
-    else:
-        p = (state.get("custom_palettes") or {}).get(pid)
-        if not p:
-            raise ValueError("Palette not found.")
-        old_paint = palette_paint_snapshot(p)
-        p["name"] = _unique_palette_name(state, nm, exclude_id=pid)
+    old_paint = palette_paint_snapshot(p)
+    p["name"] = _unique_palette_name(state, nm, exclude_id=pid)
     # Generated schemes keep the palette's display name as a label. Older
     # entries have no palette_id, so identify those by their saved paint too.
     schemes = state.get("schemes") or []
@@ -668,13 +672,11 @@ def rename_palette(root, pid, name):
         scheme["name"] = label
         taken.add(label)
     save_state(root, state)
-    return _palette_desc(p, builtin=builtin)
+    return _palette_desc(p)
 
 
 def rename_custom_palette(root, pid, name):
-    """Backward-compatible custom-only entry point; built-ins use rename_palette."""
-    if pid in BUILTIN_PALETTES:
-        raise ValueError("Built-in palettes cannot be renamed through this entry point.")
+    """Backward-compatible alias for rename_palette."""
     return rename_palette(root, pid, name)
 
 
@@ -987,23 +989,11 @@ def shape_has_head(shape):
     return bool(shape.get("has_head"))
 
 
-def _builtin_fixed_desc(state, fid):
-    f = copy.deepcopy(BUILTIN_FIXED[fid])
-    alias = (state.get("fixed_aliases") or {}).get(fid)
-    if alias:
-        f["name"] = alias
-    return f
-
-
 def all_fixed_schemes(state):
-    deleted = set(state.get("deleted_builtin_fixed") or [])
-    out = [_builtin_fixed_desc(state, fid) for fid in BUILTIN_FIXED if fid not in deleted]
-    for f in state.get("fixed_schemes") or []:
-        out.append(copy.deepcopy(f))
-    return out
+    return [copy.deepcopy(f) for f in state.get("fixed_schemes") or []]
 
 
-def _custom_fixed_entry(state, fid):
+def _fixed_entry(state, fid):
     return next((f for f in state.get("fixed_schemes") or [] if f.get("id") == fid), None)
 
 
@@ -1019,22 +1009,12 @@ def _unique_fixed_name(state, name, exclude_id=None):
 
 
 def rename_fixed_scheme(root, fid, name):
-    """Rename an imported special scheme or alias the visible built-in O2jam entry."""
+    """Rename a special-scheme library entry."""
     state = load_state(root)
     nm = (name or "").strip()
     if not nm:
         raise ValueError("Special scheme name cannot be empty. / 专用方案名称不能为空。")
-    if fid in BUILTIN_FIXED:
-        if fid in state["deleted_builtin_fixed"]:
-            raise ValueError("Special scheme not found / 找不到专用方案。")
-        new_name = _unique_fixed_name(state, nm, exclude_id=fid)
-        if new_name == BUILTIN_FIXED[fid]["name"]:
-            state["fixed_aliases"].pop(fid, None)
-        else:
-            state["fixed_aliases"][fid] = new_name
-        save_state(root, state)
-        return _builtin_fixed_desc(state, fid)
-    entry = _custom_fixed_entry(state, fid)
+    entry = _fixed_entry(state, fid)
     if entry is None:
         raise ValueError("Special scheme not found / 找不到专用方案。")
     entry["name"] = _unique_fixed_name(state, nm, exclude_id=fid)
@@ -1043,30 +1023,23 @@ def rename_fixed_scheme(root, fid, name):
 
 
 def delete_fixed_scheme(root, fid):
-    """Delete a special scheme from the library without touching applied output.
+    """Delete a library entry without touching images already applied.
 
-    Imported schemes also lose their copied source artwork. The built-in
-    artwork shipped with the program stays on disk, but disappears from this
-    skin's library just like the others. Already rendered files are preserved.
+    External entries also lose their copied source folder. The factory O2jam
+    entry uses artwork shipped with the program, so only its record is removed.
     """
     state = load_state(root)
-    builtin = fid in BUILTIN_FIXED
-    if builtin:
-        if fid in state["deleted_builtin_fixed"]:
-            return False
-        state["deleted_builtin_fixed"].append(fid)
-        state["fixed_aliases"].pop(fid, None)
-    elif _custom_fixed_entry(state, fid) is not None:
-        state["fixed_schemes"] = [f for f in state["fixed_schemes"] or [] if f.get("id") != fid]
-    else:
+    entry = _fixed_entry(state, fid)
+    if entry is None:
         return False
+    state["fixed_schemes"] = [f for f in state.get("fixed_schemes") or [] if f.get("id") != fid]
     applied = dict(state.get("applied") or {})
     for side in ("tap", "ln"):
         if applied.get(side) == fid:
             applied.pop(side, None)
     state["applied"] = applied
     save_state(root, state)
-    if not builtin and fid not in (".", "..") and os.path.basename(fid) == fid:
+    if entry.get("fixed") != "o2jam" and fid not in (".", "..") and os.path.basename(fid) == fid:
         src = os.path.join(root, *STUDIO_DIR.split("/"), "fixed", fid)
         if os.path.isdir(src):
             shutil.rmtree(src)
@@ -1112,7 +1085,7 @@ def import_fixed_from_folder(root, name, folder):
                 files["%s/%s" % (out_dir, fn)] = f.read()
     for rel, data in files.items():
         _atomic_write(os.path.join(root, *rel.split("/")), data)
-    entry = {"id": fid, "name": nm, "kind": "fixed", "builtin": False,
+    entry = {"id": fid, "name": nm, "kind": "fixed",
              "fixed": "external", "dir_rel": out_dir, "files": sorted(files),
              "created": int(time.time())}
     state["fixed_schemes"].append(entry)
@@ -1517,7 +1490,7 @@ def _scheme_maps_for_fixed(root, fixed):
     out_dir = "%s/%s" % (RENDER_DIR, fid)
     files = {}
     tap_map, head_map, body_map = {}, {}, {}
-    if fixed.get("fixed") == "o2jam" or fixed.get("builtin"):
+    if fixed.get("fixed") == "o2jam":
         src = _o2jam_source_files(root)
         for typ in TAP_TYPES:
             base = NOTE_BASE[typ]
@@ -1804,7 +1777,7 @@ def preview_overrides(root, out_dir, tap_shape=None, ln_shape=None,
         return NOTE_BASE[typ] + suffix
     # fixed special scheme (full colour art)
     if fixed_scheme:
-        if fixed_scheme.get("fixed") == "o2jam" or fixed_scheme.get("builtin"):
+        if fixed_scheme.get("fixed") == "o2jam":
             src = _o2jam_source_files(root)
             for typ in TAP_TYPES:
                 ov[_base(typ)] = src[typ]["tap"]

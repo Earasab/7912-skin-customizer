@@ -136,7 +136,7 @@ try:
     print("== 4. 环形模式里换配色并 Apply：RGB 更新、alpha 仍 0；回横线后用新 Tap 颜色 + 记住的 60% ==")
     ns.apply_palette_choice(skin, "pastel"); app.update()
     tw.reload_from_disk(); app.update(); time.sleep(.2); app.update()
-    pp = {k: tuple(ns.parse_rgba(ns.BUILTIN_PALETTES["pastel"]["colors"][k])[:3]) for k in ("1","2","S")}
+    pp = {k: tuple(ns.parse_rgba(ns.FACTORY_PALETTES["pastel"]["colors"][k])[:3]) for k in ("1","2","S")}
     # apply_judge_style line? currently line; we need ring again for this test
     tw._judge_var.set("ring"); tw.apply_judge(); app.update(); time.sleep(.6); app.update()
     check(sc.current_judge_style(skin)=="ring" and float(tw._sl_opacity.get())==0.0, "ring again before palette-change apply")

@@ -10,7 +10,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from data import note_studio as ns
 
-PALETTE = ns.BUILTIN_PALETTES["pastel"]
+PALETTE = ns.FACTORY_PALETTES["pastel"]
 
 
 class LnGeometry128Tests(unittest.TestCase):

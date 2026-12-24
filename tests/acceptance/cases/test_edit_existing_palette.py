@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path as _Path
-"""在自定义页基于已有配色编辑：载入自定义配色后保存直接更新原记录；内置配色另存新配色；占位新建。"""
+"""所有配色统一为可编辑记录：右键编辑后保存原地更新原记录（包括默认 Pastel）；占位仍新建。"""
 import os, shutil, sys, tempfile, time
 D = str(_Path(__file__).resolve().parents[3]); R = str(_Path(__file__).resolve().parents[4])
 sys.path.insert(0, D)
@@ -81,23 +81,27 @@ try:
     finally:
         ndui.simpledialog.askstring = old_ask
     st = ns.load_state(skin)
-    check(any(x["name"] == "Fresh Palette" and not x.get("builtin") for x in ns.all_palettes(st)) and len(ns.all_palettes(st)) == n0 + 1, "with placeholder selected, Save palette asks a name and creates a new palette")
+    check(any(x["name"] == "Fresh Palette" and "builtin" not in x for x in ns.all_palettes(st)) and len(ns.all_palettes(st)) == n0 + 1, "with placeholder selected, Save palette asks a name and creates a new palette record")
     check(d.edit_palette_id is None and d.edit_palette_var.get() == d._edit_placeholder and "新配色" in app.status.get(), "after new save dropdown returns to placeholder + status marks new palette")
 
-    print("== 5. 内置配色可当起点，但保存为新的自定义配色（不改内置） ==")
+    print("== 5. 默认 Pastel 同样是可编辑记录：保存原地更新，不强制另存 ==")
     ws.show_notes(); app.update(); time.sleep(.15); app.update()
     t.edit_palette_by_id("pastel"); app.update(); time.sleep(.2); app.update()
-    check(ws.is_designer_active() and d.edit_palette_id is None and ns._palette_colors_from_controls(tw._note_controls) == p0["colors"], "editing built-in Pastel jumps to designer as a starting point without overwrite target")
-    check("内置配色" in app.status.get() and "新的自定义配色" in app.status.get(), "status explains saving from a built-in will create a new custom palette")
+    check(ws.is_designer_active() and d.edit_palette_id == "pastel" and ns._palette_colors_from_controls(tw._note_controls) == p0["colors"], "editing Pastel jumps to designer with Pastel itself as the overwrite target")
+    check("已载入配色" in app.status.get() and "更新这个配色" in app.status.get(), "status says the existing Pastel record will be updated in place")
     before = ns.load_state(skin); n_before = len(ns.all_palettes(before))
-    old_ask = ndui.simpledialog.askstring; ndui.simpledialog.askstring = lambda *a, **k: "Pastel Copy"
+    d.outline_pct.set("4"); tw._note_select_cell("1"); tw._ctrls["note"]["vars"]["hex"].set("#654321"); app.update()
+    old_ask = ndui.simpledialog.askstring; asked = []
+    ndui.simpledialog.askstring = lambda *a, **k: asked.append(a) or "BAD COPY NAME"
     try:
-        d.import_palette(); app.update(); time.sleep(.15); app.update()
+        d.import_palette(); app.update(); time.sleep(.25); app.update()
     finally:
         ndui.simpledialog.askstring = old_ask
-    after = ns.load_state(skin)
-    check(any(x["name"] == "Pastel Copy" and not x.get("builtin") for x in ns.all_palettes(after)) and len(ns.all_palettes(after)) == n_before + 1, "saving built-in-based draft creates a new custom palette")
-    check(ns.palette_by_id(after, "pastel")["colors"] == p0["colors"], "built-in Pastel remains unchanged")
+    after = ns.load_state(skin); pastel_after = ns.palette_by_id(after, "pastel")
+    check(not asked and pastel_after["name"] == p0["name"] and pastel_after["id"] == "pastel" and pastel_after["colors"]["1"].lower().startswith("#654321") and pastel_after.get("outline_pct") == 4.0, "saving edited Pastel overwrites that same record without asking for a new name")
+    check(len(ns.all_palettes(after)) == n_before and not any(x["name"] in ("BAD COPY NAME", "Pastel (2)", "Pastel Copy") for x in ns.all_palettes(after)) and all("builtin" not in x for x in ns.all_palettes(after)), "no copy is created and palette records have no builtin/custom class flag")
+    check(d.edit_palette_id == "pastel" and "已更新配色" in app.status.get() and "应用配色" in app.status.get(), "edited Pastel remains the active overwrite target and waits for Apply palette")
+    check(ns.FACTORY_PALETTES["pastel"]["colors"] == p0["colors"], "factory defaults used to seed other skins stay unchanged")
     app.destroy(); print("\nFAILS:", len(fails))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

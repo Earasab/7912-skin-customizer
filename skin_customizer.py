@@ -67,7 +67,7 @@ from data.i18n import t, set_lang, get_lang, t_pair, t_pair_lang
 
 from PIL import Image, ImageDraw, ImageTk
 
-__version__ = "1.5.0b1.dev2"
+__version__ = "1.5.0b1.dev3"
 
 # 新数据层（skin.ini 结构化模型 + 元素目录）与渲染器。缺失时新页签自动隐藏，
 # 不影响其余功能（打包漏带文件时也不会整程序起不来）。
@@ -1668,7 +1668,7 @@ def _snapshot_preset_tweaks(root, preset_dir, include_notes=True, include_textur
     # 新 Note 模型的专用方案源位图（设计器导入/外部导入）：随预设打包，保证换皮肤/换机器仍可再应用
     if include_notes:
         for fx in (tdata.get("note_studio") or {}).get("fixed_schemes") or []:
-            if not isinstance(fx, dict) or fx.get("builtin") or fx.get("fixed") == "o2jam":
+            if not isinstance(fx, dict) or fx.get("fixed") == "o2jam":
                 continue
             srcf = os.path.join(root, *((fx.get("dir_rel") or ("%s/fixed/%s" % (_ns.STUDIO_DIR, fx.get("id")))).split("/")))
             if not os.path.isdir(srcf):
@@ -3555,7 +3555,7 @@ class App(tk.Tk):
             sanitize_legacy_column_colours(os.path.join(output_root, "skin.ini"))
         except OSError:
             pass
-        self.title(t("7912 Skin Customizer — 1.5.0b1.dev2"))
+        self.title(t("7912 Skin Customizer — 1.5.0b1.dev3"))
         # 1280x860 + 顶到屏幕上沿：在 2560x1440@150%（工作区 1707x912）下 Notes 页的
         # 预览 / 染色区 / 判定线按钮行都能完整显示，不会被任务栏挡住底部的状态栏。
         self.geometry("1280x860+%d+0" % max(0, (self.winfo_screenwidth() - 1280) // 2))
@@ -3566,7 +3566,7 @@ class App(tk.Tk):
     def _build(self):
         """(Re)build the notebook + global bar. Safe to call again after the
         skin folder changes, to rebuild every tab against the new model."""
-        self.title(t("7912 Skin Customizer — 1.5.0b1.dev2"))
+        self.title(t("7912 Skin Customizer — 1.5.0b1.dev3"))
         old_sounds = getattr(self, "_hitsound_editor", None)
         if old_sounds is not None:
             try:
