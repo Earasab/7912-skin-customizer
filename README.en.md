@@ -8,7 +8,7 @@
 
 | Item | Form | Purpose |
 |---|---|---|
-| **The skin editor** | `.zip` program package, single-file `.exe` | Runs Skin Customizer to tune colours, Note shapes, lane layout, judgement line, score percentage, stage lights, Combo, Hit, sounds and more |
+| **The skin editor** | Complete `.zip` program package | Runs Skin Customizer to tune colours, Note shapes, lane layout, judgement line, score percentage, stage lights, Combo, Hit, sounds and more |
 | **The skin itself** | `.osk` | The complete osu!mania skin; use it to play without launching the editor |
 | **Python source** | `.py`-only source archives | Reading, auditing or running from source; every historical version is stored separately from the skin body |
 | **Chinese and English manuals** | `.md` | Detailed descriptions of every page, workflow, undo and restore |
@@ -18,8 +18,8 @@
 
 Skin Customizer is written in Python with Tkinter and Pillow. It provides a live skin preview, nine presets, palette and shape designers, an `.ini` editor, texture tweaks, backup and restore, an operation log, read-only skin diagnostics and `.osk` export.
 
-- **Distribution:** the program is used as a complete folder containing the EXE, Python sources, assets, presets and data. Complete program backups are packaged as `.zip` archives; extracting the archive produces that folder.
-- **Current version:** the single-file `1.5.0b1` EXE embeds its runtime dependencies and can start independently. To edit a particular skin, choose its skin directory and asset directory in the program. The `1.5.0b1` pure `.py` source archive is for reading and archiving; it is not another ready-to-run program package.
+- **Distribution:** the current `1.5.0b1` is published as the complete program ZIP `7912-Skin-Customizer-1.5.0b1.zip`. Extract the whole archive to obtain the `7912 Skin Customizer/` folder, then run `SkinCustomizer.exe` inside it. Keep the EXE together with the Python sources and the `data/`, `vendor/`, `presets/` and other accompanying folders.
+- **Do not move the EXE out on its own:** although it embeds its runtime libraries and can start by itself, the nine bundled presets and much of the supporting material live outside it in `presets/` and related folders. Taking only the EXE gives you an empty preset library. You may move the complete extracted program folder as a whole, and choose the skin and asset directories separately in the program. The pure `.py` source archive is for reading and archiving, not a stand-alone runnable package.
 - **From source:** the entry point is `skin_customizer.py` and requires Python 3, Tkinter, Pillow and NumPy. Miniaudio is included for audio audition. See the manual for usage and folder details.
 
 ### The skin itself: `.osk`
@@ -39,7 +39,7 @@ The guide is for players: what the program offers, what each page does and how t
 ## Where to start
 
 - **Just want the skin:** download the `.osk` for the desired version from [Releases](https://github.com/Earasab/7912-skin-customizer/releases).
-- **Want to customise it:** download the latest Skin Customizer. The current `1.5.0b1` single-file EXE runs directly; follow the guide for detailed steps.
+- **Want to customise it:** download the latest complete program ZIP, extract the whole folder and run `SkinCustomizer.exe` from inside it; do not take the EXE alone. Follow the guide for detailed steps.
 - **Want source or historical versions:** each Release's `.py`-only archive belongs to that specific version. Earlier backups contain only the programs, OSKs and documents that actually survived; missing versions have not been invented.
 - **Want to understand the design:** read the design notes directly; no prior reading of the manual is required.
 
