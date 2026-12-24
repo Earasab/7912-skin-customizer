@@ -20,6 +20,7 @@ import json
 import math
 import os
 import re
+import shutil
 import time
 
 import numpy as np
@@ -938,6 +939,59 @@ def all_fixed_schemes(state):
     return out
 
 
+def _custom_fixed_entry(state, fid):
+    return next((f for f in state.get("fixed_schemes") or [] if f.get("id") == fid), None)
+
+
+def _unique_fixed_name(state, name, exclude_id=None):
+    nm = (name or "").strip() or "External Special"
+    taken = {f.get("name") for f in all_fixed_schemes(state) if f.get("id") != exclude_id}
+    if nm not in taken:
+        return nm
+    i = 2
+    while "%s (%d)" % (nm, i) in taken:
+        i += 1
+    return "%s (%d)" % (nm, i)
+
+
+def rename_fixed_scheme(root, fid, name):
+    """Rename an imported special scheme; built-in artwork is fixed."""
+    state = load_state(root)
+    entry = _custom_fixed_entry(state, fid)
+    if entry is None or entry.get("builtin") or fid in BUILTIN_FIXED:
+        raise ValueError("Built-in special schemes cannot be renamed / 内置专用方案不能重命名。")
+    nm = (name or "").strip()
+    if not nm:
+        raise ValueError("Special scheme name cannot be empty. / 专用方案名称不能为空。")
+    entry["name"] = _unique_fixed_name(state, nm, exclude_id=fid)
+    save_state(root, state)
+    return copy.deepcopy(entry)
+
+
+def delete_fixed_scheme(root, fid):
+    """Delete an imported special scheme and its copied source artwork.
+
+    The stable scheme ID is separate from its display name. Already rendered
+    files are left intact so a skin currently using them keeps working.
+    """
+    state = load_state(root)
+    entry = _custom_fixed_entry(state, fid)
+    if entry is None or entry.get("builtin") or fid in BUILTIN_FIXED:
+        return False
+    state["fixed_schemes"] = [f for f in state.get("fixed_schemes") or [] if f.get("id") != fid]
+    applied = dict(state.get("applied") or {})
+    for side in ("tap", "ln"):
+        if applied.get(side) == fid:
+            applied.pop(side, None)
+    state["applied"] = applied
+    save_state(root, state)
+    if fid not in (".", "..") and os.path.basename(fid) == fid:
+        src = os.path.join(root, *STUDIO_DIR.split("/"), "fixed", fid)
+        if os.path.isdir(src):
+            shutil.rmtree(src)
+    return True
+
+
 def import_fixed_from_folder(root, name, folder):
     """外部资源 → 只能作为专用方案（形状+颜色绑定，固定彩色位图）。
 
@@ -946,13 +1000,7 @@ def import_fixed_from_folder(root, name, folder):
     Custom/NoteStudio/fixed/<id>/，不改外部来源。
     """
     state = load_state(root)
-    nm = (name or "").strip() or "External Special"
-    taken = {f.get("name") for f in all_fixed_schemes(state)}
-    if nm in taken:
-        i = 2
-        while "%s (%d)" % (nm, i) in taken:
-            i += 1
-        nm = "%s (%d)" % (nm, i)
+    nm = _unique_fixed_name(state, name)
     fid = "fx_" + _short_hash({"name": nm, "folder": folder, "t": time.time()})
     out_dir = "%s/fixed/%s" % (STUDIO_DIR, fid)
     files = {}
@@ -961,9 +1009,11 @@ def import_fixed_from_folder(root, name, folder):
         tap_src = os.path.join(folder, base + ".png")
         if not os.path.isfile(tap_src):
             raise ValueError("External special folder is missing %s.png / 外部专用方案缺少 %s.png" % (base, base))
-        files["%s/%s.png" % (out_dir, base)] = open(tap_src, "rb").read()
+        with open(tap_src, "rb") as f:
+            files["%s/%s.png" % (out_dir, base)] = f.read()
         hsrc = os.path.join(folder, base + "H.png")
-        files["%s/%sH.png" % (out_dir, base)] = open(hsrc if os.path.isfile(hsrc) else tap_src, "rb").read()
+        with open(hsrc if os.path.isfile(hsrc) else tap_src, "rb") as f:
+            files["%s/%sH.png" % (out_dir, base)] = f.read()
         frames = []
         for i in range(0, 64):
             fp = os.path.join(folder, "%sL-%d.png" % (base, i))
@@ -977,7 +1027,8 @@ def import_fixed_from_folder(root, name, folder):
                 raise ValueError("External special folder is missing %sL.png / %sL-0.png / 外部专用方案缺少 %sL.png 或 %sL-0.png" % (base, base, base, base))
             frames = [(base + "L.png", lp)]
         for fn, fp in frames:
-            files["%s/%s" % (out_dir, fn)] = open(fp, "rb").read()
+            with open(fp, "rb") as f:
+                files["%s/%s" % (out_dir, fn)] = f.read()
     for rel, data in files.items():
         _atomic_write(os.path.join(root, *rel.split("/")), data)
     entry = {"id": fid, "name": nm, "kind": "fixed", "builtin": False,

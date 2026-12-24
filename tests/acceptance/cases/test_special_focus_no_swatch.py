@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path as _Path
-"""专用方案失焦：选中/预览/应用专用方案时上方 Tap/LN 列表不再保留蓝色选中；预览下方 swatch 颜色条已删除。"""
+"""专用方案：选中下拉项即预览并清除形状高亮；重复预览按钮已删除；外部方案支持右键重命名/删除。"""
 import os, re, shutil, sys, tempfile, time
 D = str(_Path(__file__).resolve().parents[3]); R = str(_Path(__file__).resolve().parents[4])
 sys.path.insert(0, D)
@@ -33,15 +33,14 @@ try:
     t.fixed_var.set("O2jam style"); t._on_fixed_select(); app.update(); time.sleep(.15); app.update()
     check(t.fixed_id == "fx_o2jam" and t._candidate().get("fixed", {}).get("id") == "fx_o2jam", "selecting O2jam in the special dropdown switches the candidate preview to the special scheme")
     check(t.tap_lb.curselection() == () and t.ln_lb.curselection() == (), "selecting special scheme clears the blue selection in BOTH Tap and LN shape lists")
-    # preview button should also clear, even if some selection was restored first
-    t._restore_shape_selection(); t.preview_fixed(); app.update()
-    check(t.tap_lb.curselection() == () and t.ln_lb.curselection() == (), "Preview special scheme also clears both shape-list selections")
+    # Selecting the dropdown item itself previews; the redundant Preview special button is gone.
+    check(not hasattr(t, "preview_fixed") and not any(str(w.cget("text")) == "预览专用方案" for w in t.fixed_cb.master.winfo_children() if w.winfo_class() == "Button"), "redundant Preview special button and method are removed; dropdown selection alone previews")
     # apply should keep them cleared after refresh_all
     t.apply_fixed(); app.update(); time.sleep(.3); app.update()
     sd = ns.load_state(skin)
     check(sd.get("applied", {}).get("tap") == "fx_o2jam" and t.fixed_id == "fx_o2jam", "Apply special scheme applied fx_o2jam and kept fixed mode")
     check(t.tap_lb.curselection() == () and t.ln_lb.curselection() == (), "after Apply special (refresh_all) both shape lists remain cleared/unfocused")
-    check(not [m for m in msgs if m[0] == "showerror"], "no error dialogs while selecting/previewing/applying special scheme")
+    check(not [m for m in msgs if m[0] == "showerror"], "no error dialogs while selecting/applying special scheme")
 
     print("== 2. 离开专用方案后恢复普通形状候选与列表选中 ==")
     t._select_palette("pastel"); app.update(); time.sleep(.2); app.update()
@@ -65,6 +64,55 @@ try:
     # ensure preview drawing path still runs fine
     t.refresh_preview(); app.update(); time.sleep(.25); app.update()
     check(not [m for m in msgs if m[0] in ("showerror", "showwarning")], "preview still refreshes without errors after removing the swatch bar")
+
+    print("== 4. 外部专用方案：下拉列表右键重命名 / 删除 ==")
+    from types import SimpleNamespace
+    ext = os.path.join(tmp, "outside artwork"); os.makedirs(ext)
+    for base in ("mania-note1", "mania-note2", "mania-noteS"):
+        for suffix in (".png", "H.png", "L.png"):
+            with open(os.path.join(ext, base + suffix), "wb") as f:
+                f.write(b"test artwork")
+    imported = ns.import_fixed_from_folder(skin, "External Demo", ext)
+    t.refresh_all(); app.update()
+    pop = str(t.fixed_cb.tk.call("ttk::combobox::PopdownWindow", t.fixed_cb)); pop_list = pop + ".f.l"
+    tags = [str(x) for x in t.fixed_cb.tk.call("bindtags", pop_list)]
+    pop_tag = next((x for x in tags if x.startswith("FixedSchemePopup_")), "")
+    check(bool(pop_tag) and bool(t.fixed_cb.bind_class(pop_tag, "<Button-3>")), "the expanded combobox listbox has the right-click binding")
+    idx = next(i for i, f in enumerate(t._fixed) if f["id"] == imported["id"])
+    import tkinter as tk
+    original_popup = tk.Menu.tk_popup; posted_menus = []
+    tk.Menu.tk_popup = lambda menu, *a, **k: posted_menus.append(menu)
+    def open_popup_menu():
+        # Post the real popup listbox so Tk populates row geometry, then deliver a real right-button event to it.
+        t.fixed_cb.tk.call("ttk::combobox::Post", t.fixed_cb); app.update()
+        bbox = t.fixed_cb.tk.call(pop_list, "bbox", idx)
+        x, y = int(bbox[0]) + int(bbox[2]) // 2, int(bbox[1]) + int(bbox[3]) // 2
+        before = len(posted_menus)
+        t.fixed_cb.tk.call("event", "generate", pop_list, "<Button-3>", "-x", x, "-y", y, "-rootx", 300, "-rooty", 300)
+        app.update()
+        return len(posted_menus) == before + 1
+    old_ask = sc.simpledialog.askstring; old_yes = sc.messagebox.askyesno
+    sc.simpledialog.askstring = lambda *a, **k: "Renamed Demo"
+    sc.messagebox.askyesno = lambda *a, **k: True
+    try:
+        check(open_popup_menu() and t.fixed_id == imported["id"] and t.fixed_var.get() == "External Demo" and len(posted_menus) == 1, "right-clicking a list row selects that imported scheme and opens its menu")
+        labels = [t._context_menu.entrycget(i, "label") for i in range(t._context_menu.index("end") + 1)]
+        check(labels == ["重命名专用方案…", "删除专用方案…"], "imported special menu offers Rename and Delete: %r" % labels)
+        t._context_menu.invoke(0); app.update()
+        renamed = next((f for f in ns.all_fixed_schemes(ns.load_state(skin)) if f["id"] == imported["id"]), None)
+        check(renamed is not None and renamed["name"] == "Renamed Demo" and t.fixed_var.get() == "Renamed Demo", "Rename updates the library, dropdown and selected display name")
+        check(os.path.isfile(os.path.join(skin, *imported["dir_rel"].split("/"), "mania-note1.png")), "renaming keeps the copied artwork and its stable id")
+        idx = next(i for i, f in enumerate(t._fixed) if f["id"] == imported["id"])
+        check(open_popup_menu(), "renamed scheme can be opened from the popup list again")
+        t._context_menu.invoke(1); app.update()
+        state = ns.load_state(skin)
+        check(not any(f["id"] == imported["id"] for f in state["fixed_schemes"]) and not os.path.exists(os.path.join(skin, *imported["dir_rel"].split("/"))), "Delete removes the library entry and its copied source folder")
+        check(t.fixed_id is None and t.fixed_var.get() == "", "deleted scheme is no longer selected in the dropdown")
+        t.fixed_var.set("O2jam style"); t._on_fixed_select(); app.update(); t._context_menu = None
+        t._show_fixed_menu(SimpleNamespace(widget=t.fixed_cb, x_root=200, y_root=200))
+        check(t._context_menu is None, "built-in O2jam scheme shows no rename/delete menu")
+    finally:
+        tk.Menu.tk_popup = original_popup; sc.simpledialog.askstring = old_ask; sc.messagebox.askyesno = old_yes
     app.destroy(); print("\nFAILS:", len(fails))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

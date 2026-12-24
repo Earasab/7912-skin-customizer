@@ -164,7 +164,18 @@ class NotesTab(ttk.Frame):
         self.fixed_cb = ttk.Combobox(sfrow, textvariable=self.fixed_var, state="readonly", width=28)
         self.fixed_cb.pack(side="left", padx=6, pady=4)
         self.fixed_cb.bind("<<ComboboxSelected>>", lambda e: self._on_fixed_select())
-        tk.Button(sfrow, text=_tr("预览专用方案", "Preview special"), command=self.preview_fixed).pack(side="left", padx=(4, 0))
+        self.fixed_cb.bind("<Button-3>", self._show_fixed_menu)
+        self.fixed_cb.bind("<Control-Button-1>", self._show_fixed_menu)
+        try:
+            popdown = str(self.fixed_cb.tk.call("ttk::combobox::PopdownWindow", self.fixed_cb))
+            pop_list = popdown + ".f.l"
+            pop_tag = "FixedSchemePopup_%x" % id(self)
+            tags = tuple(str(tag) for tag in self.fixed_cb.tk.call("bindtags", pop_list))
+            self.fixed_cb.tk.call("bindtags", pop_list, tags + (pop_tag,))
+            self.fixed_cb.bind_class(pop_tag, "<Button-3>", self._show_fixed_menu)
+            self.fixed_cb.bind_class(pop_tag, "<Control-Button-1>", self._show_fixed_menu)
+        except tk.TclError:
+            pass
         tk.Button(sfrow, text=_tr("应用专用方案", "Apply special"), command=self.apply_fixed,
                   bg="#ef6c00", fg="white").pack(side="left", padx=(4, 0))
         tk.Button(sfrow, text=_tr("导入外部专用方案（选文件夹）…", "Import external special (choose folder)…"),
@@ -599,16 +610,100 @@ class NotesTab(ttk.Frame):
             self._clear_shape_selection()
         self.refresh_preview()
 
-    def preview_fixed(self):
-        name = self.fixed_var.get()
-        f = next((x for x in self._fixed if x["name"] == name), None)
-        if not f:
-            messagebox.showinfo(_tr("专用方案", "Special schemes"), _tr("请先选择一个专用方案。", "Choose a special scheme first."))
-            return
+    def _show_fixed_menu(self, event):
+        """Right-click an imported special scheme: rename / delete its library entry."""
+        if self._busy:
+            return "break"
+        f = None
+        try:
+            popdown = str(self.fixed_cb.tk.call("ttk::combobox::PopdownWindow", self.fixed_cb))
+            pop_list = popdown + ".f.l"
+            if str(event.widget) == pop_list:
+                try:
+                    idx = int(self.fixed_cb.tk.call(pop_list, "nearest", event.y))
+                except (tk.TclError, ValueError):
+                    idx = -1
+                if 0 <= idx < len(self._fixed):
+                    f = self._fixed[idx]
+                try:
+                    self.fixed_cb.tk.call("ttk::combobox::Unpost", self.fixed_cb)
+                except tk.TclError:
+                    pass
+        except tk.TclError:
+            pass
+        if f is None:
+            name = self.fixed_var.get()
+            f = next((x for x in self._fixed if x["id"] == self.fixed_id), None) or next(
+                (x for x in self._fixed if x["name"] == name), None)
+        if not f or f.get("builtin"):
+            return "break"
+        self.fixed_var.set(f["name"])
+        self._on_fixed_select()
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label=_tr("重命名专用方案…", "Rename special scheme…"),
+                         command=lambda fid=f["id"]: self.rename_fixed_by_id(fid))
+        menu.add_command(label=_tr("删除专用方案…", "Delete special scheme…"),
+                         command=lambda fid=f["id"]: self.delete_fixed_by_id(fid))
+        self._context_menu = menu
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            try:
+                menu.grab_release()
+            except Exception:
+                pass
+        return "break"
+
+    def rename_fixed_by_id(self, fid):
+        f = next((x for x in self._fixed if x.get("id") == fid), None)
+        if not f or f.get("builtin"):
+            return None
+        name = simpledialog.askstring(_tr("重命名专用方案", "Rename special scheme"),
+                                      _tr("给这个专用方案起个新名字：", "New name for this special scheme:"),
+                                      initialvalue=f["name"], parent=self)
+        if not name or name.strip() == f["name"]:
+            return None
+        try:
+            with self.app.change("notes.special.rename",
+                                 _tr("重命名专用方案：%s", "Rename special scheme: %s") % f["name"]):
+                entry = ns.rename_fixed_scheme(self.app.output_root, fid, name)
+        except Exception as e:
+            messagebox.showerror(_tr("重命名失败", "Rename failed"), str(e))
+            return None
+        self.fixed_id = entry["id"]
+        self.fixed_var.set(entry["name"])
         self._notes_dirty = True
-        self.fixed_id = f["id"]
-        self._clear_shape_selection()
-        self.refresh_preview()
+        self.refresh_all()
+        self.app.set_status(_tr("专用方案已重命名为：%s", "Special scheme renamed to: %s") % entry["name"])
+        return entry
+
+    def delete_fixed_by_id(self, fid):
+        f = next((x for x in self._fixed if x.get("id") == fid), None)
+        if not f or f.get("builtin"):
+            return False
+        state = ns.load_state(self.app.output_root)
+        applied = state.get("applied") or {}
+        in_use = fid in (applied.get("tap"), applied.get("ln"))
+        prompt = _tr("删除专用方案「%s」？", "Delete special scheme “%s”?") % f["name"]
+        if in_use:
+            prompt += _tr("\n它当前已应用：皮肤上已经生成的图像会保留；程序只会清除库记录和供以后再次应用的源副本。",
+                          "\nIt is currently applied: images already generated in the skin stay intact; only the library record and the source copy for future applications will be removed.")
+        if not messagebox.askyesno(_tr("删除专用方案", "Delete special scheme"), prompt, parent=self):
+            return False
+        self._notes_dirty = True
+        try:
+            with self.app.change("notes.special.delete",
+                                 _tr("删除专用方案：%s", "Delete special scheme: %s") % f["name"]):
+                ok = ns.delete_fixed_scheme(self.app.output_root, fid)
+        except Exception as e:
+            messagebox.showerror(_tr("删除专用方案失败", "Could not delete special scheme"), str(e))
+            return False
+        if not ok:
+            return False
+        self.refresh_all()
+        self.app.set_status(_tr("专用方案已删除；已应用到皮肤的渲染副本不受影响。",
+                                "Special scheme deleted; rendered copies already applied to the skin are unaffected."))
+        return True
 
     # ------------------------------------------------------------------ #
     # 预览
