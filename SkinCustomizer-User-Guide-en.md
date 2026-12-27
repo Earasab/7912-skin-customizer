@@ -1,6 +1,6 @@
 # 7912 v1.5 Player Guide — Skin & Skin Customizer
 
-> Documentation language: [English](SkinCustomizer-User-Guide-en.md) · [简体中文](SkinCustomizer-使用说明-zh.md) · [Project overview](README.en.md) · [中文总览](README.md)
+> Documentation language: [English](SkinCustomizer-User-Guide-en.md) · [简体中文](SkinCustomizer-使用说明-zh.md) · [Project overview](README.md) · [中文总览](README.zh-CN.md)
 
 **7912 v1.5** is an osu!mania skin; **7912 Skin Customizer** is its companion graphical customization tool, distributed separately from the skin itself. You don't need to copy files by hand to swap textures, apply presets, edit `skin.ini`, or make deeper customizations.
 
@@ -647,7 +647,7 @@ Click **`Hitsounds…`** at the bottom right to open a separate window; it adds 
   tests/
     test_*.py           # 67 unit/synthetic regressions (including five new tests: real-ini comment parsing, ring height, baked light transparency and missing-baseline error) (including real OGG/MP3 decoding via miniaudio): python -X utf8 -m unittest discover -s tests -p "test_*.py"
     run_acceptance.py   # runs 26 real-Tk acceptance scripts serially (real skin is copied, never written); -k, --verbose, --log-dir
-  README.md / README.en.md / SkinCustomizer-使用说明-zh.md / SkinCustomizer-User-Guide-en.md
+  README.md / README.zh-CN.md / SkinCustomizer-使用说明-zh.md / SkinCustomizer-User-Guide-en.md
   presets/              # presets (travel with the program)
   backup/               # latest/{manifest.json, files/, state.json}, history/<id>/, temporary .pending/
   settings.json         # paths + language

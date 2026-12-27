@@ -1,56 +1,56 @@
-# 7912 v1.5 — osu!mania 皮肤与 Skin Customizer
+# 7912 v1.5 — osu!mania Skin & Skin Customizer
 
-**7912 v1.5** 是一套以读谱清晰、轻量和广泛适配为目标的 osu!mania 皮肤。**Skin Customizer** 是配套的图形化定制工具，让玩家和皮肤作者不用手动修改一堆贴图与配置，就能更换外观、调整布局并导出皮肤。
+**7912 v1.5** is an osu!mania skin built around readable chart play, a light footprint and broad compatibility. **Skin Customizer** is its graphical companion: players and skin authors can change the look, tune the layout and export the skin without editing textures and configuration files by hand.
 
-> 文档语言：**简体中文** · [English](README.en.md)
+> Documentation language: **English** · [简体中文](README.zh-CN.md)
 
-## 项目里有什么
+## What this project contains
 
-| 内容 | 形态 | 用途 |
+| Item | Form | Purpose |
 |---|---|---|
-| **编辑皮肤的程序** | 完整程序 `.zip` 发行包 | 运行 Skin Customizer，调整配色、Note 形状、轨道布局、判定线、百分比、舞台灯光、Combo、Hit 和音效等 |
-| **皮肤本体** | `.osk` | 完整的 osu!mania 皮肤；只想游玩时使用它，不必启动定制器 |
-| **Python 源码** | `.py` 源码文件 | 阅读、审计或从源码运行 |
-| **中文、英文手册** | `.md` | 详细说明程序每个页面、操作步骤、撤销与恢复 |
-| **皮肤设计经验帖** | `.md` | 解释皮肤为什么这样设计：读谱取舍、配色、版面几何与长条渲染规律 |
+| **The skin editor** | Complete `.zip` program package | Runs Skin Customizer to tune colours, Note shapes, lane layout, judgement line, score percentage, stage lights, Combo, Hit, sounds and more |
+| **The skin itself** | `.osk` | The complete osu!mania skin; use it to play without launching the editor |
+| **Python source** | `.py` source files | Reading, auditing or running from source |
+| **Chinese and English manuals** | `.md` | Detailed descriptions of every page, workflow, undo and restore |
+| **Skin design notes** | `.md` | Why the skin is designed this way: readability trade-offs, colour, geometry and LN rendering lessons |
 
-### 编辑皮肤的程序：Skin Customizer
+### The skin editor: Skin Customizer
 
-Skin Customizer 用 Python、Tkinter 和 Pillow 编写，提供实时皮肤预览、九套预设、配色与形状设计、`.ini` 编辑器、贴图调整、备份恢复、操作日志、只读皮肤体检和 `.osk` 导出。
+Skin Customizer is written in Python with Tkinter and Pillow. It provides a live skin preview, nine presets, palette and shape designers, an `.ini` editor, texture tweaks, backup and restore, an operation log, read-only skin diagnostics and `.osk` export.
 
-- **发行形式**：当前最新版本 `1.5.0b4` 以完整程序 ZIP `7912-Skin-Customizer-1.5.0b4.zip` 发布。请完整解压得到 `7912 Skin Customizer/` 目录，再运行其中的 `SkinCustomizer.exe`；EXE、Python 源码、`data/`、`vendor/`、`presets/` 等文件要一起保留。
-- **程序默认独立解压，位置由你决定**：发布包把完整程序 ZIP 与皮肤 OSK 分开提供，默认不把程序放进皮肤根目录。请完整解压并保留整个 `7912 Skin Customizer/` 文件夹，不要只拿走 EXE；你可以把它放在任意方便的位置，**stable 用户放哪里都可以，lazer 用户建议放在皮肤目录之外，编辑或导入会更方便**。EXE 虽内嵌运行库、可以自行启动，但九个随包预设及大量素材放在它外面的 `presets/` 等目录中；只拿 EXE 会得到空的预设库。首次运行会自动寻找已安装的皮肤，找不到就让你手动选择皮肤根目录；预设、配置和备份留在程序目录，只有应用修改时才写所选皮肤。源码文件需要按下方说明准备运行环境，不是免安装的EXE。
-- **源码运行**：入口是 `skin_customizer.py`，需要 Python 3、Tkinter、Pillow、NumPy；音频试听使用随项目提供的 miniaudio。具体操作与目录说明见手册。
+- **Distribution:** the latest version `1.5.0b4` is available as the complete program ZIP `7912-Skin-Customizer-1.5.0b4.zip`. Extract the whole archive to obtain the `7912 Skin Customizer/` folder, then run `SkinCustomizer.exe` inside it. Keep the EXE together with the Python sources and the `data/`, `vendor/`, `presets/` and other accompanying folders.
+- **The program is extracted separately by default, and you choose where it lives:** the release supplies the complete program ZIP separately from the skin OSK, and the program is not placed in the skin root by default. Extract everything and keep the whole `7912 Skin Customizer/` folder together; do not take the EXE alone. You may put the folder wherever is convenient: **stable users can keep it anywhere they like, while lazer users are advised to keep it outside the skin folder for easier editing or importing**. Although the EXE embeds its runtime libraries and can start by itself, the nine bundled presets and much supporting material live outside it in `presets/` and related folders; the EXE alone gives you an empty preset library. On first launch the program looks for an installed skin, or asks you to choose the skin root manually if detection fails. Presets, settings and backups stay in the program folder; the selected skin is written only when you apply changes. Source files need the runtime described below; they are not an install-free EXE.
+- **From source:** the entry point is `skin_customizer.py` and requires Python 3, Tkinter, Pillow and NumPy. Miniaudio is included for audio audition. See the manual for usage and folder details.
 
-### 皮肤本体：`.osk`
+### The skin itself: `.osk`
 
-`.osk` 是面向玩家的皮肤包，安装后直接获得这套外观，不需要运行定制器或安装 Python。它与 Skin Customizer 的程序 ZIP 是两个独立产物，请按需要选择。
+An `.osk` is the player-facing skin package. Install it to get the look, with no need to run the editor or install Python. It is a separate product from the Skin Customizer program ZIP; choose whichever you need.
 
-### 文档
+### Documentation
 
-| 文档 | 简体中文 | English |
+| Document | English | Simplified Chinese |
 |---|---|---|
-| 项目总览（本页） | [README.md](README.md) | [README.en.md](README.en.md) |
-| Skin Customizer 使用说明 | [SkinCustomizer-使用说明-zh.md](SkinCustomizer-使用说明-zh.md) | [SkinCustomizer-User-Guide-en.md](SkinCustomizer-User-Guide-en.md) |
-| osu!mania 皮肤设计经验帖 | [7912的osu!mania 皮肤设计经验帖.md](7912的osu!mania%20皮肤设计经验帖.md) | [7912-osu!mania-skin-design-experience-en.md](7912-osu!mania-skin-design-experience-en.md) |
+| Project overview (this page) | [README.md](README.md) | [README.zh-CN.md](README.zh-CN.md) |
+| Skin Customizer guide | [SkinCustomizer-User-Guide-en.md](SkinCustomizer-User-Guide-en.md) | [SkinCustomizer-使用说明-zh.md](SkinCustomizer-使用说明-zh.md) |
+| osu!mania skin design experience | [7912-osu!mania-skin-design-experience-en.md](7912-osu!mania-skin-design-experience-en.md) | [7912的osu!mania 皮肤设计经验帖.md](7912的osu!mania%20皮肤设计经验帖.md) |
 
-使用说明面向玩家：有什么功能、每个页面怎么点、改坏了怎么恢复。设计经验帖面向想了解设计理由的玩家和皮肤作者：为什么身体要比头暗、为什么要区分 Tap 与 LN 头、为什么选择不同的轨道宽度和渲染方式，以及一套关于 `H / L / T` 的实测经验。
+The guide is for players: what the program offers, what each page does and how to recover from a mistake. The design notes are for curious players and skin authors: why LN bodies are dimmer than heads, why Tap and LN heads must look different, why different lane-width models are used, and practical lessons about `H / L / T`.
 
-## 从哪里开始
+## Where to start
 
-- **只想使用皮肤**：在 [Releases](https://github.com/Earasab/7912-skin-customizer/releases) 下载对应版本的 `.osk`。
-- **想修改皮肤**：下载最新的完整程序 ZIP，整个目录解压后运行其中的 `SkinCustomizer.exe`，不要只取出 EXE；详细步骤见使用说明。
-- **想看源代码**：可直接在仓库中浏览源文件。
-- **想了解为什么这样设计**：直接阅读设计经验帖；它不要求先读完使用说明。
+- **Just want the skin:** download the `.osk` for the desired version from [Releases](https://github.com/Earasab/7912-skin-customizer/releases).
+- **Want to customise it:** download the latest complete program ZIP, extract the whole folder and run `SkinCustomizer.exe` from inside it; do not take the EXE alone. Follow the guide for detailed steps.
+- **Want to read the source code:** Browse the source files directly in the repository.
+- **Want to understand the design:** read the design notes directly; no prior reading of the manual is required.
 
-## 版本与下载
+## Versions and downloads
 
-当前最新版本为 **`1.5.0b4`**。各版本的下载与说明请前往 [Releases](https://github.com/Earasab/7912-skin-customizer/releases) 查看。
+The latest version is **`1.5.0b4`**. Visit [Releases](https://github.com/Earasab/7912-skin-customizer/releases) for downloads and release notes.
 
-## 源码与说明
+## Source and documentation
 
-- 说明文档中的设计与功能描述，来自作者的实际使用、测试和反馈。
-- 中文与英文版本按同一内容维护。如果发现中英文表述不一致，或文档落后于程序，请在 Issues 中指出具体文件和段落。
+- The design and feature descriptions in the documentation come from the author's hands-on use, testing and feedback.
+- The Chinese and English editions are maintained as counterparts. If the two editions disagree, or a document lags behind the program, please open an Issue naming the file and paragraph.
 
 ---
 

@@ -1,6 +1,6 @@
 # 7912 v1.5 使用说明 —— 皮肤与 Skin Customizer
 
-> 文档语言：[简体中文](SkinCustomizer-使用说明-zh.md) · [English](SkinCustomizer-User-Guide-en.md) · [项目总览](README.md) · [English overview](README.en.md)
+> 文档语言：[简体中文](SkinCustomizer-使用说明-zh.md) · [English](SkinCustomizer-User-Guide-en.md) · [项目总览](README.zh-CN.md) · [English overview](README.md)
 
 **7912 v1.5** 是一套 osu!mania 皮肤；**7912 Skin Customizer** 是配套的独立图形化定制工具，与皮肤本体分开分发，不用手动复制文件，就能换贴图、套预设、改 `skin.ini` 和做深度自定义。
 
@@ -653,7 +653,7 @@
   tests/
     test_*.py           # 67 项单元/合成回归（新增 5 项：真实 ini 注释解析、环图高度、灯光透明贴图烘焙/错误）（含 miniaudio 真实 OGG/MP3 解码）：python -X utf8 -m unittest discover -s tests -p "test_*.py"（含 column_colors 模式/往返/未知模式拒绝测试）
     run_acceptance.py   # 统一串行运行 26 项真实 Tk 窗口验收（真实皮肤只复制不改）；-k 过滤、--verbose、--log-dir
-  README.md / README.en.md / SkinCustomizer-使用说明-zh.md / SkinCustomizer-User-Guide-en.md
+  README.md / README.zh-CN.md / SkinCustomizer-使用说明-zh.md / SkinCustomizer-User-Guide-en.md
   presets/              # 预设（随程序走）
   backup/               # latest/{manifest.json, files/, state.json}、history/<编号>/、临时 .pending/
   settings.json         # 路径 + 语言

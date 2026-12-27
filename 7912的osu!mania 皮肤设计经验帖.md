@@ -1,6 +1,6 @@
 # 7912的osu!mania 皮肤设计经验帖
 
-> 文档语言：[简体中文](7912的osu!mania%20皮肤设计经验帖.md) · [English](7912-osu!mania-skin-design-experience-en.md) · [项目总览](README.md) · [English overview](README.en.md)
+> 文档语言：[简体中文](7912的osu!mania%20皮肤设计经验帖.md) · [English](7912-osu!mania-skin-design-experience-en.md) · [项目总览](README.zh-CN.md) · [English overview](README.md)
 
 > 面向 **玩家 / 皮肤设计师** 的通用经验总结（程序实现从略），整体内容很入门易懂，但是详细讲了一些别人不一定能注意到的、使用层面的小细节。
 > 主体是 **§一 设计规范**——这套设计真正“为什么这么做”的部分；后面是版面几何、H/L/T 技术心得、常见现象与数值速查。

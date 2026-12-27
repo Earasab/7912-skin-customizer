@@ -1,6 +1,6 @@
 # 7912's osu!mania Skin Design Experience
 
-> Documentation language: [English](7912-osu!mania-skin-design-experience-en.md) · [简体中文](7912的osu!mania%20皮肤设计经验帖.md) · [Project overview](README.en.md) · [中文总览](README.md)
+> Documentation language: [English](7912-osu!mania-skin-design-experience-en.md) · [简体中文](7912的osu!mania%20皮肤设计经验帖.md) · [Project overview](README.md) · [中文总览](README.zh-CN.md)
 
 > A general summary of experience for **players / skin designers** (programming implementation omitted). Overall, the content is very accessible and easy to understand, but it goes into detail on some small usage-level details that others may not necessarily notice.
 > The main body is **§I Design Specifications**—the part that truly explains “why this design is done this way”; what follows is layout geometry, H/L/T technical notes, common phenomena and a quick reference for values.
