@@ -44,7 +44,7 @@ try:
     print("== 2. 键数与比例只有预览栏这一套可见控件；INI 页不再假装能切 stable/lazer ==")
     pane = app._preview_pane
     check(pane.keys_var is app.preview_keys_var and [str(x) for x in pane.keys_cb.cget("values")] == [str(i) for i in range(1, 19)] and str(pane.keys_cb.cget("state")) == "readonly", "Keys combobox in the dock offers 1–18 and is the one shared preview variable: %r %r" % (pane.keys_cb.cget("values"), pane.keys_cb.cget("state")))
-    check(pane.aspect_var is app.aspect_var and [str(x) for x in pane.aspect_cb.cget("values")] == ["16:9", "16:10", "4:3", "5:4", "5:3", "25:16"] and str(pane.aspect_cb.cget("state")) == "normal", "Aspect combobox is in the dock and accepts presets or typed custom ratios: %r %r" % (pane.aspect_cb.cget("values"), pane.aspect_cb.cget("state")))
+    check(pane.aspect_var is app.aspect_var and [str(x) for x in pane.aspect_cb.cget("values")] == ["16:9", "16:10", "4:3", "5:4", "5:3", "25:16", "21:9"] and str(pane.aspect_cb.cget("state")) == "normal", "Aspect combobox is in the dock and accepts presets or typed custom ratios: %r %r" % (pane.aspect_cb.cget("values"), pane.aspect_cb.cget("state")))
     top = ink.winfo_children()[0]; top_labels = [str(w.cget("text")).strip() for w in top.winfo_children() if w.winfo_class() == "Label" and "text" in w.keys()]
     top_combos = [w for w in top.winfo_children() if w.winfo_class() == "TCombobox"]
     check(not any(x.startswith("Client") or x.startswith("Aspect") or x.startswith("Keys") for x in top_labels) and len(top_combos) == 1, "INI toolbar no longer duplicates Keys/Aspect and no longer shows a fake Client selector; only Layout combo + 4+6K checkbox remain: %r, %d combos" % (top_labels, len(top_combos)))

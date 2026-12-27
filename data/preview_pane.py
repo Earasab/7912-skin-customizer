@@ -6,6 +6,9 @@ from tkinter import ttk
 from data.i18n import t
 
 
+PREVIEW_ASPECTS = ("16:9", "16:10", "4:3", "5:4", "5:3", "25:16", "21:9")
+
+
 class PreviewPane(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
@@ -20,7 +23,7 @@ class PreviewPane(ttk.Frame):
         self.keys_cb.pack(side="left", padx=(3, 10))
         tk.Label(head, text=t("Aspect:")).pack(side="left")
         self.aspect_cb = ttk.Combobox(head, textvariable=self.aspect_var, width=8, state="normal",
-                                      values=["16:9", "16:10", "4:3", "5:4", "5:3", "25:16"])
+                                      values=PREVIEW_ASPECTS)
         self.aspect_cb.pack(side="left", padx=(3, 0))
         self.canvas = tk.Canvas(self, bg="#16181f", highlightthickness=0, width=390, height=520)
         self.canvas.pack(fill="both", expand=True, padx=4, pady=(0, 4))

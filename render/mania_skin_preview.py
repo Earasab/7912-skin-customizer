@@ -227,7 +227,7 @@ class SkinPreview:
             "16:10" if abs(aspect - 16.0 / 10.0) < 0.01 else (
                 "4:3" if abs(aspect - 4.0 / 3.0) < 0.01 else (
                     "5:4" if abs(aspect - 5.0 / 4.0) < 0.01 else (
-                        "21:9" if abs(aspect - 21.0 / 9.0) < 0.01 else
+                        "21:9" if 2.30 <= aspect <= 2.42 else
                         ("%g:%g" % (round(aspect * 100), 100))))))
         self.score_text = score_text
         self.acc_text = acc_text

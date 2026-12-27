@@ -2100,6 +2100,11 @@ def _aspect_label(aspect):
                             ("5:3", (5, 3)), ("25:16", (25, 16)), ("3:2", (3, 2))):
         if abs(aspect - aw / float(ah)) < 0.008:
             return label
+    # Most monitors sold as 21:9 are 64:27 panels (2560x1080, 5120x2160),
+    # or 43:18 (3440x1440). Label the ultrawide family without rounding
+    # the ratio used by the percentage-width calculation.
+    if 2.30 <= aspect <= 2.42:
+        return "21:9"
     return "%.3f:1" % aspect
 
 
