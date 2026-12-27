@@ -21,8 +21,9 @@
 * 流程：``capture()`` 先写 ``backup/.pending``（不覆盖旧 latest）→ 执行操作 →
   ``commit()`` 比较 pending 与当前状态：没有变化就丢弃 pending（旧 latest 保留）；
   有变化就把 pending 提升为 latest。
-* ``restore()`` 按 manifest 精确还原：写回快照里的全部文件、删除快照之后新增的作用域文件、
-  恢复 state.json。因此“日志里写什么要还原，恢复就真的还原什么”。
+* ``restore()`` 按 manifest 精确还原：写回快照里的全部文件、把快照之后新增的作用域文件
+  移到 ``backup/restored-extras/<时间戳>/`` 隔离保留、恢复 state.json。因此“日志里写什么要
+  还原，恢复就真的还原什么”，同时不会直接删掉用户后来放进皮肤目录的文件。
 """
 from __future__ import annotations
 
@@ -407,6 +408,21 @@ class SnapshotStore:
             return None
         return self._restore_from(root, self.pending_dir, m, state_path)
 
+    def _new_quarantine_dir(self):
+        """Create a fresh folder for files that a restore removes from the skin."""
+        base = os.path.join(self.backup_base, "restored-extras")
+        os.makedirs(base, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        candidate = os.path.join(base, stamp)
+        n = 2
+        while True:
+            try:
+                os.makedirs(candidate)
+                return candidate
+            except FileExistsError:
+                candidate = os.path.join(base, "%s-%d" % (stamp, n))
+                n += 1
+
     def _restore_from(self, root, src_dir, m, state_path=None):
         if not m:
             return None
@@ -435,12 +451,20 @@ class SnapshotStore:
             _copy_replace(src, dst)
             written += 1
         removed = 0
+        quarantined = []
+        quarantine_dir = None
         for rel in cur:
             if rel not in before:
                 p = os.path.join(root, *rel.split("/"))
-                if os.path.isfile(p):
-                    os.remove(p)
-                    removed += 1
+                if not os.path.isfile(p):
+                    continue
+                if quarantine_dir is None:
+                    quarantine_dir = self._new_quarantine_dir()
+                dst = os.path.join(quarantine_dir, *rel.split("/"))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.move(p, dst)
+                removed += 1
+                quarantined.append(rel)
         # 清掉作用域目录里因删除文件留下的空子目录；Custom 这个“家”目录本身保留，
         # 旧位置 Assets/Custom/ 若已空则整个移除。
         for sub in RUNTIME_SUBDIRS:
@@ -476,6 +500,7 @@ class SnapshotStore:
                 os.remove(sp)
                 state_action = "removed"
         return {"written": written, "removed": removed,
+                "quarantined": quarantined, "quarantine_dir": quarantine_dir,
                 "state_restored": state_action is not None, "state_action": state_action,
                 "missing": missing}
 
@@ -532,7 +557,7 @@ def format_log(manifest, diff, t, backup_dir="", root_ok=True, current_root="", 
             add("delete", "  [D] %-48s %s → (absent)" % (it["path"], _fmt_size(it["before"])))
     else:
         add("dim", "      " + t("(none)"))
-    add("section", t("new files — removed on restore (%d)") % len(cr))
+    add("section", t("new files — moved to quarantine on restore (%d)") % len(cr))
     if cr:
         for it in cr:
             add("create", "  [+] %-48s (absent) → %s" % (it["path"], _fmt_size(it["after"])))
@@ -563,7 +588,7 @@ def format_log(manifest, diff, t, backup_dir="", root_ok=True, current_root="", 
                           else t(" and state.json"))
         else:
             state_note = ""
-        add("ok", "[SUMMARY] " + t("Restore writes back %d file(s), deletes %d newly created file(s)%s → skin returns to the state before this operation.")
+        add("ok", "[SUMMARY] " + t("Restore writes back %d file(s), moves %d newly created file(s) to quarantine%s → skin returns to the state before this operation.")
             % (len(ow) + len(dl), len(cr), state_note))
         add("dim", "          " + t("Restoring is itself recorded as the next operation, so clicking Restore again will undo the restore."))
     return lines

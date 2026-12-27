@@ -15,7 +15,7 @@ _LANG = "en"
 
 _ZH = {
     # ---- window / tabs ----
-    "7912 Skin Customizer — 1.5.0b3.dev1": "7912 皮肤定制器 — 1.5.0b3.dev1",
+    "7912 Skin Customizer — 1.5.0b4": "7912 皮肤定制器 — 1.5.0b4",
     "Preset": "预设",
     "Notes": "音符",
     "Note schemes": "Note 方案",
@@ -261,7 +261,7 @@ _ZH = {
     "WHAT THIS BACKUP RESTORES (snapshot vs. current skin)": "这次备份会还原什么（快照 ↔ 当前皮肤）",
     "overwritten — written back from this backup (%d)": "被覆盖 — 恢复时写回备份版本（%d 个）",
     "deleted — written back from this backup (%d)": "被删除 — 恢复时写回备份版本（%d 个）",
-    "new files — removed on restore (%d)": "新增文件 — 恢复时删除（%d 个）",
+    "new files — moved to quarantine on restore (%d)": "新增文件 — 恢复时移入隔离区（%d 个）",
     "(none)": "（无）",
     "unchanged files: %d (not listed)": "未变化：%d 个文件（不列出）",
     "state.json — also restored with this backup:": "state.json — 也会随这次备份恢复：",
@@ -323,8 +323,8 @@ _ZH = {
         "这份备份来自另一个皮肤目录，不能在这里恢复。",
     "Current state already matches this snapshot — nothing to restore.":
         "当前状态已经与这份快照一致，无需恢复。",
-    "Restore writes back %d file(s), deletes %d newly created file(s)%s → skin returns to the state before this operation.":
-        "恢复会写回 %d 个文件、删除 %d 个新增文件%s → 回到这次操作之前的状态。",
+    "Restore writes back %d file(s), moves %d newly created file(s) to quarantine%s → skin returns to the state before this operation.":
+        "恢复会写回 %d 个文件、把 %d 个新增文件移入隔离区%s → 回到这次操作之前的状态。",
     " and state.json": "，并恢复 state.json",
     " and removes the newly created state.json": "，并删除这次操作新建的 state.json",
     "Restoring is itself recorded as the next operation, so clicking Restore again will undo the restore.":

@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import time
 
 from PIL import Image
 
@@ -357,7 +358,7 @@ def alpha_image(img, factor):
     """透明度缩放：factor 是「最大不透明度」目标（0-1）。
 
     以图像当前最大 alpha 归一化：100% → 实色（max alpha = 255），50% → max alpha ≈ 128，
-    0% → 全透明。这样半透明素材（如原 combo 数字只有 ~20%）在 100% 时也会变成实色。
+    0% → 全透明。这样半透明素材（如原 combo 数字只有 ~25%）在 100% 时也会变成实色。
     """
     factor = max(0.0, min(1.0, float(factor)))
     img = img.convert("RGBA")
@@ -406,9 +407,31 @@ def load_tweaks(root):
     return {}
 
 
+def _preserve_corrupt_tweaks(path):
+    """Keep a copy of an unreadable tweaks.json before save_tweaks() overwrites it."""
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            json.load(f)
+        return None
+    except Exception:
+        pass
+    root = os.path.dirname(path)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = os.path.join(root, "tweaks.corrupt-%s.json" % stamp)
+    n = 2
+    while os.path.exists(backup):
+        backup = os.path.join(root, "tweaks.corrupt-%s-%d.json" % (stamp, n))
+        n += 1
+    shutil.copy2(path, backup)
+    return backup
+
+
 def save_tweaks(root, data):
     p = os.path.join(root, TWEAKS_JSON)
     tmp = p + ".tmp"
+    _preserve_corrupt_tweaks(p)
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)

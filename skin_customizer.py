@@ -67,7 +67,7 @@ from data.i18n import t, set_lang, get_lang, t_pair, t_pair_lang
 
 from PIL import Image, ImageDraw, ImageTk
 
-__version__ = "1.5.0b3.dev1"
+__version__ = "1.5.0b4"
 
 # 新数据层（skin.ini 结构化模型 + 元素目录）与渲染器。缺失时新页签自动隐藏，
 # 不影响其余功能（打包漏带文件时也不会整程序起不来）。
@@ -2784,16 +2784,22 @@ def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
                        resolved by the caller: keep stored, None to drop, or the
                        current tab snapshot for a newly-enabled category).
     """
-    pdir = os.path.join(presets_dir, preset_id)
+    pdir = _preset_dir(presets_dir, preset_id)
+    if pdir is None:
+        raise FileNotFoundError(f"preset not found: {preset_id}")
     mpath = os.path.join(pdir, PRESET_META)
-    if not os.path.isdir(pdir) or not os.path.isfile(mpath):
+    if not os.path.isfile(mpath):
         raise FileNotFoundError(f"preset not found: {preset_id}")
     with open(mpath, "r", encoding="utf-8") as f:
         meta = json.load(f)
+    if not _is_simple_child_name(meta.get("cover")):
+        meta["cover"] = None
 
     # --- cover ---
     if cover_src and os.path.isfile(cover_src):
         old = meta.get("cover")
+        if not _is_simple_child_name(old):
+            old = None
         old_path = os.path.join(pdir, old) if old else None
         same_cover = (old_path and os.path.isfile(old_path)
                       and os.path.abspath(cover_src) == os.path.abspath(old_path))
@@ -2856,9 +2862,31 @@ def edit_preset(presets_dir, preset_id, name, desc, notes, cw_mode, cw_ini_src,
     return meta
 
 
+def _is_simple_child_name(name):
+    """True for one filename/path component (no separators, not empty/dot)."""
+    return (isinstance(name, str) and name not in ("", ".", "..")
+            and not any(ch in name for ch in ("/", "\\", ":"))
+            and os.path.basename(name) == name)
+
+
+def _preset_dir(presets_dir, preset_id):
+    """Resolve one direct child folder of the preset library, or None."""
+    if not _is_simple_child_name(preset_id):
+        return None
+    base = os.path.abspath(presets_dir)
+    pdir = os.path.abspath(os.path.join(base, preset_id))
+    if os.path.normcase(os.path.dirname(pdir)) != os.path.normcase(base):
+        return None
+    return pdir
+
+
 def load_presets(presets_dir):
     """Return a list of preset metadata dicts (each with absolute 'dir' and
-    'cover_path'), sorted by creation time."""
+    'cover_path'), sorted by creation time.
+
+    The listed folder is the preset identity. A copied/renamed folder must not
+    inherit the original's id (or an arbitrary path) from preset.json.
+    """
     out = []
     if not presets_dir or not os.path.isdir(presets_dir):
         return out
@@ -2872,9 +2900,14 @@ def load_presets(presets_dir):
                 meta = json.load(f)
         except Exception:
             continue
-        meta.setdefault("id", name)
+        if not isinstance(meta, dict):
+            continue
+        meta["id"] = name
         meta["dir"] = pdir
         cover = meta.get("cover")
+        if not _is_simple_child_name(cover):
+            cover = None
+            meta["cover"] = None
         meta["cover_path"] = (os.path.join(pdir, cover)
                               if cover and os.path.isfile(os.path.join(pdir, cover))
                               else None)
@@ -2885,8 +2918,8 @@ def load_presets(presets_dir):
 
 def delete_preset(presets_dir, preset_id):
     """Remove a preset subfolder. Returns True on success."""
-    pdir = os.path.join(presets_dir, preset_id)
-    if os.path.isdir(pdir):
+    pdir = _preset_dir(presets_dir, preset_id)
+    if pdir and os.path.isdir(pdir):
         shutil.rmtree(pdir)
         return True
     return False
@@ -3555,7 +3588,7 @@ class App(tk.Tk):
             sanitize_legacy_column_colours(os.path.join(output_root, "skin.ini"))
         except OSError:
             pass
-        self.title(t("7912 Skin Customizer — 1.5.0b3.dev1"))
+        self.title(t("7912 Skin Customizer — 1.5.0b4"))
         # 1280x860 + 顶到屏幕上沿：在 2560x1440@150%（工作区 1707x912）下 Notes 页的
         # 预览 / 染色区 / 判定线按钮行都能完整显示，不会被任务栏挡住底部的状态栏。
         self.geometry("1280x860+%d+0" % max(0, (self.winfo_screenwidth() - 1280) // 2))
@@ -3566,7 +3599,7 @@ class App(tk.Tk):
     def _build(self):
         """(Re)build the notebook + global bar. Safe to call again after the
         skin folder changes, to rebuild every tab against the new model."""
-        self.title(t("7912 Skin Customizer — 1.5.0b3.dev1"))
+        self.title(t("7912 Skin Customizer — 1.5.0b4"))
         old_sounds = getattr(self, "_hitsound_editor", None)
         if old_sounds is not None:
             try:
@@ -4106,7 +4139,7 @@ class App(tk.Tk):
             self._refresh_log_tab()
 
     def restore_last(self):
-        """把 backup/latest 精确写回（文件回退 + 删除新增文件 + 恢复 state.json）。
+        """把 backup/latest 精确写回（文件回退 + 把新增文件移入隔离区 + 恢复 state.json）。
         恢复前的状态也会成为新的 latest，所以再点一次「恢复上次备份」= 撤销这次恢复。"""
         manifest = self.snapshots.load()
         if not manifest:

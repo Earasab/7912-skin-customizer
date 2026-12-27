@@ -18,7 +18,7 @@
 
 Skin Customizer 用 Python、Tkinter 和 Pillow 编写，提供实时皮肤预览、九套预设、配色与形状设计、`.ini` 编辑器、贴图调整、备份恢复、操作日志、只读皮肤体检和 `.osk` 导出。
 
-- **发行形式**：当前最新版本 `1.5.0b3` 以完整程序 ZIP `7912-Skin-Customizer-1.5.0b3.zip` 发布。请完整解压得到 `7912 Skin Customizer/` 目录，再运行其中的 `SkinCustomizer.exe`；EXE、Python 源码、`data/`、`vendor/`、`presets/` 等文件要一起保留。
+- **发行形式**：当前最新版本 `1.5.0b4` 以完整程序 ZIP `7912-Skin-Customizer-1.5.0b4.zip` 发布。请完整解压得到 `7912 Skin Customizer/` 目录，再运行其中的 `SkinCustomizer.exe`；EXE、Python 源码、`data/`、`vendor/`、`presets/` 等文件要一起保留。
 - **程序默认独立解压，位置由你决定**：发布包把完整程序 ZIP 与皮肤 OSK 分开提供，默认不把程序放进皮肤根目录。请完整解压并保留整个 `7912 Skin Customizer/` 文件夹，不要只拿走 EXE；你可以把它放在任意方便的位置，**stable 用户放哪里都可以，lazer 用户建议放在皮肤目录之外，编辑或导入会更方便**。EXE 虽内嵌运行库、可以自行启动，但九个随包预设及大量素材放在它外面的 `presets/` 等目录中；只拿 EXE 会得到空的预设库。首次运行会自动寻找已安装的皮肤，找不到就让你手动选择皮肤根目录；预设、配置和备份留在程序目录，只有应用修改时才写所选皮肤。源码文件需要按下方说明准备运行环境，不是免安装的EXE。
 - **源码运行**：入口是 `skin_customizer.py`，需要 Python 3、Tkinter、Pillow、NumPy；音频试听使用随项目提供的 miniaudio。具体操作与目录说明见手册。
 
@@ -45,12 +45,11 @@ Skin Customizer 用 Python、Tkinter 和 Pillow 编写，提供实时皮肤预�
 
 ## 版本与下载
 
-当前最新版本为 **`1.5.0b3`**。各版本的下载与说明请前往 [Releases](https://github.com/Earasab/7912-skin-customizer/releases) 查看。
+当前最新版本为 **`1.5.0b4`**。各版本的下载与说明请前往 [Releases](https://github.com/Earasab/7912-skin-customizer/releases) 查看。
 
-## 源码、生成方式与说明
+## 源码与说明
 
-- **项目源码由 DeepSeek-V4.1 flash 1214 生成。**
-- **说明文档的内容由 AI 协助整理与撰写，并协助生成中英文版本**；其中包含作者实际使用、测试和反馈后确定的设计与功能。
+- 说明文档中的设计与功能描述，来自作者的实际使用、测试和反馈。
 - 中文与英文版本按同一内容维护。如果发现中英文表述不一致，或文档落后于程序，请在 Issues 中指出具体文件和段落。
 
 ---
